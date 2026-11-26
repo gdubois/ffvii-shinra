@@ -1,0 +1,172 @@
+# status - ffvii-shinra workspace (SAC + CTB Wait Plus)
+
+## Done (2026-11-26)
+- `archeology_ctb/` = Shinra Archaeology Cut v1.0.5 Disc 1/2/3 (.bin+.cue) with the
+  Comprehensive ATB Enhancement v1.01 **CTB Wait Plus (CTBplus)** battle module inserted.
+  Names: `Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01)[Disc N].bin/.cue`
+  (cue FILE line rewritten to match; CRLF kept). bin sha1 (post-EDC): d1 3afdea1fd325,
+  d2 590d60e33dd2, d3 27d39ecc88ea. Verified on the output images: `BATTLE/BATTLE.X`
+  records point at the merged module (relocated past last file; lba 315788/309505/278996,
+  size 129703, engine sha1 85f6ed0886b6), 3/3 discs.
+- Insert method (mod's own `Source Files/readme.txt` + ffvii docs/re/atb.md): the module
+  `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 85fdff594041) replaces
+  `Track 1\BATTLE\BATTLE.X`; PPFs are retail-absolute - **never** apply them to repacked
+  images. Done via `iso_pack.pack` overlay (layout.json from `iso_pack.unpack` of the SAC
+  image; pack updates records + EDC/ECC). Tool: `tools/sac_atb.py`.
+
+## Chicago font (`archeology_ctb_chicago/`)
+- Same 3 discs + the R06g "Chicago" UI font. bin sha1 (post-EDC) d1 12e167cdc62e,
+  d2 2ed2155dd763, d3 bfac2bf623ab.
+  Built by `tools/sac_atb.py --font` (one pack pass per disc, overlay =
+  BATTLE.X + INIT/WINDOW.BIN off `work/sac/`). Output folder renamed to the correct
+  spelling `archeology_ctb_chicago/` (was `arecheology_ctb_chicago/`).
+- Font source: `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z`; its
+  CD1/2/3.xdelta are sha1-identical to `../ffvii/example_psx_patch` (dca9c214 / a7867916 /
+  6549843a), so `../ffvii/build/R06g-DiscN.bin` already carries the font. Xdelta is
+  retail-absolute like the PPFs - the font is taken out of that image as a FILE.
+- `INIT/WINDOW.BIN` = 3 gzip members (u16 cmp, u16 raw, u16 dirID headers): (0,0) window
+  strings 33312 B (identical retail/R06g/SAC), (0,1) font texture 32800 B = 32 B header +
+  256 cells x 128 B (16x16 px, 4bpp), (1,0) per-char metrics 1302 B (width|kern<<5, cf.
+  ff7tools `patchFont`). R06g redraws 123/256 cells + 183 metric bytes; SAC only has the
+  ff7tools `-f` fixes on the stock glyphs (11 cells / 19 bytes).
+- Merge rule (`tools/winfont.py`): R06g font + metrics; a cell R06g leaves blank while SAC
+  draws keeps SAC's cell and its metric byte (only code 0x27, SAC's raised dot); member
+  (0,0) stays SAC's. Merged WINDOW.BIN 13729 B (SAC 12842, R06g 13647), merged font sha1
+  `4757dded24f7` on all 3 discs. Font dumps: `beacause_patch/r06g_chicago_font_16x16_4bpp.bin`
+  (32800 B, sha1 e0bb993d707a) + `r06g_chicago_metrics.bin` (1302 B, de5b4afefcc4).
+- QA: Disc 1, route `disc1-opening-battle.txt`, 16 shots, smoke ok (`work/qa_chicago_d1`);
+  crops vs the CTB-only shots prove Chicago rendering, ungarbled (`work/font_cmp.png`,
+  `work/font_cmp2.png`).
+- Risk (not audited): SAC's dialog line breaks were wrapped for the stock PSX widths and
+  Chicago's metrics differ, so some long lines can overflow / wrap differently.
+- EDC: `../ffvii/tools/iso_pack.py edc` (repair pass, ffvii chain step 5) found exactly 4
+  bad sectors per SAC master disc - inherited from the SAC masters, present in the SAC
+  sources too - and 0 on a re-pass of the outputs, so `pack`'s written sectors are clean.
+  All six outputs + the three `work/sac` sources are code-normalized now.
+
+## Font-fit audit (Chicago swap is fit-neutral)
+- Tools copied from ffvii into `tools/`: `iso_pack.py`, `psx_iso.py`, `lzss.py`,
+  `extract_data.py`, `fixedc.c` + built `fixedc` (native EDC, much faster than
+  `iso_pack.py edc`), and the vendored `ff7tools/`. New `tools/fontfit.py` = ffvii
+  `bake_text.py`'s width oracle (`WIDTH_LIMIT=296`, `px_fit`, `read/write_dump`) minus the
+  R07 conversion, with `--window` to point it at any WINDOW.BIN.
+- `extract_data.py` on each output image -> `data/WINDOW.chicago.bin` / `data/WINDOW.sac.bin`;
+  `ff7tools/untrans` on the Chicago Disc 1 image -> `work/trans_chicago_d1` (~20 min: it
+  re-scans the 740 MB image per file; don't pipe its stdout through `tail`, it wedges).
+- Field dump, 697 files: 16 lines over 296 px with Chicago metrics, 16 with SAC's;
+  the swap adds exactly **1** new line (`bugin2.txt` hdr 22) and removes 1 (`smkin_5.txt`
+  hdr 108) - net 0, no re-wrap needed. Those ~16 are pre-existing SAC overflow (lists in
+  `work/wide_chicago.tsv` / `work/wide_sac.tsv`); `--fit` would run bake_text's px_fit.
+- Fix routes tried and rejected (probes kept as tools: `tools/fit_patch.py`,
+  `tools/winfit.py`, which record their own dead ends):
+  - `ff7tools trans` rewrites all 697 field maps. The raw shrink (MD1_1.DAT 16432 ->
+    14121 B) is only LZSS re-compression, not loss - but its text path is lossy on SAC:
+    `encodeFieldText` of the dumped string is not present verbatim in `EALIN_2`/`TIN_1`,
+    so re-inserting could alter SAC's own bytes. Not shipped.
+  - Byte-length-preserving word reflow + splice into the .DAT: 0/16 applied - encoded
+    lengths shift (macro/space normalization: 141 -> 142) and the encoder roundtrip fails
+    on the two maps above. Report kept in `work/fit_report_chicago.tsv`.
+  - Widening each map's `WSIZE` operands instead (same CFG window pass `trans` uses):
+    unusable, `ff7.textExtent` measures 486-800 for strings whose shipping window in the
+    same map is 209-309 (it reserves the widest enterable name for {NAME}/{CHOICE}).
+  - Measured per line, SAC vs Chicago metrics, same dumps (`work/wide_*.tsv`): 15 of the 16
+    over-296 lines are already over under SAC's own font (299-383 px, shipped by SAC),
+    only `bugin2` hdr 22 crosses (292 -> 299 px). So 296 is not a clipping limit
+    [inference: SAC players see those 15 lines today] and the 3 px shift needs no edit.
+- Not covered by this oracle: menu/battle/kernel/scene/world strings (ffvii's oracle is
+  field-only).
+
+## Text styling: SAC vs R06g (speaker colors, icons) - tool `tools/textstyle.py`
+- Color codes only occur in field/world text in both builds (battle, kernel, menu, scene,
+  tutorial dumps: 0). Field color codes: SAC 1046 vs R06g 17331, so SAC is far less
+  colored on screen. R06g colors NPC label lines - `fship_25.txt`: R06g
+  `{YELLOW}Trainee Pilot (Lv 11){WHITE}` where SAC has plain `Pilot in Training (Lv. 8)`.
+  R06g-only-ish color counts (all sections): {WHITE} 8652 vs 504, {YELLOW} 7770 vs 8,
+  {BLUE} 353 vs 0, {GRAY} 105 vs 41, {GREEN} 102 vs 37, {RED} 55 vs 8, {RAINBOW} 44 vs 11;
+  SAC leads on {CYAN} 227 vs 142 and {PURPLE} 226 vs 184.
+- Named speakers are colored by the engine in BOTH: the name codes are equally present
+  (all sections {CLOUD} 2282 vs 2128, {TIFA} 1299 vs 1245, {BARRET} 1011 vs 973, ...).
+- Icons are at parity (disc 1 dumps): heart 62 vs 65, square 73 vs 67, cross 40 vs 40,
+  triangle 31 vs 30, 0xE6 glyph 1 vs 1 - single bytes 0x80, 0xE6, 0xF7, 0xF8, 0xF9.
+  The button cells (0xE6/0xF7/0xF8/0xF9) carry no ink in SAC's font nor in the merged
+  Chicago font (engine draws those as sprites), so the swap cannot lose them; only 0x80
+  (heart) is a font cell (10 B ink SAC, 40 B merged). Item/potion icons in menus and
+  battle are engine-drawn, never text codes - identical in both builds.
+
+## R06g text colors on SAC field text (`archeology_ctb_chicago_color/`, release folder)
+- Tool `tools/colorport.py` (tests `tools/tests/test_colorport.py`): pairs each SAC field
+  string with its R06g partner by the dump action label (`(earith action 5)`) plus
+  word-sequence similarity (`MIN_RATIO 0.3`, first-line label boost), then applies two
+  rules: a fully colored R06g line colors the SAC line's first line (NPC/speaker label,
+  cut at `{NEW}`), and each R06g inline span colors the same word in SAC when it occurs
+  exactly once and is not already colored. Ambiguous / absent / already-colored spans are
+  skipped and logged, never guessed.
+- Counts per disc (identical field text on all three): 474 maps written, 7163 label lines
+  colored, 284 inline spans, 1209 skips (694 spans with 0/2+ hits or already colored,
+  515 colored R06g strings with no confident SAC partner). Report
+  `work/colorport_report.tsv` (columns map/label/rule_or_skip/detail).
+- Pipeline per disc: SAC `untrans` dumps -> `colorport` (`work/color_dumps_d{N}`) ->
+  `ff7tools trans` into the extracted tree (`work/color_tree_d{N}`) -> collect the 474
+  changed `FIELD/*.DAT` (`work/color_dats/d{N}`) -> `tools/sac_atb.py --font
+  --dat work/color_dats` (one overlay per disc: BATTLE.X + INIT/WINDOW.BIN + those .DAT).
+  Only the FIELD section ships: `trans` rewrites kernel/menu/exec/world too, and its field
+  encoder is lossy on some SAC maps, so every other section keeps SAC's bytes.
+- Output `archeology_ctb_color/` = SAC v1.0.5 + CTB Wait Plus + Chicago font + R06g text
+  colors, `...)[Disc N].bin/.cue`; bin sha1 d1 71c1e940cfbc, d2 32969802a66b,
+  d3 c7220dc58c18; sizes 742,919,184 / 728,141,568 / 656,384,400.
+- `tools/img_diff.py` vs `archeology_ctb_chicago/` Disc 1: exactly the 474 FIELD .DAT
+  differ, all other 2922 records byte-identical (merged BATTLE.X, merged WINDOW.BIN).
+- `tools/fixedc` (native EDC repair) over all three: 0/315867, 0/309584, 0/279075 sectors
+  needed repair, and 0 again on a repeat pass - every sector `pack` wrote is correct.
+- QA: Disc 1, route `disc1-opening-battle.txt`, 16 shots, smoke ok (`work/qa_color_battle_d1`);
+  crop `work/color_zoom3.png` shows the colored label line ("C'mon, merc!" cyan over white
+  body) rendering in the Chicago font, ungarbled. Opening route `disc1-opening.txt` also
+  smoke ok (`work/qa_color_d1`).
+- Release folder `archeology_ctb_chicago_color/` (renamed from `archeology_ctb_color/`)
+  holds the 3 `.bin`+`.cue` pairs plus a `README.md` (contents, sha1s, how to re-verify).
+- Shipped-image review: `tools/verify_final.py` (tests `tools/tests/test_verify_final.py`)
+  re-reads only the output images - BATTLE.X engine `85f6ed0886b6` on all three (SAC base
+  d1/d2 `92970ea71a6b`, d3 `857e3d1c31d0`), WINDOW.BIN font `4757dded24f7` (2 B from
+  R06g = SAC's kept cell), 474 colored FIELD .DAT byte-identical in-image, cue names and
+  CRLF intact -> `work/verify_final.log`: `ALL VERIFIED`.
+- ATB stack check (`tools/atb_modules.py`, tests `tools/tests/test_atb_modules.py`): the
+  inserted module is byte-identical to the author's `CTB Wait modules/CTBplus/BATTLE.X`
+  (engine `33be9a93a8a7`). Vs the author's main-hack module (`Base ATB modules/ATB`, 985
+  hunks vs retail): 975 identical, 2 rewritten by CTB Wait's own pause-check code
+  (`0x32d8`, `0x32fb`), and 8 not carried - the 3 in that same slot plus 5 single bytes
+  (`0x22e88`/`0x22f2c`/`0x22f80`/`0x22f94`/`0x22fbc`) that stay retail in **every**
+  Plus-family module (ATBplus, CTBplus, CTBplus7777) and are only patched by the non-Plus
+  ones. So the main Comprehensive ATB Enhancement and the CTB Wait behavior are both
+  active; the DMB-related table entries are the author's Plus-family difference, and the
+  ARMs `BATINI.X` half of DMB is not in these images (not redistributed).
+
+## Key finding: SAC itself modifies BATTLE.X
+SAC's engine sha1 `92970ea71a6b` (retail/R06g `7d9110625aa4`): ~2 KB of edits -
+bugfix code block ~0x414A4, table zeros 0x527D8-0x52970, shared W-Item-style hunks,
+ATB-timer tables 0x47D50+ (SAC: -0x0B) and the battle-log **string pool 0x532F4+**
+("Ex-SOLDIER" names, wording retranslates). CTBplus rewrites the same tables AND pool
+(+0x70 tables, retail-era wording). Wholesale module swap would revert SAC's battle text.
+
+Merged module (sha1 of engine `85f6ed0886b6`, `tools/sac_atb.py`): base = disc's SAC
+engine; CTB bytes wherever CTB differs from retail **below 0x532F4** (all ATB code hunks
++ timer tables); SAC's pool kept whole (mixing pools = corrupt text). Container rebuilt:
+u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
+
+## QA (PCSX-Redux, tools from ffvii repo)
+- Patched Disc1 + ffvii route `disc1-opening-battle.txt`, 16 shots: full speed (no ATB
+  freeze crawl), battle entered, "Ex-SOLDIER"/menus render clean, damage numbers animate.
+- Unpatched SAC control on same route: same flow, same black frame at route end
+  (route end state, not a regression).
+- Unresolved: CTB Wait behavior itself (time-stop with menu open) not asserted from stills;
+  upstream caveat - DuckStation misbehaves with this mod even on vanilla R06g (ffvii
+  docs/re/atb.md), PCSX-Redux is the QA emulator.
+
+## Gotchas
+- SAC images are repacked (sizes differ from retail: d1 742,731,024 B etc) - PPF-based
+  mods for retail are invalid; d3 bin has 1,584 trailing junk bytes beyond whole sectors.
+- pack() relocates a file that no longer fits its gap and rewrites both record copies +
+  EDC; verify must re-read records from the OUTPUT image, not the source layout.json.
+- BATTLE.X on-disc container = u32 inflated-size, u32 0x741D8 (loader scratch, not a limit),
+  then a gzip member (XFL=02). gzip.compress level 9 with exact 10-byte header reproduces.
+- emu.py --smoke flags flat final frame; a route ending in a fade-to-black is a smoke FAIL
+  on the ORIGINAL too - run the control before trusting a smoke fail.

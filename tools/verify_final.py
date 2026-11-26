@@ -1,0 +1,163 @@
+r"""Verify the shipped `archeology_ctb_chicago_color` images from their own bytes.
+
+Per disc, reading only the OUTPUT image (never a cached layout):
+1. `BATTLE/BATTLE.X` inflates to the merged engine = the disc's SAC engine with CTB
+   Wait Plus's bytes wherever CTB differs from retail below the battle string pool
+   (`POOL`), SAC's pool kept whole - so CTB is provably applied without reverting SAC's
+   battle text.
+2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
+   and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
+3. Every colored `FIELD/*.DAT` under `work/color_dats/d<N>` occurs byte-identical.
+4. The `.cue` names the `.bin` that is on disk and keeps CRLF.
+
+usage: python3 -X utf8 tools/verify_final.py
+"""
+
+import glob
+import gzip
+import hashlib
+import os
+import re
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
+)
+import iso_pack
+import winfont
+from psx_iso import listing
+
+POOL = 0x532F4
+ENGINE = 342188
+IMAGEDIR = "archeology_ctb_chicago_color"
+FONT_SHA1_PREFIX = "4757dded24f7"  # merged Chicago font (docs/status.md)
+COLOR_BYTES = re.compile(rb"[\x80-\x89]")  # field text color codes
+
+
+def read_bytes(path: str) -> bytes:
+    """Whole file as bytes."""
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def inflate(blob: bytes) -> bytes:
+    """Engine bytes out of an on-disc `BATTLE.X` container (u32 sizes + gzip member)."""
+    size, _scratch = struct.unpack_from("<II", blob)
+    data = gzip.decompress(blob[8:])
+    if not size == len(data) == ENGINE:
+        raise ValueError(f"container declares {size}, member inflates to {len(data)}")
+    return data
+
+
+def merge(sac: bytes, ctb: bytes, retail: bytes) -> bytes:
+    """SAC engine with CTB's bytes wherever CTB differs from retail below POOL."""
+    return bytes(
+        ctb[i] if i < POOL and ctb[i] != retail[i] else sac[i] for i in range(len(sac))
+    )
+
+
+def image_files(image: str) -> dict[str, bytes]:
+    """{upper path: bytes} for every file the image's own records point at."""
+    out: dict[str, bytes] = {}
+    with open(image, "rb") as f:
+        for path, lba, size, _ in listing(image):
+            key = path.upper()
+            if key not in out:
+                out[key] = iso_pack.read_file(f, lba, size)
+    return out
+
+
+def check_cue(image: str) -> None:
+    """The disc's .cue must name the .bin on disk and keep its CRLF endings."""
+    stem = os.path.splitext(os.path.basename(image))[0]
+    raw = read_bytes(image[:-4] + ".cue")
+    if b"\r\n" not in raw:
+        raise ValueError(f"{stem}: cue lost its CRLF endings")
+    if f'"{stem}.bin"'.encode() not in raw:
+        raise ValueError(f"{stem}: cue does not name {stem}.bin")
+
+
+def check_battle(got: dict[str, bytes], disc: str) -> None:
+    """The on-disc battle module must equal the documented SAC+CTB merge."""
+    sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
+    ctb = gzip.decompress(read_bytes("work/atb_module/BATTLE.X")[8:])
+    retail = read_bytes("work/r06g_engine.bin")
+    engine = inflate(got["BATTLE/BATTLE.X"])
+    if engine != merge(sac, ctb, retail):
+        raise ValueError(f"d{disc}: BATTLE.X is not the SAC+CTB merge")
+    hunks = sum(1 for i in range(POOL) if ctb[i] != retail[i])
+    print(
+        f"d{disc}: BATTLE.X CTB merge OK (engine "
+        f"{hashlib.sha1(engine).hexdigest()[:12]}, SAC "
+        f"{hashlib.sha1(sac).hexdigest()[:12]}, {hunks} CTB bytes applied)"
+    )
+
+
+def check_window(
+    got: dict[str, bytes], sac_tree: str, r06g_image: str, disc: str
+) -> None:
+    """On-disc WINDOW.BIN must be the R06g font + SAC's strings member."""
+    mem = winfont.members(got["INIT/WINDOW.BIN"])
+    font, metrics = winfont.get(mem, (0, 1)), winfont.get(mem, (1, 0))
+    fsha = hashlib.sha1(font).hexdigest()
+    if not fsha.startswith(FONT_SHA1_PREFIX):
+        raise ValueError(f"d{disc}: merged font is {fsha[:12]}")
+    sac_mem = winfont.members(read_bytes(f"{sac_tree}/INIT/WINDOW.BIN"))
+    if winfont.get(mem, (0, 0)) != winfont.get(sac_mem, (0, 0)):
+        raise ValueError(f"d{disc}: window-strings member is not SAC's")
+    r06g_font = winfont.get(winfont.members(winfont.read_window(r06g_image)), (0, 1))
+    diff = sum(1 for a, b in zip(font, r06g_font) if a != b)
+    if diff > 128:
+        raise ValueError(f"d{disc}: {diff} font bytes differ from R06g")
+    print(
+        f"d{disc}: WINDOW.BIN OK (font {fsha[:12]} = R06g Chicago except {diff} B, "
+        f"metrics {len(metrics)} B, SAC strings kept)"
+    )
+
+
+def check_field(got: dict[str, bytes], datdir: str, disc: str) -> None:
+    """Every collected colored .DAT must be in the image byte-identical."""
+    dats = sorted(glob.glob(os.path.join(datdir, "*.DAT")))
+    if not dats:
+        raise ValueError(f"d{disc}: no colored FIELD .DAT under {datdir}")
+    bad = [
+        os.path.basename(d)
+        for d in dats
+        if got.get("FIELD/" + os.path.basename(d).upper()) != read_bytes(d)
+    ]
+    if bad:
+        raise ValueError(f"d{disc}: FIELD .DAT mismatch: {bad[:5]}")
+    colored = sum(
+        1
+        for d in dats
+        if COLOR_BYTES.search(got["FIELD/" + os.path.basename(d).upper()])
+    )
+    print(f"d{disc}: {len(dats)} colored FIELD .DAT OK ({colored} hold color bytes)")
+
+
+def verify(image: str, disc: str) -> None:
+    """All on-disc checks for one disc image."""
+    check_cue(image)
+    got = image_files(image)
+    check_battle(got, disc)
+    check_window(
+        got, f"work/sac_tree_d{disc}", f"../ffvii/build/R06g-Disc{disc}.bin", disc
+    )
+    check_field(got, f"work/color_dats/d{disc}", disc)
+
+
+def main() -> int:
+    """CLI entry: verify all three shipped disc images."""
+    for disc in ("1", "2", "3"):
+        images = glob.glob(os.path.join(IMAGEDIR, f"*Disc {disc}].bin"))
+        if len(images) != 1:
+            raise ValueError(f"d{disc}: expected 1 image, found {images}")
+        verify(images[0], disc)
+    print("ALL VERIFIED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
