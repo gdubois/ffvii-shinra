@@ -1,0 +1,33 @@
+# copyrighted material - never commit: disc images, cues, archives, game screenshots
+*.bin
+*.cue
+*.7z
+*.png
+archeology_ctb/
+archeology_ctb_chicago/
+archeology_ctb_chicago_color/
+ctb_plus_only/
+beacause_patch/
+ctb_plus_patch/
+damage_uncap_patch/
+shinra_archaeology_cut/
+archeology_ctb*
+
+# release artifacts (generated from the images above)
+dist/
+
+# working trees, dumps, logs
+work/
+data/
+*.log
+
+# third-party toolchain (ff7tools): not redistributed here
+tools/ff7tools/
+
+# build output and caches
+tools/fixedc
+
+# agent harness assets (installed skill, not this project's work)
+.agents/
+__pycache__/
+*.pyc

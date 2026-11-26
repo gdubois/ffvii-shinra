@@ -1,0 +1,56 @@
+# skill gotchas (ffvii-shinra)
+
+- `references/platform-ps1.md`: FF7 PSX `INIT/WINDOW.BIN` is NOT LZSS on-disc - it is a plain
+  archive of gzip members with `u16 cmpSize, u16 rawSize, u16 dirID` headers (index implicit by
+  order per dirID); ff7tools `trans`/`untrans` parse it straight. Font = member (0,1): 32 B header
+  + 256 cells x 128 B (16x16 px, 4bpp); per-char metrics (width | kern<<5) = member (1,0); window
+  strings = (0,0). fan-translation font swaps are a member-level job, never a whole-file swap
+  (the strings member carries the translation).
+- `scripts/sheet.py`: `--crop x,y,w,h` with the rect reaching past the image edge dies with
+  `struct.error: 'I' format requires 0 <= number <= 4294967295` while writing a zero/negative-sized
+  PNG; clamp or validate the rect. Emulator shots here are 320x240, so crop rects from a
+  full-size reference frame must be halved.
+- `ff7tools/untrans` on a repacked 740 MB FF7 image takes ~20 min (it re-scans the disc per
+  file), not the ~30 s quoted for a stock image; let its stdout go to a file - piping it
+  through `tail` inside a supervised command left the process sleeping on a full pipe with
+  the dumps already complete.
+- `references/platform-ps1.md`: FF7 `FIELD/*.DAT` = u32 cmpSize + LZSS(payload with a
+  7-section pointer table). ff7tools `trans` shrinking the raw file (MD1_1.DAT
+  16432 -> 14121 B) is re-compression, NOT dropped data; check roundtrips on the
+  decompressed sections, never on raw bytes.
+- `references/platform-ps1.md`: `ff7.textExtent` is not a screen-fit oracle - it reserves
+  the widest player-entered name for {NAME}/{CHOICE} (ff7tools README ~527), returning
+  486-800 for strings whose actual window in the same map is 209-309. `trans`'s 296
+  "too wide" is a style constant; the real box is the WSIZE instruction operands
+  (`code[instr+6:instr+10]`).
+- `references/platform-ps1.md`: `ff7.encodeFieldText()` on an `untrans` dump string does
+  not reproduce the stored bytes on every map (absent in EALIN_2, TIN_1) - verify the
+  encoded bytes occur in the .DAT before any byte-level field string edit.
+- `references/platform-ps1.md`: the `data/WINDOW.*.bin` that `extract_data.py` writes holds
+  only two archive members - dirID 0 = font texture (32800 B), dirID 1 = metrics (1302 B).
+  Indexing them as on-disc `(0,0)=strings, (0,1)=font, (1,0)=metrics` picks the metrics
+  when you wanted the font; check member sizes, not IDs.
+- `references/platform-ps1.md`: PS1 button glyphs (`0xF7` triangle, `0xF8` square,
+  `0xF9` cross, `0xE6`) have no ink in the `WINDOW.BIN` font texture at all - the engine
+  draws them as sprites, so a font swap cannot lose them. Only `0x80` (heart) is a real
+  font cell. Item icons in menus/battle are engine-drawn too, never text codes.
+- `references/platform-ps1.md`: `shutil.copytree(..., ignore=ignore_patterns("field"))`
+  matches any path *component* named `field` - a file called `field` disappears with the
+  directory. Name the ignore and check the tree afterwards, don't trust the call.
+- `references/platform-ps1.md`: `ff7tools trans` rewrites a section from the whole dump
+  directory - a tree holding only the changed `.txt` maps fails (`world/world.txt` style
+  missing-file errors) and can half-write the section. Copy the source section dirs
+  wholesale and overwrite only the maps whose text changed.
+- `references/platform-ps1.md`: `trans` rewrites every section dir it is given
+  (kernel, menu, executables, world, minigames) and its field text path is lossy on some
+  SAC maps - ship only the section you actually edited (collect the changed `FIELD/*.DAT`
+  and overlay those), leave the rest of the disc bytes alone.
+- `references/platform-ps1.md`: dump-tree map counts differ between mods of the same game
+  (SAC disc 1: 474 field maps with text, R06g: 697), so port text properties by the action
+  label in the dump header (`(earith action 5)`), never by file index or block position.
+- `references/emulator-qa.md`: `emu.py --emu`/`--bios` are resolved against the emulator
+  child's cwd, not the shell's - a `../tools/...` relative path dies with
+  `FileNotFoundError` in `Popen`. Pass absolute paths.
+- `references/emulator-qa.md`: with `--route` but no `--shot-every`/`--shots`, `emu.py`
+  writes zero frames yet still exits 0 and reports `smoke ok` from `final.png` alone.
+  Check the `shots N` line, not just the smoke verdict.
