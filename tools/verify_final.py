@@ -8,7 +8,9 @@ Per disc, reading only the OUTPUT image (never a cached layout):
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
 3. Every colored `FIELD/*.DAT` under `work/color_dats/d<N>` occurs byte-identical.
-4. The `.cue` names the `.bin` that is on disk and keeps CRLF.
+4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
+   to 32000 (4 bytes; see tools/dmgcap.py).
+5. The `.cue` names the `.bin` that is on disk and keeps CRLF.
 
 usage: python3 -X utf8 tools/verify_final.py
 """
@@ -25,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(
     0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
 )
+import dmgcap
 import iso_pack
 import winfont
 from psx_iso import listing
@@ -32,6 +35,7 @@ from psx_iso import listing
 POOL = 0x532F4
 ENGINE = 342188
 IMAGEDIR = "archeology_ctb_chicago_color"
+CAP = 32000  # damage limit baked into BATINI.X (tools/dmgcap.py)
 FONT_SHA1_PREFIX = "4757dded24f7"  # merged Chicago font (docs/status.md)
 COLOR_BYTES = re.compile(rb"[\x80-\x89]")  # field text color codes
 
@@ -95,6 +99,14 @@ def check_battle(got: dict[str, bytes], disc: str) -> None:
     )
 
 
+def check_batini(got: dict[str, bytes], disc: str) -> None:
+    """On-disc BATINI.X must be SAC's file plus the 4-byte damage-cap edit."""
+    want = dmgcap.patch(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATINI.X"), CAP)
+    if got["BATTLE/BATINI.X"] != want:
+        raise ValueError(f"d{disc}: BATINI.X is not exactly the damage-cap edit")
+    print(f"d{disc}: BATINI.X damage cap {CAP} OK")
+
+
 def check_window(
     got: dict[str, bytes], sac_tree: str, r06g_image: str, disc: str
 ) -> None:
@@ -145,6 +157,7 @@ def verify(image: str, disc: str) -> None:
     check_window(
         got, f"work/sac_tree_d{disc}", f"../ffvii/build/R06g-Disc{disc}.bin", disc
     )
+    check_batini(got, disc)
     check_field(got, f"work/color_dats/d{disc}", disc)
 
 

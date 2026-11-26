@@ -138,7 +138,8 @@
   Plus-family module (ATBplus, CTBplus, CTBplus7777) and are only patched by the non-Plus
   ones. So the main Comprehensive ATB Enhancement and the CTB Wait behavior are both
   active; the DMB-related table entries are the author's Plus-family difference, and the
-  ARMs `BATINI.X` half of DMB is not in these images (not redistributed).
+  ARMs `BATINI.X` half of DMB is not redistributed by the mod, so we port it ourselves
+  (next section).
 
 ## Key finding: SAC itself modifies BATTLE.X
 SAC's engine sha1 `92970ea71a6b` (retail/R06g `7d9110625aa4`): ~2 KB of edits -
@@ -160,6 +161,39 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - Unresolved: CTB Wait behavior itself (time-stop with menu open) not asserted from stills;
   upstream caveat - DuckStation misbehaves with this mod even on vanilla R06g (ffvii
   docs/re/atb.md), PCSX-Redux is the QA emulator.
+
+## Damage cap: the ARMs Damage Limit Break BATINI port
+- CTBplus carries the BATTLE.X half of DMB (ATB tables 0x2221/0x2222 = 0x01; `li $v0,9999`
+  -> `li $v0,32000` at 0xc030/0xc03c) but the archive ships no matching `BATINI.X`. FF7Eth's
+  "Changing damage limit" guide says the pair is required: alone it caps damage at 9999 and
+  leaves the display constants 4-digit.
+- Reference for the minimal edit: SymphoniC's PAL Damage Break v1.0 (not the "no limit"
+  variant) diffed against a clean PAL base. Clean PAL modules from the European disc
+  (`pal_rom/`, PAL exe sha1 2757759b6b73): BATINI.X sha1 85f9534041de (10164 B decomp),
+  BATTLE.X 130121 B decomp. His BATINI edit = exactly two instructions,
+  `ori $v0,$zero,9999` -> 32000 at 0x1994 (jump delay slot) and 0x1998 (the store into
+  `0x16($a1)` - the per-entity damage limit) in the entity-setup routine at 0x1858.
+- USA retail already has 5-digit display constants at 5 of SymphoniC's 6 `lbu` sites
+  (0x1d44e/0x1d48b/0x1d4e3/0x1d566/0x1d5b2; 0x22fa4 operand 0x0b) and CTBplus already carries
+  his `beq` 0x20 -> the only USA-side work left is the 4-byte BATINI edit.
+  `tools/dmgcap.py` writes it; the container recompresses byte-for-byte (XFL=00/OS=00,
+  zlib level 6), so on-disc size stays 5696 B. USA/SAC BATINI.X is identical on all three
+  discs (sha1 7e0d62ce3b02) and carries the same instructions at the same offsets.
+- Shipped: `tools/sac_atb.py` overlays `BATTLE/BATINI.X` (env `DMGCAP`, default 32000;
+  `DMGCAP=8` builds a causal-test disc); `tools/verify_final.py` asserts the shipped
+  BATINI.X is SAC's file plus exactly that edit.
+- QA (PCSX-Redux, ffvii route `disc1-opening-battle.txt`, causal): cap-8 image vs shipped
+  cap-32000 image - RAM 0x800f5e76 (the per-entity limit BATINI stores) reads 8 vs 9999 at
+  frame 20000, and 0x800f5e74/0x800f5e76 hold 9999/32000 at the patched BATTLE sites
+  (0xc024/0xc030): the engine really reads the BATINI-stored limit. Shots <= frame 15300 are
+  byte-identical across the two builds (deterministic run); the 18000 shot differs by 3265
+  engine bytes at 0x18000+ (post-battle state, not the patch). Not proven end-to-end: no hit
+  above 9999 occurs in that route, so the >4-digit display path is only verified statically.
+  Artifacts: `work/capqa/` (`d1_cap8.bin/.cue` test image, `ov8/` BATINI overlay,
+  `ramdump.lua` probe, shots in `qa8/` and `qa9999/`); the PAL reference diff in `work/dmg/`.
+- Correction to the ffvii repo's `docs/re/atb.md` HardType/BATINI notes: they decode
+  `BATINI.X` with LZSS. On-disc it is u32 size + u32 0 + gzip (XFL=00); LZSS gives 19718 B of
+  garbage, so those recorded BATINI offsets are not trustworthy. The PAL diff above used gzip.
 
 ## Gotchas
 - SAC images are repacked (sizes differ from retail: d1 742,731,024 B etc) - PPF-based

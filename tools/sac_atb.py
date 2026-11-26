@@ -25,6 +25,7 @@ import zlib
 sys.path.insert(
     0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
 )
+import dmgcap
 import iso_pack
 import winfont
 from psx_iso import listing
@@ -38,6 +39,10 @@ if FONT:
 if "--out" in sys.argv:
     OUTDIR = sys.argv[sys.argv.index("--out") + 1]
 DATDIR = sys.argv[sys.argv.index("--dat") + 1] if "--dat" in sys.argv else None
+# BATINI.X damage limit (tools/dmgcap.py): the ARMs DMB half the CTBplus archive omits.
+# SymphoniC's PAL Damage Break patch vs a clean PAL BATINI.X = these two immediates.
+# DMGCAP=8 builds a causal-test image (every hit then lands at 8).
+CAP = int(os.environ.get("DMGCAP", "32000"))
 seen_fonts = set()
 
 
@@ -57,6 +62,7 @@ def digest(path: str) -> str:
     """SHA-1 hex of a file's bytes."""
     with open(path, "rb") as f:
         return hashlib.sha1(f.read()).hexdigest()
+
 
 ctb = gzip.decompress(read_bytes("work/atb_module/BATTLE.X")[8:])
 assert (
@@ -132,6 +138,8 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
         os.path.join(tree, "layout.json"), os.path.join(overlay, "layout.json")
     )
     write_bytes(os.path.join(overlay, "BATTLE", "BATTLE.X"), mod_out)
+    bat_out = dmgcap.patch(read_bytes(os.path.join(tree, "BATTLE", "BATINI.X")), CAP)
+    write_bytes(os.path.join(overlay, "BATTLE", "BATINI.X"), bat_out)
     if FONT:
         os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)
         write_bytes(os.path.join(overlay, "INIT", "WINDOW.BIN"), win_out)
@@ -147,6 +155,7 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
         " + CTB Wait Plus v1.01"
         + (" + Chicago font" if FONT else "")
         + (" + R06g text colors" if DATDIR else "")
+        + ("" if CAP == 9999 else f" + damage cap {CAP}")
     )
     stem = re.sub(r"\)(\[Disc \d\])$", tag + r")\1", stem)
     outpath = os.path.join(OUTDIR, stem + os.path.splitext(base)[1])
@@ -154,15 +163,17 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
     print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
 
     # verify against the OUTPUT image's own directory records (pack may relocate)
-    got = None
-    for p, lba, size, _ in listing(outpath):
-        if p.endswith("BATTLE/BATTLE.X"):
-            with open(outpath, "rb") as f:
-                got = iso_pack.read_file(f, lba, size)
-            print(f"d{disc}: BATTLE.X now lba={lba} size={size}")
-            break
-    assert got == mod_out, f"d{disc}: BATTLE.X verify FAILED"
-    print(f"d{disc}: BATTLE.X verify OK")
+    mods = {"BATTLE/BATTLE.X": mod_out, "BATTLE/BATINI.X": bat_out}
+    found: dict[str, bytes] = {}
+    with open(outpath, "rb") as f:
+        for p, lba, size, _ in listing(outpath):
+            key = p.upper()
+            if key in mods and key not in found:
+                found[key] = iso_pack.read_file(f, lba, size)
+                print(f"d{disc}: {key} now lba={lba} size={size}")
+    for key, data in mods.items():
+        assert found.get(key) == data, f"d{disc}: {key} verify FAILED"
+    print(f"d{disc}: BATTLE.X + BATINI.X verify OK (damage cap {CAP})")
     if FONT:
         mem = winfont.members(winfont.read_window(outpath))
         assert winfont.get(mem, winfont.FONT) == font
@@ -172,9 +183,7 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
         )
         print(f"d{disc}: WINDOW.BIN verify OK (R06g font+metrics, SAC strings)")
     if dats:
-        want = {
-            ("FIELD/" + os.path.basename(d)).upper(): read_bytes(d) for d in dats
-        }
+        want = {("FIELD/" + os.path.basename(d)).upper(): read_bytes(d) for d in dats}
         seen = set()
         with open(outpath, "rb") as f:
             for p, lba, size, _ in listing(outpath):

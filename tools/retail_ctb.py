@@ -83,37 +83,40 @@ def layout(binpath: str, path: str) -> int:
     return len(entries)
 
 
-os.makedirs(OUT, exist_ok=True)
-for binpath in sorted(glob.glob("../ffvii/rom/*.bin")):
-    found = re.search(r"Disc (\d)", binpath)
-    assert found, f"{binpath}: no disc number in name"
-    disc = found.group(1)
-    overlay = f"work/ctb_retail_d{disc}"
-    shutil.rmtree(overlay, ignore_errors=True)
-    os.makedirs(os.path.join(overlay, "BATTLE"))
-    print(
-        f"d{disc}: layout {layout(binpath, os.path.join(overlay, 'layout.json'))} files"
-    )
-    shutil.copyfile(MOD, os.path.join(overlay, "BATTLE", "BATTLE.X"))
-    stem = os.path.splitext(os.path.basename(binpath))[0] + " + CTB Wait Plus v1.01"
-    outpath = os.path.join(OUT, stem + ".bin")
-    changed = iso_pack.pack(binpath, overlay, outpath)
-    print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
-    mod = read_bytes(MOD)
-    got = None
-    for p, lba, size, _ in listing(outpath):
-        if p.endswith("BATTLE/BATTLE.X"):
-            with open(outpath, "rb") as f:
-                got = iso_pack.read_file(f, lba, size)
-            print(f"d{disc}: BATTLE.X now lba={lba} size={size}")
-            break
-    assert got == mod, f"d{disc}: BATTLE.X verify FAILED"
-    print(f"d{disc}: BATTLE.X verify OK (CTBplus module, retail engine, unmodified)")
-    cue = binpath[:-4] + ".cue"
-    if os.path.exists(cue):
-        text = read_bytes(cue).replace(
-            os.path.basename(binpath).encode(), (stem + ".bin").encode()
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    for binpath in sorted(glob.glob("../ffvii/rom/*.bin")):
+        found = re.search(r"Disc (\d)", binpath)
+        assert found, f"{binpath}: no disc number in name"
+        disc = found.group(1)
+        overlay = f"work/ctb_retail_d{disc}"
+        shutil.rmtree(overlay, ignore_errors=True)
+        os.makedirs(os.path.join(overlay, "BATTLE"))
+        print(
+            f"d{disc}: layout {layout(binpath, os.path.join(overlay, 'layout.json'))} files"
         )
-        with open(os.path.join(OUT, stem + ".cue"), "wb") as dst:
-            dst.write(text)
-print("retail + CTBplus done")
+        shutil.copyfile(MOD, os.path.join(overlay, "BATTLE", "BATTLE.X"))
+        stem = os.path.splitext(os.path.basename(binpath))[0] + " + CTB Wait Plus v1.01"
+        outpath = os.path.join(OUT, stem + ".bin")
+        changed = iso_pack.pack(binpath, overlay, outpath)
+        print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
+        mod = read_bytes(MOD)
+        got = None
+        for p, lba, size, _ in listing(outpath):
+            if p.endswith("BATTLE/BATTLE.X"):
+                with open(outpath, "rb") as f:
+                    got = iso_pack.read_file(f, lba, size)
+                print(f"d{disc}: BATTLE.X now lba={lba} size={size}")
+                break
+        assert got == mod, f"d{disc}: BATTLE.X verify FAILED"
+        print(
+            f"d{disc}: BATTLE.X verify OK (CTBplus module, retail engine, unmodified)"
+        )
+        cue = binpath[:-4] + ".cue"
+        if os.path.exists(cue):
+            text = read_bytes(cue).replace(
+                os.path.basename(binpath).encode(), (stem + ".bin").encode()
+            )
+            with open(os.path.join(OUT, stem + ".cue"), "wb") as dst:
+                dst.write(text)
+    print("retail + CTBplus done")
