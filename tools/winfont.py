@@ -47,14 +47,13 @@ def get(mem: list, key: tuple) -> bytes:
 def read_window(binpath: str) -> bytes:
     """INIT/WINDOW.BIN out of a disc image; rejects candidates that do not parse as the
     3-member font archive (a stray dir record can name the same file at a wrong extent)."""
-    import iso_pack
-    from psx_iso import listing
+    from psxkit import iso
 
     with open(binpath, "rb") as f:
-        for p, lba, size, _ in listing(binpath):
+        for p, lba, size, _ in iso.listing(binpath):
             if not p.upper().endswith("INIT/WINDOW.BIN"):
                 continue
-            blob = iso_pack.read_file(f, lba, size)
+            blob = iso.read_file(f, lba, size)
             keys = {(s, i) for s, i, _ in members(blob)}
             if FONT in keys and METRICS in keys:
                 return blob
@@ -81,9 +80,7 @@ if __name__ == "__main__":
     import os
     import sys
 
-    sys.path.insert(
-        0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
-    )
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
     img, outdir = [a for a in sys.argv[1:] if a != "dump"]
     mem = members(read_window(img))
     os.makedirs(outdir, exist_ok=True)

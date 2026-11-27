@@ -16,11 +16,9 @@ import re
 import shutil
 import sys
 
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
-)
-import iso_pack
-from psx_iso import listing
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
+
+from psxkit import iso
 
 MOD = "work/atb_module/BATTLE.X"
 OUT = "ctb_plus_only"
@@ -45,42 +43,11 @@ assert (
 
 
 def layout(binpath: str, path: str) -> int:
-    """layout.json for `pack` without extracting the disc (same entry logic as unpack)."""
-    entries = [(p, lb, s, r) for p, lb, s, r in listing(binpath) if not p.endswith("/")]
-    seen = {p.split("/")[-1].upper() for p, _, _, _ in entries}
-    for (name, lba, size), recoff in iso_pack.scan(binpath).items():
-        end = lba + (size + 2047) // 2048
-        if any(
-            lba < b and end > a
-            for a, b in [(lb, lb + (s + 2047) // 2048) for _, lb, s, _ in entries]
-        ):
-            continue  # record found inside file data, not a distinct file
-        if (
-            name.upper() not in seen
-        ):  # scattered records outside the root tree (WORLD.BIN)
-            pre, d = max(
-                (
-                    (
-                        os.path.commonprefix([name, r[0].split("/")[-1]]),
-                        r[0].rsplit("/", 1)[0],
-                    )
-                    for r in entries
-                    if "/" in r[0]
-                ),
-                key=lambda t: len(t[0]),
-                default=("", ""),
-            )
-            if len(pre) >= 2:
-                name = d + "/" + name
-            entries.append((name, lba, size, recoff))
-    entries.sort(key=lambda e: e[1])
-    slots = {
-        p: (lba, size, entries[i + 1][1] if i + 1 < len(entries) else None, recoff)
-        for i, (p, lba, size, recoff) in enumerate(entries)
-    }
+    """Write `pack`'s layout.json for a disc without extracting it."""
+    slots = iso.layout(binpath)
     with open(path, "w") as f:
         json.dump(slots, f)
-    return len(entries)
+    return len(slots)
 
 
 if __name__ == "__main__":
@@ -98,14 +65,14 @@ if __name__ == "__main__":
         shutil.copyfile(MOD, os.path.join(overlay, "BATTLE", "BATTLE.X"))
         stem = os.path.splitext(os.path.basename(binpath))[0] + " + CTB Wait Plus v1.01"
         outpath = os.path.join(OUT, stem + ".bin")
-        changed = iso_pack.pack(binpath, overlay, outpath)
+        changed = iso.pack(binpath, overlay, outpath)
         print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
         mod = read_bytes(MOD)
         got = None
-        for p, lba, size, _ in listing(outpath):
+        for p, lba, size, _ in iso.listing(outpath):
             if p.endswith("BATTLE/BATTLE.X"):
                 with open(outpath, "rb") as f:
-                    got = iso_pack.read_file(f, lba, size)
+                    got = iso.read_file(f, lba, size)
                 print(f"d{disc}: BATTLE.X now lba={lba} size={size}")
                 break
         assert got == mod, f"d{disc}: BATTLE.X verify FAILED"

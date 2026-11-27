@@ -197,6 +197,40 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   `BATINI.X` with LZSS. On-disc it is u32 size + u32 0 + gzip (XFL=00); LZSS gives 19718 B of
   garbage, so those recorded BATINI offsets are not trustworthy. The PAL diff above used gzip.
 
+
+## psxkit: the reusable PS1 layer, now a submodule of its own repo
+- `psxkit/` = git submodule `gdubois/psxkit` (MIT, no third-party deps, 26 tests): `iso`
+  (MODE2/2352 listing, unpack with `layout.json`, pack with slot extension / gap reuse /
+  relocation past the last file, FF7 MINT+MOVIE_ID absolute-LBA pinning with `pin=False` opt-out,
+  EDC/ECC repair); `codecs` (4096-window LZSS plus the sized gzip container - level 6 =
+  XFL=00/OS=00 (FF7's own members), level 9 = XFL=02/OS=03 (mod tooling); the header reproduces,
+  the deflate stream only does if the original was zlib-deflated at that level, and FF7's shipped
+  members were not); `patches` (BPS/UPS/IPS apply with trailer-CRC verification, xdelta3 wrapper,
+  sha256 manifests); CLI `python3 -m psxkit` (list/unpack/pack/edc/apply/manifest/check).
+- The project's copies of `iso_pack.py`, `psx_iso.py`, `lzss.py` and `extract_data.py` and the
+  `../../ffvii/tools` path hack are deleted; tools import `psxkit` (path insert to `psxkit/`) and
+  `mypy` runs with `MYPYPATH=psxkit`. `retail_ctb.layout()` shrank to `iso.layout` + json dump.
+- `tools/prepare_inputs.py` builds every build input from originals, no patched image anywhere:
+  retail USA `.bin` + the SAC v1.0.5 xdelta3 patch from `sac_patch/Final Fantasy VII (Shinra
+  Archaeology Cut).zip` (RHD hack 9352) -> `work/sac/`; retail + `CD{N}.xdelta` from
+  `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` (thereunion.live/patch) ->
+  `work/r06g/` (the Chicago font source; `work/r06g_engine.bin` is re-derived from it). sha256 of
+  every input and output in `work/inputs.json`; outputs are only reused if their inputs still
+  hash the same. `SACDIR` env picks which base `sac_atb.py`/its trees are built from.
+- Verified (2026-11-27): `work/r06g/R06g-Disc{1,2}.bin` built from retail + the archive's
+  `CD{N}.xdelta` are byte-identical (sha1 `02c9be4335f1`, `9a746d45dc44`) to the images the ffvii
+  repo had built the same way - so the Chicago font source is unchanged by the re-plumbing.
+- The scene `.7z` SAC discs are *not* the RHD patch output: retail+SAC-patch gives
+  `d7525bb78c32` / `7b8b4497554a` (d1/d2, same sizes 742,731,024 / 727,953,408 B) vs the scene
+  `054160610dd8` / `59396bdc3585`; d3 also differs in size (RHD 656,196,240 B). The scene repack
+  moves file slots, so images built on each base differ. v1.1.0's patches are tied to the scene
+  base (kept in `work/sac_scene/`); rebuilding on the RHD base changes every disc's hashes.
+- Refactor proof (2026-11-27): rebuilding from the same scene base (`SACDIR=work/sac_scene`,
+  `--font --dat work/color_dats --out work/regress`) through psxkit gives sha1
+  `87c8a0269f21` / `701781fc256f` / `f2e51de43bd4` - byte-identical to the shipped v1.1.0 images.
+  Merged engine `85f6ed0886b6`, merged font `4757dded24f7`, 477 records rewritten per disc.
+  `python3 -m psxkit` only resolves with `PYTHONPATH=psxkit` from this repo root (the outer
+  submodule dir is a namespace package shadow).
 ## Gotchas
 - SAC images are repacked (sizes differ from retail: d1 742,731,024 B etc) - PPF-based
   mods for retail are invalid; d3 bin has 1,584 trailing junk bytes beyond whole sectors.

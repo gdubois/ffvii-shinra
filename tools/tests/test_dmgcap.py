@@ -8,7 +8,10 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "psxkit"))
 import dmgcap as M
+
+from psxkit import codecs
 
 
 def fake_batini(limit: int = M.OLD) -> bytes:
@@ -16,7 +19,7 @@ def fake_batini(limit: int = M.OLD) -> bytes:
     data = bytearray(M.DECOMP)
     for off in M.SITES:
         struct.pack_into("<HH", data, off, limit, 0x3402)
-    return struct.pack("<II", len(data), 0) + M.gz(bytes(data))
+    return struct.pack("<II", len(data), 0) + codecs.gzip_member(bytes(data), 6)
 
 
 def test_patch_changes_only_the_two_immediates() -> None:
@@ -31,7 +34,7 @@ def test_patch_changes_only_the_two_immediates() -> None:
 
 def test_recompression_reproduces_the_input_member() -> None:
     raw = fake_batini()
-    assert M.gz(gzip.decompress(raw[8:])) == raw[8:]
+    assert codecs.gzip_member(gzip.decompress(raw[8:]), 6) == raw[8:]
 
 
 def test_patch_refuses_a_file_without_the_retail_pattern() -> None:

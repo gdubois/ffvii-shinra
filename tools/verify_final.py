@@ -20,17 +20,14 @@ import gzip
 import hashlib
 import os
 import re
-import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
-)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import dmgcap
-import iso_pack
 import winfont
-from psx_iso import listing
+
+from psxkit import codecs, iso
 
 POOL = 0x532F4
 ENGINE = 342188
@@ -47,11 +44,10 @@ def read_bytes(path: str) -> bytes:
 
 
 def inflate(blob: bytes) -> bytes:
-    """Engine bytes out of an on-disc `BATTLE.X` container (u32 sizes + gzip member)."""
-    size, _scratch = struct.unpack_from("<II", blob)
-    data = gzip.decompress(blob[8:])
-    if not size == len(data) == ENGINE:
-        raise ValueError(f"container declares {size}, member inflates to {len(data)}")
+    """Engine bytes out of an on-disc `BATTLE.X` container."""
+    data, _scratch = codecs.read_container(blob)
+    if len(data) != ENGINE:
+        raise ValueError(f"member inflates to {len(data)}, expected {ENGINE}")
     return data
 
 
@@ -66,10 +62,10 @@ def image_files(image: str) -> dict[str, bytes]:
     """{upper path: bytes} for every file the image's own records point at."""
     out: dict[str, bytes] = {}
     with open(image, "rb") as f:
-        for path, lba, size, _ in listing(image):
+        for path, lba, size, _ in iso.listing(image):
             key = path.upper()
             if key not in out:
-                out[key] = iso_pack.read_file(f, lba, size)
+                out[key] = iso.read_file(f, lba, size)
     return out
 
 
@@ -154,9 +150,7 @@ def verify(image: str, disc: str) -> None:
     check_cue(image)
     got = image_files(image)
     check_battle(got, disc)
-    check_window(
-        got, f"work/sac_tree_d{disc}", f"../ffvii/build/R06g-Disc{disc}.bin", disc
-    )
+    check_window(got, f"work/sac_tree_d{disc}", f"work/r06g/R06g-Disc{disc}.bin", disc)
     check_batini(got, disc)
     check_field(got, f"work/color_dats/d{disc}", disc)
 

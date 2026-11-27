@@ -2,33 +2,28 @@ r"""Build a merged BATTLE.X (Shinra Archaeology Cut battle retranslation + CTB W
 ATB mod) and insert it into the SAC disc images -> archeology_ctb/.
 
 SAC and the CTB mod BOTH rewrite BATTLE.X. PPFs are retail-absolute offsets and must
-never touch repacked images (ffvii docs/re/atb.md); insert is via iso_pack pack overlay.
+never touch repacked images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
 Merge rule (engine, 342188 B): base = that disc's SAC engine; take CTB-module bytes
 wherever CTB differs from retail/R06g below the battle string pool (0x532F4) - that is
 all ATB code hunks + timer tables; keep SAC's pool region wholesale (its battle-text
 rewrites; CTB rearranged the same pool with retail-era wording, mixing them corrupts text).
 QA: boot + scripted first battle before handing over.
-`--font`: additionally merge the R06g "Chicago" font (beacause_patch CD*.xdelta set,
-repacked in ../ffvii/build/R06g-DiscN.bin) into INIT/WINDOW.BIN -> arecheology_ctb_chicago/.
+`--font`: additionally merge the R06g "Chicago" font, read out of work/r06g/R06g-DiscN.bin
+(built by tools/prepare_inputs.py), into INIT/WINDOW.BIN.
 """
 
 import glob
 import gzip
 import hashlib
 import os
-import re
 import shutil
-import struct
 import sys
-import zlib
 
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools")
-)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import dmgcap
-import iso_pack
 import winfont
-from psx_iso import listing
+
+from psxkit import codecs, iso
 
 POOL = 0x532F4
 ENGINE = 342188
@@ -43,6 +38,7 @@ DATDIR = sys.argv[sys.argv.index("--dat") + 1] if "--dat" in sys.argv else None
 # SymphoniC's PAL Damage Break patch vs a clean PAL BATINI.X = these two immediates.
 # DMGCAP=8 builds a causal-test image (every hit then lands at 8).
 CAP = int(os.environ.get("DMGCAP", "32000"))
+SACDIR = os.environ.get("SACDIR", "work/sac")  # which SAC base images to build on
 seen_fonts = set()
 
 
@@ -70,46 +66,32 @@ assert (
     == "85fdff594041c4add58d79d96cc3d54ee7781368"  # CTBplus (docs/re/atb.md D13)
 )
 
-if not os.path.exists(
-    "work/r06g_engine.bin"
-):  # retail base, = R06g engine 7d9110625aa4
-    rb = "../ffvii/build/R06g-Disc1.bin"
-    for p, lba, size, _ in listing(rb):
+if not os.path.exists("work/r06g_engine.bin"):  # retail base = R06g engine 7d9110625aa4
+    rb = "work/r06g/R06g-Disc1.bin"
+    for p, lba, size, _ in iso.listing(rb):
         if p.endswith("BATTLE/BATTLE.X"):
             with open(rb, "rb") as f:
-                module = iso_pack.read_file(f, lba, size)
-            write_bytes("work/r06g_engine.bin", gzip.decompress(module[8:]))
+                module = iso.read_file(f, lba, size)
+            write_bytes("work/r06g_engine.bin", codecs.gunzip_member(module[8:]))
             break
 retail = read_bytes("work/r06g_engine.bin")
 assert hashlib.sha1(retail).hexdigest().startswith("7d9110625aa4")
 assert len(ctb) == len(retail) == ENGINE
 
-
-def gz9(data: bytes) -> bytes:
-    """gzip member with the on-disc modules' exact header (XFL=02, mtime 0)."""
-    co = zlib.compressobj(9, zlib.DEFLATED, -15)
-    raw = co.compress(data) + co.flush()
-    return (
-        b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03"
-        + raw
-        + struct.pack("<II", zlib.crc32(data), len(data))
-    )
-
-
 os.makedirs(OUTDIR, exist_ok=True)
-for binpath in sorted(glob.glob("work/sac/*.bin")):
+for binpath in sorted(glob.glob(os.path.join(SACDIR, "*.bin"))):
     disc = binpath.split("Disc ")[1][0]
     dats = (
         sorted(glob.glob(os.path.join(DATDIR, f"d{disc}", "*.DAT"))) if DATDIR else []
     )
-    tree = f"work/sac_tree_d{disc}"
+    tree = f"work/{os.path.basename(SACDIR)}_tree_d{disc}"
     if not os.path.exists(os.path.join(tree, "layout.json")):
         print(f"d{disc}: unpacking layout...")
-        print(f"d{disc}: {iso_pack.unpack(binpath, tree)} files")
+        print(f"d{disc}: {iso.unpack(binpath, tree)} files")
     sac = gzip.decompress(read_bytes(os.path.join(tree, "BATTLE", "BATTLE.X"))[8:])
     print(f"d{disc}: SAC engine sha1 {hashlib.sha1(sac).hexdigest()[:12]}")
     if FONT:
-        rb = f"../ffvii/build/R06g-Disc{disc}.bin"
+        rb = f"work/r06g/R06g-Disc{disc}.bin"
         r06g_window = winfont.read_window(rb)
         sac_window = read_bytes(os.path.join(tree, "INIT", "WINDOW.BIN"))
         win_out, font, metrics = winfont.merge_window(sac_window, r06g_window)
@@ -126,13 +108,13 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
     merged = bytes(
         ctb[i] if i < POOL and ctb[i] != retail[i] else sac[i] for i in range(ENGINE)
     )
-    mod_out = struct.pack("<II", ENGINE, 0x741D8) + gz9(merged)
+    mod_out = codecs.write_container(merged, 0x741D8, level=9)
     print(
         f"d{disc}: merged module {len(mod_out)} B, engine sha1 "
         f"{hashlib.sha1(merged).hexdigest()[:12]}"
     )
 
-    overlay = f"work/atb_tree_d{disc}"
+    overlay = f"work/{os.path.basename(SACDIR)}_atb_tree_d{disc}"
     os.makedirs(os.path.join(overlay, "BATTLE"), exist_ok=True)
     shutil.copyfile(
         os.path.join(tree, "layout.json"), os.path.join(overlay, "layout.json")
@@ -149,27 +131,26 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
         for d in dats:
             shutil.copyfile(d, os.path.join(overlay, "FIELD", os.path.basename(d)))
 
-    base = os.path.basename(binpath)
-    stem = re.sub(r" \(1\)$", "", os.path.splitext(base)[0])
-    tag = (
-        " + CTB Wait Plus v1.01"
+    # release name is fixed and self-describing, independent of how the base image is named
+    stem = (
+        "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01"
         + (" + Chicago font" if FONT else "")
         + (" + R06g text colors" if DATDIR else "")
         + ("" if CAP == 9999 else f" + damage cap {CAP}")
+        + f")[Disc {disc}]"
     )
-    stem = re.sub(r"\)(\[Disc \d\])$", tag + r")\1", stem)
-    outpath = os.path.join(OUTDIR, stem + os.path.splitext(base)[1])
-    changed = iso_pack.pack(binpath, overlay, outpath)
+    outpath = os.path.join(OUTDIR, stem + ".bin")
+    changed = iso.pack(binpath, overlay, outpath)
     print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
 
     # verify against the OUTPUT image's own directory records (pack may relocate)
     mods = {"BATTLE/BATTLE.X": mod_out, "BATTLE/BATINI.X": bat_out}
     found: dict[str, bytes] = {}
     with open(outpath, "rb") as f:
-        for p, lba, size, _ in listing(outpath):
+        for p, lba, size, _ in iso.listing(outpath):
             key = p.upper()
             if key in mods and key not in found:
-                found[key] = iso_pack.read_file(f, lba, size)
+                found[key] = iso.read_file(f, lba, size)
                 print(f"d{disc}: {key} now lba={lba} size={size}")
     for key, data in mods.items():
         assert found.get(key) == data, f"d{disc}: {key} verify FAILED"
@@ -186,9 +167,9 @@ for binpath in sorted(glob.glob("work/sac/*.bin")):
         want = {("FIELD/" + os.path.basename(d)).upper(): read_bytes(d) for d in dats}
         seen = set()
         with open(outpath, "rb") as f:
-            for p, lba, size, _ in listing(outpath):
+            for p, lba, size, _ in iso.listing(outpath):
                 if p.upper() in want:
-                    assert iso_pack.read_file(f, lba, size) == want[p.upper()], (
+                    assert iso.read_file(f, lba, size) == want[p.upper()], (
                         f"d{disc}: {p} verify FAILED"
                     )
                     seen.add(p.upper())

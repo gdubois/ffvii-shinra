@@ -66,36 +66,38 @@ was tested.
 ```
 tools/            the pipeline (see below)
 tools/tests/      pytest suite for the non-trivial logic
+psxkit/           submodule: gdubois/psxkit, the PS1 disc-image toolkit (iso/codecs/patches)
 docs/status.md    running technical log: findings, dead ends, sha1s, QA
 docs/skill-gotchas.md   PS1/ff7tools/emulator traps worth remembering
 ```
 
 ## Inputs you supply (copyrighted - never committed here)
 
-| input | where it goes | how the build ties to it |
-|---|---|---|
-| SAC v1.0.5 `[Disc N].7z` | `shinra_archaeology_cut/` | `tools/extract_sac.py` -> `work/sac/*.bin/.cue` |
-| Comprehensive ATB Enhancement v1.01 archive | `ctb_plus_patch/` | its `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041…`) is copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
-| R06g image carrying the Chicago font | `../ffvii/build/R06g-DiscN.bin` | merged font sha1 `4757dded24f7`; the Beacause Canon `CD*.xdelta` set is sha1-identical to `../ffvii/example_psx_patch` |
-| `ff7tools` (ISC, Christian Bauer) | `tools/ff7tools/` | `untrans` / `trans`, used by the color port |
-| the `ffvii` checkout | `../ffvii` | `iso_pack.py` + `psx_iso.py` are imported from `../ffvii/tools`; `xdelta3` runs from there |
+| input | source | where it goes | how the build ties to it |
+|---|---|---|---|
+| original FF7 USA disc images | your own legally obtained copy | `../ffvii/rom/` (override with `RETAIL_DIR`) | the base every patch is applied to |
+| SAC v1.0.5 patch | [RHD hack 9352](https://www.romhacking.net/hacks/9352/) | `sac_patch/Final Fantasy VII (Shinra Archaeology Cut).zip` | `tools/prepare_inputs.py` applies `Final Fantasy VII (SAC) (Disc N).xdelta` with xdelta3 -> `work/sac/` |
+| Beacause Canon + Chicago (R06g) | [thereunion.live/patch](https://thereunion.live/patch) | `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` | its `CD{N}.xdelta` applied to retail -> `work/r06g/`; the Chicago font source (merged font sha1 `4757dded24f7`) |
+| Comprehensive ATB Enhancement v1.01 | the CTB mod thread | `ctb_plus_patch/` | `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041...`) copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
+| `ff7tools` (ISC, Christian Bauer) | the author's release | `tools/ff7tools/` | `untrans` / `trans`, used by the color port |
+| `xdelta3` | github.com/jmacd/xdelta | on `PATH`, else `../ffvii/tools/xdelta3` | patch apply and release deltas |
 
-Python: `py7zr`; checks use `pytest`, `ruff`, `mypy`.
+Python: `py7zr` (archive extraction). Checks: `pytest`, `ruff`, `mypy` (with `MYPYPATH=psxkit`).
 
 ## Reproducing the images (per disc N = 1, 2, 3)
 
 ```
-python3 -X utf8 tools/extract_sac.py                       # .7z -> work/sac/*.bin/.cue
+python3 -X utf8 tools/prepare_inputs.py        # retail + SAC, retail + Beacause -> work/{sac,r06g}
 7z e -y -o work/atb_module "ctb_plus_patch/<archive>.zip" \
    "Source Files/CTB Wait modules/CTBplus/BATTLE.X"
-python3 ../ffvii/tools/iso_pack.py unpack "work/sac/<SAC Disc N>.bin" work/color_tree_dN
-tools/ff7tools/untrans "work/sac/<SAC Disc N>.bin" work/sac_dumps_dN
-tools/ff7tools/untrans ../ffvii/build/R06g-DiscN.bin work/trans_chicago_dN   # ~20 min per disc
+PYTHONPATH=psxkit python3 -m psxkit unpack "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/color_tree_dN
+tools/ff7tools/untrans "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/sac_dumps_dN
+tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 min per disc
 python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
-tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN                  # only FIELD output is kept
+tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only FIELD output is kept
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out archeology_ctb_chicago_color
-python3 -X utf8 tools/verify_final.py                      # asserts every shipped file, from the image
+python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
 ```
 
 `sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
@@ -121,8 +123,8 @@ cd dist && sha256sum sac-ctb-chicago-color-disc*.xdelta > SHA256SUMS
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
 are gitignored, so nothing copyrighted or generated is ever committed.
 
-Checks: `python3 -m pytest tools/tests/` (21 tests), `ruff check tools/*.py tools/tests/*.py`,
-`mypy tools/*.py` (vendored third-party code excluded).
+Checks: `python3 -m pytest tools/tests/` (21 tests) and `psxkit/tests/` (26),
+`ruff check tools/`, `MYPYPATH=psxkit mypy tools/*.py`.
 
 ## Credits
 

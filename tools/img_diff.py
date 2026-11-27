@@ -2,22 +2,23 @@
 
 python3 -X utf8 tools/img_diff.py A.bin B.bin [name-filter-substring]
 Prints only paths whose bytes differ (or that exist in one image only)."""
+
 import hashlib
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "ffvii", "tools"))
-import iso_pack
-from psx_iso import listing
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
+
+from psxkit import iso
 
 
 def blobs(img):
     out = {}
     with open(img, "rb") as f:
-        for p, lba, size, _ in listing(img):
+        for p, lba, size, _ in iso.listing(img):
             key = p.upper()
             if key not in out:
-                out[key] = hashlib.sha1(iso_pack.read_file(f, lba, size)).hexdigest()
+                out[key] = hashlib.sha1(iso.read_file(f, lba, size)).hexdigest()
     return out
 
 
