@@ -58,11 +58,19 @@ FOLD = str.maketrans(
 # Reunion writes bare placeholders; the PS1 kernel form carries an operand pair.
 BARE = re.compile(r"\{(ITEM|CHAR|NUM|TARGET|ID|ATTACK|ELEMENT)\}")
 
+# Reunion's `{RED}` encodes to a code the kernel decoder reads back as 'Ù' (garbage in game);
+# the PS1 kernel's own descriptions use `{COLOR 02}` - 161 of them, exactly the corpus's 161
+# `{RED}` prefixes, so this rewrite is 1:1.
+MARKUP = {"{RED}": "{COLOR 02}"}
+
 
 def prep(line: str, fold: bool) -> str:
     if fold:
         line = line.translate(FOLD)
-    return BARE.sub(r"{\1 ff ff}", line)
+    line = BARE.sub(r"{\1 ff ff}", line)
+    for pc, ps1 in MARKUP.items():
+        line = line.replace(pc, ps1)
+    return line
 
 
 def px(s: str) -> int:
@@ -71,10 +79,13 @@ def px(s: str) -> int:
 
 
 def note(before: str, after: str) -> str:
+    """Flag lines the disc would not render back as written, then report the width change."""
     try:
-        ff7.encodeKernelText(after)
+        back = ff7.decodeKernelText(ff7.encodeKernelText(after))
     except (IndexError, ValueError) as e:
         return f"unencodable: {e}"
+    if back != after:
+        return f"round-trip -> {back!r}"
     return f"px {px(before)} -> {px(after)}"
 
 

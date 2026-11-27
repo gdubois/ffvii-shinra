@@ -92,3 +92,11 @@
 - `references/platform-ps1.md`: PS1 kernel corpora also carry PC typography the disc font has no glyph
   for (curly quotes, en/em dash, ellipsis as one char) - fold to ASCII before the encode check or the
   line is simply unencodable.
+- `references/platform-ps1.md`: ff7tools' kernel encoder *accepts* field markup (`{RED}`) and emits
+  a byte the kernel decoder reads back as `Ù` - validate inserted kernel text by encoding then
+  `decodeKernelText`-ing and comparing, never by "encode did not raise". The Reunion corpus's 161
+  `{RED}` prefixes line up 1:1 with the PS1 kernel's 161 `{COLOR 02}` prefixes.
+- `references/patch-packaging.md`: ff7tools `trans` leaves a `<file>.orig` copy next to everything it
+  rewrites, and rewrites files whose text did not change (BATTLE.X, SCENE.BIN, MENU/*.MNU,
+  MINI/CHOCOBO.BIN, MINI/SNOBO2.BIN churn on an untouched dump). Delete `**/*.orig` before
+  `iso_pack.pack`, or they become new ISO directory entries.
