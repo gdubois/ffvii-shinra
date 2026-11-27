@@ -57,7 +57,7 @@ SECTION_FILES = {
     "# Misc battle text": "kernel/battle.txt",
     "# Summon attack names": "kernel/summon.txt",
 }
-NAMES_FILE = "kernel/init_name.txt"  # Kernel.txt (unheadered) -> the nine party names
+NAMES_FILE = "kernel/init_name.txt"  # the nine party names, read for width bounds only
 
 # A description table is padded however the tool that edited it liked; the table of names for
 # the same items is padded by the engine, so the description tables inherit its offset.
@@ -77,6 +77,9 @@ LINES = {
     name: (2 if name in ANCHORS or name == "kernel/battle.txt" else 1)
     for name in SECTION_FILES.values()
 }
+# The names are read only to charge the {CHAR}/{TARGET} variables their upper bound; the table is
+# deliberately never written - this build leaves the field/battle dumps alone, and they still say
+# "Ex-SOLDIER", "Barret" and "Red XIII", which renaming here would contradict on screen.
 LINES[NAMES_FILE] = 1
 
 # Ten corpus strings cannot be drawn in the window their table gets: Reunion joins status names with
@@ -214,10 +217,6 @@ def main() -> None:
         for header, name in SECTION_FILES.items()
         if header in sections
     }
-    mapping[NAMES_FILE] = [
-        prep(line, fold)
-        for line in text.corpus(os.path.join(text_dir, "Kernel.txt"))[""]
-    ]
 
     rewrites = {prep(src, fold): words for src, words in REWRITES.items()}
     for block in mapping.values():

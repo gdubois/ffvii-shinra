@@ -1,4 +1,4 @@
-r"""Verify the shipped `archeology_ctb_chicago_color` images from their own bytes.
+r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own bytes.
 
 Per disc, reading only the OUTPUT image (never a cached layout):
 1. `BATTLE/BATTLE.X` inflates to the merged engine = the disc's SAC engine with CTB
@@ -10,7 +10,9 @@ Per disc, reading only the OUTPUT image (never a cached layout):
 3. Every colored `FIELD/*.DAT` under `work/color_dats/d<N>` occurs byte-identical.
 4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
    to 32000 (4 bytes; see tools/dmgcap.py).
-5. The `.cue` names the `.bin` that is on disk and keeps CRLF.
+
+The kernel wording is checked by `tools/verify_kernel.py <disc.bin> <dump tree>`, which
+compares every kernel string table in the image with the dumps the build fed it.
 
 usage: python3 -X utf8 tools/verify_final.py
 """
@@ -31,7 +33,7 @@ from psxkit import codecs, iso
 
 POOL = 0x532F4
 ENGINE = 342188
-IMAGEDIR = "archeology_ctb_chicago_color"
+IMAGEDIR = "archeology_ctb_chicago_color_r07"
 CAP = 32000  # damage limit baked into BATINI.X (tools/dmgcap.py)
 FONT_SHA1_PREFIX = "4757dded24f7"  # merged Chicago font (docs/status.md)
 COLOR_BYTES = re.compile(rb"[\x80-\x89]")  # field text color codes

@@ -272,8 +272,9 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   recompile. Tool `tools/r07_kernel.py`; the dump/align/report half is `psxkit.text` (the
   box arithmetic `psxkit.textfit`). Worded dump tree `work/r07_veto_dumps` (copied from the
   pristine SAC dump `work/r07_probe`), report `work/r07_veto_report.tsv`.
-- 878 entries replaced across 19 kernel tables; every string checked by
-  `encodeKernelText` -> `decodeKernelText` round trip (typography folded to ASCII, Reunion's
+- 874 entries replaced across 19 kernel tables (the nine party names are excluded, see the name note
+  below); every string checked by the `encodeKernelText` -> `decodeKernelText` round trip
+  (typography folded to ASCII, Reunion's
   bare `{ITEM}`/`{RED}` markup rewritten into the forms the decoder reads back).
 - Fit gate (kernel strings carry no line breaks; the engine wraps them inside a fixed window):
   the box is bracketed from the disc's own wording - `textfit.box_for` lower bound, plus the
@@ -287,7 +288,7 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   string: the corpus block and the dump table it lands in sit at different offsets, so patching by
   table index writes the neighbour's row. Each rewrite passes the same gate, which still vetoes
   anything that fails (`psxkit.text.apply_mapping` treats a `!` note as a veto, test in
-  `psxkit/tests/test_text.py`). Run now: 878 replaced, 10 rewritten, 0 vetoed.
+  `psxkit/tests/test_text.py`). Run now: 874 replaced, 10 rewritten, 0 vetoed.
 - Measurement validated against the console: the battle-result line "Gained EXP +7" measures
   84 px on screen (`work/qa_r07_desc/f039000.png`, ink x16..99) against 82 px predicted from
   `INIT/WINDOW.BIN` metrics.
@@ -324,14 +325,19 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   Reunion's Anger, Paralysis, Petrification.
 - `INIT/KERNEL.BIN` is byte-identical on all three SAC discs (lba 620, 21,457 B, sha1 `a1ccbe5cce4d`):
   one kernel overlay covers discs 1, 2 and 3.
-- OPEN - name clash: the ported party names (`kernel/init_name.txt`: Ex-SOLDIER -> Ex-Soldier,
-  Barret -> Barrett, Red XIII -> Red, Cait Sith -> Cait) contradict text this build never touches -
-  the field/battle/world/scene dumps still say Ex-SOLDIER (4x), Barret (1x), Red XIII (1x). Cheapest
-  fix is to leave `NAMES_FILE` unported; the alternative (porting Reunion's field/battle corpora)
-  would invalidate the colorport pairing the shipped colour build depends on.
-- OPEN - QA gap: the ten rewrites are new text in the two-line help boxes no route has reached on
+- Party names are NOT ported (decision, 2026-11-27): `kernel/init_name.txt` keeps SAC's spellings.
+  The ported forms (`Ex-Soldier`, `Barrett`, `Red`, `Cait`) contradicted the field/battle/world/scene
+  dumps this build never touches, which still say Ex-SOLDIER (4x), Barret (1x), Red XIII (1x). Dropping
+  the nine rows removes the only self-contradiction the port created; porting Reunion's field/battle
+  corpora instead would invalidate the colorport pairing the shipped colour build depends on.
+  `r07_kernel` still reads the table (the `{CHAR}`/`{TARGET}` width bounds come from it), it just never
+  writes it - `tools/tests/test_r07_kernel.py` pins that.
+- QA gap (shipping anyway): the ten rewrites are new text in the two-line help boxes no route has
+  reached on
   this base (the menu route was tuned on an ff7tools-re-encoded image and drifts across SAC's own
   .DAT). The fit arithmetic is console-calibrated, but nothing has been *seen* in those boxes: one
   Materia and one Accessory screenshot first, by Lua inventory poke rather than route guessing.
-- Not wired for shipping: `tools/sac_atb.py --dat` overlays only `FIELD/*.DAT`; a wording build needs
-  `INIT/KERNEL.BIN` in its overlay directory.
+- Wired for shipping: `tools/sac_atb.py --members DIR` mirrors an ISO-tree subtree (e.g.
+  `DIR/INIT/KERNEL.BIN`) into the pack overlay, and every member it stages is verified against the
+  output image's own directory records. `tools/verify_kernel.py <disc.bin> <dump tree>` then decodes
+  every kernel string table out of the image and compares it with the dumps the build was fed.
