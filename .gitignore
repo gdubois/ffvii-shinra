@@ -34,3 +34,10 @@ tools/fixedc
 .agents/
 __pycache__/
 *.pyc
+
+# local inputs and fetched binaries (see README "Inputs you supply"); no trailing slash so
+# symlinked-to-elsewhere variants are ignored too
+rom
+tools/pcsx
+tools/bios
+tools/xdelta3

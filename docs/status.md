@@ -256,3 +256,13 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   then a gzip member (XFL=02). gzip.compress level 9 with exact 10-byte header reproduces.
 - emu.py --smoke flags flat final frame; a route ending in a fade-to-black is a smoke FAIL
   on the ORIGINAL too - run the control before trusting a smoke fail.
+
+## Self-contained build (2026-11-27)
+- No `../ffvii` path is read anywhere: retail discs default to `rom/` (`RETAIL_DIR`), xdelta3
+  resolves `XDELTA3` -> `PATH` -> `tools/xdelta3` (`prepare_inputs.py` exits with a build hint when
+  it is missing), QA binaries default to `tools/pcsx/` and `tools/bios/` (the skill's
+  `fetch_emu.py pcsx psx-bios` puts them there, and `emu.py` finds `tools/bios/scph*.bin` itself),
+  and the QA routes are vendored in `tools/routes/`. `retail_ctb.py` and `release_patch.py` follow
+  the same defaults. On this box `rom/`, `tools/xdelta3`, `tools/pcsx`, `tools/bios` are symlinks to
+  the previous locations - all gitignored. Re-running `prepare_inputs.py` on the new defaults
+  rebuilt all six images with the same sizes and the same sha256 manifest semantics.

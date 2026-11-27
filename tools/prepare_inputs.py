@@ -21,6 +21,7 @@ usage: python3 -X utf8 tools/prepare_inputs.py [--force]
 
 import json
 import os
+import shutil
 import sys
 import zipfile
 
@@ -31,13 +32,17 @@ from psxkit import patches
 
 SAC_ZIP = "sac_patch/Final Fantasy VII (Shinra Archaeology Cut).zip"
 R06G_7Z = "beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z"
-RETAIL_DIR = "../ffvii/rom"
+RETAIL_DIR = os.environ.get("RETAIL_DIR", "rom")  # your retail USA .bin/.cue set
 RETAIL = "Final Fantasy VII (USA) (Disc {})"
 SAC_OUT = "work/sac/Final Fantasy VII (SAC) (Disc {})"
 R06G_OUT = "work/r06g/R06g-Disc{}"
 DELTAS = "work/deltas"
 MANIFEST = "work/inputs.json"
-XDELTA3 = os.environ.get("XDELTA3", "../ffvii/tools/xdelta3")
+XDELTA3 = os.environ.get("XDELTA3") or shutil.which("xdelta3") or "tools/xdelta3"
+if not shutil.which(XDELTA3):
+    sys.exit(
+        "xdelta3 missing: put the binary at tools/xdelta3 or on PATH (github.com/jmacd/xdelta)"
+    )
 
 
 def extract_zip_member(archive: str, member: str, dst: str) -> None:

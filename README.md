@@ -73,22 +73,30 @@ routes: this build reproduces that run frame for frame - 16 opening-battle frame
 
 ```
 tools/            the pipeline (see below)
+tools/routes/     scripted emulator QA routes (frames + buttons)
 tools/tests/      pytest suite for the non-trivial logic
 psxkit/           submodule: gdubois/psxkit, the PS1 disc-image toolkit (iso/codecs/patches)
+rom/              your retail USA .bin/.cue set (gitignored; `RETAIL_DIR` to move it)
+tools/pcsx/       PCSX-Redux AppImage (gitignored; fetched, QA only)
+tools/bios/       scph5500.bin (gitignored; fetched, QA only)
 docs/status.md    running technical log: findings, dead ends, sha1s, QA
 docs/skill-gotchas.md   PS1/ff7tools/emulator traps worth remembering
 ```
+
+The build reads nothing outside this repo except the inputs in the table below - no other checkout
+is involved.
 
 ## Inputs you supply (copyrighted - never committed here)
 
 | input | source | where it goes | how the build ties to it |
 |---|---|---|---|
-| original FF7 USA disc images | your own legally obtained copy | `../ffvii/rom/` (override with `RETAIL_DIR`) | the base every patch is applied to |
+| original FF7 USA disc images | your own legally obtained copy | `rom/` (override with `RETAIL_DIR`) | the base every patch is applied to |
 | SAC v1.0.5 patch | [RHD hack 9352](https://www.romhacking.net/hacks/9352/) | `sac_patch/Final Fantasy VII (Shinra Archaeology Cut).zip` | `tools/prepare_inputs.py` applies `Final Fantasy VII (SAC) (Disc N).xdelta` with xdelta3 -> `work/sac/` |
 | Beacause Canon + Chicago (R06g) | [thereunion.live/patch](https://thereunion.live/patch) | `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` | its `CD{N}.xdelta` applied to retail -> `work/r06g/`; the Chicago font source (merged font sha1 `4757dded24f7`) |
 | Comprehensive ATB Enhancement v1.01 | the CTB mod thread | `ctb_plus_patch/` | `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041...`) copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
 | `ff7tools` (ISC, Christian Bauer) | the author's release | `tools/ff7tools/` | `untrans` / `trans`, used by the color port |
-| `xdelta3` | github.com/jmacd/xdelta | on `PATH`, else `../ffvii/tools/xdelta3` | patch apply and release deltas |
+| `xdelta3` | github.com/jmacd/xdelta (autotools build) or your package manager | on `PATH`, else `tools/xdelta3` | applying the SAC/Beacause deltas, and the release deltas |
+| PCSX-Redux + PS1 BIOS (QA only) | `python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios` | `tools/pcsx/`, `tools/bios/` | scripted route QA (`tools/routes/`) |
 
 Python: `py7zr` (archive extraction). Checks: `pytest`, `ruff`, `mypy` (with `MYPYPATH=psxkit`).
 
@@ -107,6 +115,8 @@ tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only F
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out archeology_ctb_chicago_color
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
 tools/fixedc archeology_ctb_chicago_color/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc)
+python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios   # -> tools/pcsx/, tools/bios/
+python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
 ```
 
 `sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
@@ -128,7 +138,7 @@ anywhere in the chain.
 ```
 python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color dist
 for N in 1 2 3; do   # round-trip: the delta must reproduce the image byte-for-byte
-  ../ffvii/tools/xdelta3 -f -d -s "work/sac/Final Fantasy VII (SAC) (Disc $N).bin" \
+  tools/xdelta3 -f -d -s "work/sac/Final Fantasy VII (SAC) (Disc $N).bin" \
     "dist/sac-ctb-chicago-color-disc$N.xdelta" "work/verify_patch/d$N.bin"
   cmp "archeology_ctb_chicago_color/"*"Disc $N].bin" work/verify_patch/d$N.bin && echo "d$N ok"
 done

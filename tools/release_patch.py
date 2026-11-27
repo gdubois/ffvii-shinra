@@ -11,10 +11,11 @@ import glob
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 
-XDELTA3 = os.environ.get("XDELTA3", "../ffvii/tools/xdelta3")
+XDELTA3 = os.environ.get("XDELTA3") or shutil.which("xdelta3") or "tools/xdelta3"
 
 
 def disc_of(path: str) -> str:

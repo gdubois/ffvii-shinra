@@ -52,7 +52,7 @@ def layout(binpath: str, path: str) -> int:
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for binpath in sorted(glob.glob("../ffvii/rom/*.bin")):
+    for binpath in sorted(glob.glob(os.environ.get("RETAIL_DIR", "rom") + "/*.bin")):
         found = re.search(r"Disc (\d)", binpath)
         assert found, f"{binpath}: no disc number in name"
         disc = found.group(1)
