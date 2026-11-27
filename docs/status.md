@@ -231,6 +231,21 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   Merged engine `85f6ed0886b6`, merged font `4757dded24f7`, 477 records rewritten per disc.
   `python3 -m psxkit` only resolves with `PYTHONPATH=psxkit` from this repo root (the outer
   submodule dir is a namespace package shadow).
+- Disc *content* is identical on both SAC bases: unpacking the RHD output and `diff -rq` against
+  the unpacked scene disc (d1, 3,377 files) gives **0 differing files** - the scene `.7z` only
+  repacks (different record slots/sizes, d3 trailing 1,584 B of junk). So the colorport DATs,
+  BATINI offsets and font members carry over unchanged, and a stack built on retail + hack 9352
+  has the same files as v1.1.0 with a different on-disc layout (hence different image sha1).
+- Built the stack on the legal base (`SACDIR=work/sac` = retail + hack 9352 xdelta): `verify_final`
+  ALL VERIFIED; raw `pack` output sha1 `8dd46c587994` / `20519a57c7e1` / `351a7459cbd0`; then
+  `tools/fixedc` repaired 4 bad-EDC sectors per disc (of 315,867 / 309,584 / 279,075) and the discs
+  became **byte-identical to v1.1.0** (`87c8a0269f21` / `701781fc256f` / `f2e51de43bd4`) - so the
+  scene repack and the patch output differ only in those EDC bytes (d1/d2) and d3's trailing junk.
+  Run `fixedc` on `pack` output before hashing/shipping; it is not optional cosmetics.
+- QA (PCSX-Redux, `disc1-opening-battle`, new-base disc 1): smoke ok, 16 shots; pixel-identical to a
+  same-session control run of the v1.1.0-identical image (`work/qa_rhd_d1` vs `work/qa_regress_d1`,
+  all 16 frames). Against the older `work/qa_ctb_d1` run frames 13500+ differed - the control shows
+  that is run-condition noise, not the base change.
 ## Gotchas
 - SAC images are repacked (sizes differ from retail: d1 742,731,024 B etc) - PPF-based
   mods for retail are invalid; d3 bin has 1,584 trailing junk bytes beyond whole sectors.

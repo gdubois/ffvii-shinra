@@ -40,7 +40,9 @@ if __name__ == "__main__":
         assert len(ours) == 1, f"d{disc}: {len(ours)} matching images in {our_dir}"
         delta = os.path.join(out_dir, f"{stem}-disc{disc}.xdelta")
         subprocess.run(
-            [XDELTA3, "-D", "-s", base, ours[0], delta], check=True, capture_output=True
+            [XDELTA3, "-f", "-e", "-s", base, ours[0], delta],
+            check=True,
+            capture_output=True,
         )
         print(f"d{disc}: {os.path.getsize(delta):,} B delta  {base} -> {ours[0]}")
         sums.append((sha256(delta), os.path.basename(delta)))

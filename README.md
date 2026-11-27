@@ -13,7 +13,9 @@ by the user to their own legally obtained SAC v1.0.5 images.
 
 ## Release
 
-Release assets (one patch per disc, base = the stock SAC v1.0.5 `.bin`):
+Assets: one delta per disc plus `SHA256SUMS`. The base is the file you get by applying the SAC
+v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
+`Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
 ```
 sac-ctb-chicago-color-disc1.xdelta
@@ -24,13 +26,13 @@ sac-ctb-chicago-color-disc3.xdelta
 Apply with [xdelta3](https://github.com/jmacd/xdelta):
 
 ```
-xdelta3 -f -d -s "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5)[Disc 1].bin" \
+xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
         sac-ctb-chicago-color-disc1.xdelta \
        "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + damage cap 32000)[Disc 1].bin"
 ```
 
-Keep the `.cue` you already have next to the patched file; it still refers to the disc name
-you chose. Verify the patched disc against the expected `.bin` sha1:
+Rename the result however you like and keep a `.cue` beside it that names that file. Verify the
+patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
@@ -38,9 +40,14 @@ you chose. Verify the patched disc against the expected `.bin` sha1:
 | 2 | 728,141,568 | `701781fc256f865361380680638cd13dcf96f54b` |
 | 3 | 656,384,400 | `f2e51de43bd4b15194367cdb5206847ffdfaec88` |
 
-Test in PCSX-Redux (DuckStation misbehaves with this ATB mod even on stock ROMs).
-Play-tested end to end on all three discs (2026-11-27); the v1.1.0 assets below are the build that
-was tested.
+Those are the same hashes v1.1.0 published: building on the retail+hack-9352 base gives byte-identical
+discs once `tools/fixedc` has normalized the 4 error-detection sectors per disc that the base carries
+(the scene repack already had them corrected). What changed in v1.2.0 is the delta *base*, so the
+assets are new; v1.1.0's assets still apply to the scene `.7z` image.
+
+Test in PCSX-Redux (DuckStation misbehaves with this ATB mod even on stock ROMs). v1.1.0 was
+play-tested end to end on all three discs; this build was checked against it frame for frame - 16
+frames of the scripted opening-battle route are pixel-identical (`docs/status.md`).
 
 ## What the patch rewrites
 
@@ -98,26 +105,32 @@ tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only F
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out archeology_ctb_chicago_color
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
+tools/fixedc archeology_ctb_chicago_color/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc)
 ```
 
 `sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
 merged engine `85f6ed0886b6`, the merged font `4757dded24f7`, and byte equality of `BATTLE.X`,
 `BATINI.X`, `WINDOW.BIN` and every collected `.DAT` against the finished image. `DMGCAP` is the
 damage limit written into `BATINI.X` (default 32000; `DMGCAP=8` makes the causal-test disc from
-`docs/status.md`). Optional: build `tools/fixedc.c` and run it over the images - 0 sectors need
-repair on all three.
+`docs/status.md`).
+
+Required before hashing or shipping: build `tools/fixedc.c` and run it over the images - the base
+carries 4 bad-EDC sectors per disc, and after the repair the discs hash to the table under
+## Release.
 
 ## Rebuilding the release patches
 
+The delta base is `work/sac/Final Fantasy VII (SAC) (Disc N).bin` - exactly what a user gets by
+applying the SAC v1.0.5 patch (hack 9352) to their own retail disc, so no scene image is needed
+anywhere in the chain.
+
 ```
-for N in 1 2 3; do
-  SRC="work/sac/Final Fantasy 7 (Shinra Archaeology Cut v1.0.5)[Disc $N].bin"
-  TGT="archeology_ctb_chicago_color/Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + damage cap 32000)[Disc $N].bin"
-  ../ffvii/tools/xdelta3 -f -e -s "$SRC" "$TGT" "dist/sac-ctb-chicago-color-disc$N.xdelta"
-  ../ffvii/tools/xdelta3 -f -d -s "$SRC" "dist/sac-ctb-chicago-color-disc$N.xdelta" work/verify_patch/d$N.bin
-  sha1sum "$TGT" work/verify_patch/d$N.bin                 # both must match the table above
+python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color dist
+for N in 1 2 3; do   # round-trip: the delta must reproduce the image byte-for-byte
+  ../ffvii/tools/xdelta3 -f -d -s "work/sac/Final Fantasy VII (SAC) (Disc $N).bin" \
+    "dist/sac-ctb-chicago-color-disc$N.xdelta" "work/verify_patch/d$N.bin"
+  cmp "archeology_ctb_chicago_color/"*"Disc $N].bin" work/verify_patch/d$N.bin && echo "d$N ok"
 done
-cd dist && sha256sum sac-ctb-chicago-color-disc*.xdelta > SHA256SUMS
 ```
 
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
