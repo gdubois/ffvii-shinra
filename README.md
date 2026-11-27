@@ -39,6 +39,8 @@ you chose. Verify the patched disc against the expected `.bin` sha1:
 | 3 | 656,384,400 | `f2e51de43bd4b15194367cdb5206847ffdfaec88` |
 
 Test in PCSX-Redux (DuckStation misbehaves with this ATB mod even on stock ROMs).
+Play-tested end to end on all three discs (2026-11-27); the v1.1.0 assets below are the build that
+was tested.
 
 ## What the patch rewrites
 
@@ -68,17 +70,56 @@ docs/status.md    running technical log: findings, dead ends, sha1s, QA
 docs/skill-gotchas.md   PS1/ff7tools/emulator traps worth remembering
 ```
 
-Third-party tools this pipeline expects but does not redistribute: `ff7tools`
-(untrans/trans, field encoders) - keep it at `tools/ff7tools/`.
+## Inputs you supply (copyrighted - never committed here)
 
-## Reproducing a build
+| input | where it goes | how the build ties to it |
+|---|---|---|
+| SAC v1.0.5 `[Disc N].7z` | `shinra_archaeology_cut/` | `tools/extract_sac.py` -> `work/sac/*.bin/.cue` |
+| Comprehensive ATB Enhancement v1.01 archive | `ctb_plus_patch/` | its `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041…`) is copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
+| R06g image carrying the Chicago font | `../ffvii/build/R06g-DiscN.bin` | merged font sha1 `4757dded24f7`; the Beacause Canon `CD*.xdelta` set is sha1-identical to `../ffvii/example_psx_patch` |
+| `ff7tools` (ISC, Christian Bauer) | `tools/ff7tools/` | `untrans` / `trans`, used by the color port |
+| the `ffvii` checkout | `../ffvii` | `iso_pack.py` + `psx_iso.py` are imported from `../ffvii/tools`; `xdelta3` runs from there |
+
+Python: `py7zr`; checks use `pytest`, `ruff`, `mypy`.
+
+## Reproducing the images (per disc N = 1, 2, 3)
 
 ```
-python3 -X utf8 tools/extract_sac.py ...          # dump SAC text sections (untrans)
-python3 -X utf8 tools/colorport.py <sac_dumps> <r06g_dumps> <out_tree> field
-python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out <images_dir>
-python3 -X utf8 tools/verify_final.py             # asserts the shipped images
+python3 -X utf8 tools/extract_sac.py                       # .7z -> work/sac/*.bin/.cue
+7z e -y -o work/atb_module "ctb_plus_patch/<archive>.zip" \
+   "Source Files/CTB Wait modules/CTBplus/BATTLE.X"
+python3 ../ffvii/tools/iso_pack.py unpack "work/sac/<SAC Disc N>.bin" work/color_tree_dN
+tools/ff7tools/untrans "work/sac/<SAC Disc N>.bin" work/sac_dumps_dN
+tools/ff7tools/untrans ../ffvii/build/R06g-DiscN.bin work/trans_chicago_dN   # ~20 min per disc
+python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
+tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN                  # only FIELD output is kept
+# copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out archeology_ctb_chicago_color
+python3 -X utf8 tools/verify_final.py                      # asserts every shipped file, from the image
 ```
+
+`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
+merged engine `85f6ed0886b6`, the merged font `4757dded24f7`, and byte equality of `BATTLE.X`,
+`BATINI.X`, `WINDOW.BIN` and every collected `.DAT` against the finished image. `DMGCAP` is the
+damage limit written into `BATINI.X` (default 32000; `DMGCAP=8` makes the causal-test disc from
+`docs/status.md`). Optional: build `tools/fixedc.c` and run it over the images - 0 sectors need
+repair on all three.
+
+## Rebuilding the release patches
+
+```
+for N in 1 2 3; do
+  SRC="work/sac/Final Fantasy 7 (Shinra Archaeology Cut v1.0.5)[Disc $N].bin"
+  TGT="archeology_ctb_chicago_color/Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + damage cap 32000)[Disc $N].bin"
+  ../ffvii/tools/xdelta3 -f -e -s "$SRC" "$TGT" "dist/sac-ctb-chicago-color-disc$N.xdelta"
+  ../ffvii/tools/xdelta3 -f -d -s "$SRC" "dist/sac-ctb-chicago-color-disc$N.xdelta" work/verify_patch/d$N.bin
+  sha1sum "$TGT" work/verify_patch/d$N.bin                 # both must match the table above
+done
+cd dist && sha256sum sac-ctb-chicago-color-disc*.xdelta > SHA256SUMS
+```
+
+Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
+are gitignored, so nothing copyrighted or generated is ever committed.
 
 Checks: `python3 -m pytest tools/tests/` (21 tests), `ruff check tools/*.py tools/tests/*.py`,
 `mypy tools/*.py` (vendored third-party code excluded).
