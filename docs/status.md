@@ -265,3 +265,52 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   the same defaults. On this box `rom/`, `tools/xdelta3`, `tools/pcsx`, `tools/bios` are symlinks to
   the previous locations - all gitignored. Re-running `prepare_inputs.py` on the new defaults
   rebuilt all six images with the same sizes and the same sha256 manifest semantics.
+
+## R07 (The Reunion 0.7.5) kernel wording on the PS1 discs
+- Corpus `R07_5_pc_patch/BASE/New_Translation/text/{Kernel.txt,Kernel2.txt}`: one `# section`
+  block per PS1 kernel table, index-aligned with the ff7tools dumps - a wording swap, no
+  recompile. Tool `tools/r07_kernel.py`; the dump/align/report half is `psxkit.text` (the
+  box arithmetic `psxkit.textfit`). Worded dump tree `work/r07_veto_dumps` (copied from the
+  pristine SAC dump `work/r07_probe`), report `work/r07_veto_report.tsv`.
+- 878 entries replaced across 19 kernel tables; every string checked by
+  `encodeKernelText` -> `decodeKernelText` round trip (typography folded to ASCII, Reunion's
+  bare `{ITEM}`/`{RED}` markup rewritten into the forms the decoder reads back).
+- Fit gate (kernel strings carry no line breaks; the engine wraps them inside a fixed window):
+  the box is bracketed from the disc's own wording - `textfit.box_for` lower bound, plus the
+  width at which one of those strings would collapse onto a line fewer as the upper bound.
+  Brackets: ability_help [167,168) item_help [171,174) accessory_help [166,167)
+  armor_help [148,151) materia_help [178,181) weapon_help [153,187) command_help [165,186)
+  battle [191,210) px; name tables only get a lower bound. 10 corpus strings fail their bracket
+  and are NOT written: 6 unbreakable status lists (widest 275 px against a 167 px box, no space
+  to break at) and 4 that need 3 lines where the window has 2. Those keep the disc's own wording
+  (notes prefixed `!`; `psxkit.text.apply_mapping` treats a `!` note as a veto, test in
+  `psxkit/tests/test_text.py`).
+- Measurement validated against the console: the battle-result line "Gained EXP +7" measures
+  84 px on screen (`work/qa_r07_desc/f039000.png`, ink x16..99) against 82 px predicted from
+  `INIT/WINDOW.BIN` metrics.
+- Image (wording on the SAC v1.0.5 base; CTB/BATINI/font overlays touch disjoint members and are
+  not in this QA build): `work/r07_qa/r07v_d1.bin/.cue`, 742,731,024 B, `psxkit pack` rewrote 1
+  file (`INIT/KERNEL.BIN`, lba 620, 21,912 B), `tools/fixedc` 4/315,787 sectors. `trans` also
+  re-encoded 476 FIELD .DAT and `BATTLE/SCENE.BIN` with no wording change (its own encoders are
+  lossy); those keep SAC's bytes - `r07_kernel` only writes `kernel/*.txt`, and the 4 files whose
+  decompressed content matched SAC's are `BATTLE/BATTLE.X`, `MINI/CHOCOBO.BIN`, `MINI/SNOBO2.BIN`,
+  `WORLD/WORLD.BIN`.
+- In-image check: 1680/1680 kernel entries decode to the worded dump, and 10/10 vetoed slots hold
+  SAC's own string (e.g. `accessory_help[23]` stays "Prevents Death, Petrify, and Gradual
+  Petrify").
+- QA (PCSX-Redux, scripted routes on this image): `tools/routes/disc1-opening-battle.txt`, 28 shots,
+  smoke ok - title -> intro -> field dialog -> battle, `Attack/Magic/Item` menu and "Ex-Soldier"
+  render clean, damage numbers animate (`work/qa_r07v_battle/`). `tools/routes/disc1-battle-item.txt`
+  (same route, then Down/Down/circle into the battle item list), 70 shots (`work/qa_r07v_bmenu/`):
+  frame `f031500` shows Potion / Ether / Phoenix Tail with the count column, window rows 169..211 and
+  a 283 px inner width, name column starting at x65 (counts from x185). Rendered ink: "Potion" 35 px,
+  "Ether" 30 px against 37 / 32 px predicted from `WINDOW.BIN` - the model tracks the console to
+  within a side bearing.
+- The field Item/Magic/Material submenus are not reached on this base: the route that reached them
+  (`tools/routes/disc1-menus.txt`) was tuned on an ff7tools-re-encoded image, and SAC's own field
+  .DAT pace their dialogs differently, so it drifts to the title screen. The 10 vetoed strings live
+  in exactly those help boxes, and there they are byte-identical to SAC's shipped wording - the
+  rendering that build already proves.
+- `work/qa_r07v_menu` vs `work/qa_r07_menu2` (same route, the two kernel-worded images) differ in
+  146/201 frames: the older image also carries ff7tools' re-encoded FIELD/SCENE bytes, so that pair
+  measures the field re-encode, not the veto. Not a control - recorded so it is not misread.

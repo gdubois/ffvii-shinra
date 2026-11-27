@@ -38,6 +38,37 @@ def px_w(s: str) -> int:
     return _ff7.textExtent(s + "\n", metrics())[0]
 
 
+
+def _kernel_px(word: str) -> int:
+    """Pixel width of a printable kernel word under the disc's own glyph metrics."""
+    return sum(
+        _ff7.ff7text.charWidth(b, False, metrics())
+        for b in _ff7.encodeKernelText(word)
+        if b != 0xFF
+    )
+
+
+def space_px() -> int:
+    """Width the text engine charges for the space between two words."""
+    return _kernel_px(" ")
+
+
+def kernel_tokens(s: str, worst: dict[str, int] | None = None) -> list[tuple[str, int]]:
+    """The `(word, px)` tokens of a kernel string, for a wrap/box calculation.
+
+    A variable token becomes one unbreakable token charged the upper bound in `worst`. That
+    is the pessimistic reading: the game can break a rendered name at its own spaces, so this
+    can over-estimate the lines a string needs, never under-estimate them.
+    """
+    out: list[tuple[str, int]] = []
+    for i, part in enumerate(VARS.split(COLOR.sub("", s))):
+        if i % 2:
+            out.append(("{" + part + "}", (worst or {}).get(part, 0)))
+        else:
+            out.extend((word, _kernel_px(word)) for word in part.split(" ") if word)
+    return out
+
+
 def px_fit(lines: list[str]) -> list[str]:
     """Split lines wider than WIDTH_LIMIT at word boundaries, keeping leading
     indent. Skips {CHOICE} lines and lines with inner tabs (layout, not prose).

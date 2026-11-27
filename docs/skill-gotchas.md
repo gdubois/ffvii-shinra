@@ -100,3 +100,16 @@
   rewrites, and rewrites files whose text did not change (BATTLE.X, SCENE.BIN, MENU/*.MNU,
   MINI/CHOCOBO.BIN, MINI/SNOBO2.BIN churn on an untouched dump). Delete `**/*.orig` before
   `iso_pack.pack`, or they become new ISO directory entries.
+- `references/platform-ps1.md`: ff7tools' kernel encoder maps capital letters to compact codes
+  (0x23 `C`, 0x26 `F`, 0x2D `M`, 0x30 `P` ...) and `/` to 0x0F, so a Reunion status list
+  ("Poison/Confusion/Sleep/...") stays one unbreakable 43-glyph run: it is text, not icons, and a
+  wrap check has to charge it the whole width (275 px) - it cannot fit any PS1 help box.
+- `references/platform-ps1.md`: PS1 kernel help boxes are much narrower than the PC ones. Brackets
+  measured off SAC v1.0.5's own wording (2-line tables, px): ability_help [167,168),
+  item_help [171,174), accessory_help [166,167), armor_help [148,151), materia_help [178,181),
+  weapon_help [153,187), command_help [165,186), battle [191,210). Name tables give only a lower
+  bound (the widest name already on the disc), so a too-wide name is flagged, never vetoed.
+- `references/platform-ps1.md`: a kernel string wider than its box cannot wrap (no space to break
+  at) and one that needs a third line runs over the window below it, so porting PC corpus wording
+  needs a per-table fit gate; strings that fail it keep the disc's own wording instead of shipping
+  clipped text.

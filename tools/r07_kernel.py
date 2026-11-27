@@ -1,14 +1,23 @@
-r"""Put The Reunion 0.7.5 (R07) kernel wording into an ff7tools dump tree.
+r"""Put The Reunion 0.7.5 (R07) kernel wording into an ff7tools dump tree, fit-checked.
 
 The PC corpus is index-aligned with the PS1 kernel tables - one `# section` block per table, one
-line per slot - so this is a wording swap, not a recompile: `psxkit.text` does the alignment, the
-report and the size checks. What lives here is only the FF7-specific part: which block feeds which
-dump table, the typographic fold the PS1 font needs, Reunion's bare `{ITEM}` placeholders expanded
-into the PS1 operand form, and a per-line check that the candidate encodes in the kernel charset
-and how wide it renders under the `WINDOW.BIN` metrics on the disc (widths are relative - kernel
-windows are narrower than field windows, so judge them in QA, not here).
+line per slot - so this is a wording swap, not a recompile: `psxkit.text` does the alignment and
+the report, `psxkit.textfit` the box arithmetic. What lives here is the FF7-specific part: which
+block feeds which table, the typographic fold the PS1 font has no glyph for, Reunion's bare
+`{ITEM}`/`{RED}` markup rewritten into the forms the kernel decoder reads back, and the fit.
 
-usage: python3 -X utf8 tools/r07_kernel.py <text dir> <dump tree> [--write] [--fold] [--report TSV]
+Fit, because kernel strings carry no line breaks of their own - the engine wraps them at a fixed
+drawing box and a string that needs more lines than the box has runs into the menu below it. The
+box is not documented, so it is measured off the disc: `textfit.box_for` gives the narrowest box
+in which every *existing* string still wraps into the table's line count (a lower bound, since
+that wording is drawn correctly today), and the width at which one of those strings would have
+collapsed onto fewer lines brackets it from above. A new string that fits at the lower bound
+fits for certain; one that does not is reported with the exact lines the engine would produce.
+Kernel variables (`{ITEM ff ff}` and friends) print runtime values, so each is charged an upper
+bound measured from the disc's own name tables - never an under-estimate.
+
+usage: python3 -X utf8 tools/r07_kernel.py <text dir> <dump tree> [--write] [--fold]
+       [--report TSV] [--fit]
 """
 
 import os
@@ -25,7 +34,7 @@ sys.path.insert(
 import ff7
 import fontfit
 
-from psxkit import text
+from psxkit import text, textfit
 
 # Kernel2.txt section header -> the dump table its wording comes from (path in a dump tree).
 SECTION_FILES = {
@@ -49,6 +58,35 @@ SECTION_FILES = {
     "# Summon attack names": "kernel/summon.txt",
 }
 NAMES_FILE = "kernel/init_name.txt"  # Kernel.txt (unheadered) -> the nine party names
+
+# A description table is padded however the tool that edited it liked; the table of names for
+# the same items is padded by the engine, so the description tables inherit its offset.
+ANCHORS = {
+    "kernel/command_help.txt": "kernel/command.txt",
+    "kernel/ability_help.txt": "kernel/ability.txt",
+    "kernel/item_help.txt": "kernel/item.txt",
+    "kernel/weapon_help.txt": "kernel/weapon.txt",
+    "kernel/armor_help.txt": "kernel/armor.txt",
+    "kernel/accessory_help.txt": "kernel/accessory.txt",
+    "kernel/materia_help.txt": "kernel/materia.txt",
+    "kernel/key_item_help.txt": "kernel/key_item.txt",
+}
+
+# Lines the engine gives each table (read off emulator screenshots of the menus).
+LINES = {
+    name: (2 if name in ANCHORS or name == "kernel/battle.txt" else 1)
+    for name in SECTION_FILES.values()
+}
+LINES[NAMES_FILE] = 1
+
+ITEM_TABLES = (
+    "kernel/item.txt",
+    "kernel/weapon.txt",
+    "kernel/armor.txt",
+    "kernel/accessory.txt",
+    "kernel/materia.txt",
+    "kernel/key_item.txt",
+)
 
 # PC typography the PS1 font has no glyph for.
 FOLD = str.maketrans(
@@ -78,16 +116,22 @@ def px(s: str) -> int:
     return fontfit.px_w(re.sub(r"\{[A-Za-z0-9 ]*\}", "", s))
 
 
-def note(before: str, after: str) -> str:
-    """Flag lines the disc would not render back as written, then report the width change."""
-    try:
-        back = ff7.decodeKernelText(ff7.encodeKernelText(after))
-    except (IndexError, ValueError) as e:
-        return f"unencodable: {e}"
-    if back != after:
-        return f"round-trip -> {back!r}"
-    return f"px {px(before)} -> {px(after)}"
+def variable_bounds(tables: dict[str, list[str]], space: int) -> dict[str, int]:
+    """Upper bounds for what each kernel variable can print, measured off the disc.
 
+    Loose where the disc has no table to measure against (an element word or a number is
+    shorter than the names used as its stand-in), which is the direction that matters: a fit
+    computed from these can only over-estimate the lines a string needs.
+    """
+    return {
+        "ITEM": widest_px(tables, space, *ITEM_TABLES),
+        "ID": widest_px(tables, space, *ITEM_TABLES),
+        "CHAR": widest_px(tables, space, NAMES_FILE),
+        "TARGET": widest_px(tables, space, NAMES_FILE),
+        "ATTACK": widest_px(tables, space, "kernel/ability.txt"),
+        "ELEMENT": widest_px(tables, space, "kernel/ability.txt"),
+        "NUM": sum(px for _, px in fontfit.kernel_tokens("999999")),
+    }
 
 def main() -> None:
     argv = sys.argv[1:]
@@ -99,7 +143,8 @@ def main() -> None:
     positional = [a for a in argv if not a.startswith("--")]
     if len(positional) != 2:
         raise SystemExit(
-            "usage: r07_kernel.py <text dir> <dump tree> [--write] [--fold] [--report TSV]"
+            "usage: r07_kernel.py <text dir> <dump tree> [--write] [--fold]"
+            " [--report TSV] [--fit]"
         )
     text_dir, tree = positional
     fold, do_write = "--fold" in flags, "--write" in flags
@@ -119,10 +164,53 @@ def main() -> None:
         for line in text.corpus(os.path.join(text_dir, "Kernel.txt"))[""]
     ]
 
-    rows = text.apply_mapping(tree, mapping, note, write=do_write)
+    tables = {rel: text.read_dump(os.path.join(tree, rel)) for rel in LINES}
+    space = fontfit.space_px()
+    worst = variable_bounds(tables, space)
+    boxes = calibrate(tables, worst, space)
+
+    def note(rel: str, before: str, after: str) -> str:
+        try:
+            back = ff7.decodeKernelText(ff7.encodeKernelText(after))
+        except (IndexError, ValueError) as e:
+            return f"unencodable: {e}"
+        if back != after:
+            return f"round-trip -> {back!r}"
+        lines, (lo, hi) = LINES[rel], boxes[rel]
+        # `lo` is the narrowest box proven by the disc's own wording, `hi` the widest it could be;
+        # a string that fails at `hi` cannot fit the box at all, so it is not written.
+        bracketed = hi is not None and hi > lo
+        wide = hi - 1 if hi is not None and hi > lo else lo
+
+        def wrap(box: int):
+            return textfit.wrap(fontfit.kernel_tokens(after, worst), box, space)
+
+        loose = wrap(wide)
+        if loose.too_wide:
+            word, px = loose.too_wide[0]
+            head = f"WIDE WORD {word!r} {px} > {lo}px box"
+            return f"!{head}: kept the disc's wording" if bracketed else head
+        if lines == 1:
+            # a name has no second line to spill into: it is simply too wide for the box
+            tight = wrap(lo)
+            if tight.widest > lo:
+                return f"WIDE {tight.widest} > {lo}px (widest name on the disc)"
+            return f"fit {tight.widest} <= {lo}px"
+        if bracketed and len(loose.lines) > lines:
+            return (
+                f"!OVER {len(loose.lines)} > {lines} lines even in a {wide}px box: "
+                f"kept the disc's wording (corpus would break: {' | '.join(loose.lines)})"
+            )
+        tight = wrap(lo)
+        if len(tight.lines) > lines:
+            return f"OVER {len(tight.lines)} > {lines} lines @{lo}px: {' | '.join(tight.lines)}"
+        return f"fit {len(tight.lines)}/{lines} @{lo}px: {' | '.join(tight.lines)}"
+
+    rows = text.apply_mapping(tree, mapping, note, write=do_write, anchors=ANCHORS)
     for row in rows:
         print("\t".join(str(x) for x in row))
     changed = sum(1 for r in rows if r[1] != "")
+    flagged = [r for r in rows if r[4].startswith(("!", "OVER", "WIDE"))]
     print(f"{changed} entries replaced, {len(rows) - changed} sections not applied")
     if report:
         text.report(rows, report)
