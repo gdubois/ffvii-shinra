@@ -1,0 +1,3 @@
+[submodule "psxkit"]
+	path = psxkit
+	url = https://github.com/gdubois/psxkit.git
