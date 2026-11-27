@@ -38,6 +38,14 @@ def px_w(s: str) -> int:
     return _ff7.textExtent(s + "\n", metrics())[0]
 
 
+# Kernel text has no line breaks of its own: the engine wraps it at the drawing box, so fit
+# has to be computed. Color codes cost no glyphs; a variable token prints a runtime value, so
+# its width is charged from `worst` - an upper bound the caller measures off the disc.
+VARS = re.compile(
+    r"\{(ITEM|CHAR|NUM|TARGET|ID|ATTACK|ELEMENT) [0-9a-fA-F]{2} [0-9a-fA-F]{2}\}"
+)
+COLOR = re.compile(r"\{COLOR [0-9a-fA-F]{2}\}")
+
 
 def _kernel_px(word: str) -> int:
     """Pixel width of a printable kernel word under the disc's own glyph metrics."""

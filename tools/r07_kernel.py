@@ -111,9 +111,15 @@ def prep(line: str, fold: bool) -> str:
     return line
 
 
-def px(s: str) -> int:
-    """Rendered width; color and placeholder markup costs no glyphs."""
-    return fontfit.px_w(re.sub(r"\{[A-Za-z0-9 ]*\}", "", s))
+def widest_px(tables: dict[str, list[str]], space: int, *rels: str) -> int:
+    """Width of the widest string in those tables, markup ignored."""
+    widths = []
+    for rel in rels:
+        for line in tables[rel]:
+            tokens = fontfit.kernel_tokens(line)
+            if tokens:
+                widths.append(sum(px for _, px in tokens) + space * (len(tokens) - 1))
+    return max(widths, default=0)
 
 
 def variable_bounds(tables: dict[str, list[str]], space: int) -> dict[str, int]:
@@ -132,6 +138,34 @@ def variable_bounds(tables: dict[str, list[str]], space: int) -> dict[str, int]:
         "ELEMENT": widest_px(tables, space, "kernel/ability.txt"),
         "NUM": sum(px for _, px in fontfit.kernel_tokens("999999")),
     }
+
+
+def calibrate(
+    tables: dict[str, list[str]], worst: dict[str, int], space: int
+) -> dict[str, tuple[int, int | None]]:
+    """Per table: (lower bound on the drawing box, the width that rules itself out).
+
+    The existing wording is drawn correctly today, so the box is at least `box_for` of it. If
+    one of those strings takes the table's full line count at that width, the box cannot be
+    wide enough to pull it onto one line fewer - which brackets the box from above.
+    """
+    boxes = {}
+    for rel, lines in LINES.items():
+        tokens = [
+            fontfit.kernel_tokens(line, worst) for line in tables[rel] if line.strip()
+        ]
+        lo = textfit.box_for(tokens, lines, space)
+        hi = None
+        if lines > 1:
+            binding = [
+                t for t in tokens if len(textfit.wrap(t, lo, space).lines) == lines
+            ]
+            hi = min(
+                (textfit.box_for([t], lines - 1, space) for t in binding), default=None
+            )
+        boxes[rel] = (lo, hi)
+    return boxes
+
 
 def main() -> None:
     argv = sys.argv[1:]
@@ -212,6 +246,24 @@ def main() -> None:
     changed = sum(1 for r in rows if r[1] != "")
     flagged = [r for r in rows if r[4].startswith(("!", "OVER", "WIDE"))]
     print(f"{changed} entries replaced, {len(rows) - changed} sections not applied")
+    kept = [r for r in rows if r[4].startswith("!")]
+    if kept:
+        print(
+            f"{len(kept)} corpus strings cannot fit their box: kept the disc's wording"
+        )
+
+    print("\n== drawing box calibrated from the disc's own wording")
+    for rel, lines in sorted(LINES.items()):
+        lo, hi = boxes[rel]
+        bracket = f"[{lo}, {hi}) px" if hi else f">= {lo} px"
+        mine = [r for r in flagged if r[0] == rel]
+        print(f"{rel:26} {lines} line(s), box {bracket:>16}, {len(mine)} to review")
+
+    if "--fit" in flags:
+        print("\n== flagged strings, as the engine would break them")
+        for row in flagged:
+            print(f"{row[0]} slot {row[1]}\n  {row[3]}\n  {row[4]}")
+
     if report:
         text.report(rows, report)
         print(f"report: {report}")
