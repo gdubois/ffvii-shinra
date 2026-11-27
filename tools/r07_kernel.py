@@ -79,6 +79,27 @@ LINES = {
 }
 LINES[NAMES_FILE] = 1
 
+# Ten corpus strings cannot be drawn in the window their table gets: Reunion joins status names with
+# `/` and no space, which the kernel keeps as one unbreakable token, and its PC help box is wider
+# than the PS1's. These keep Reunion's meaning in wording that fits the table's own measured box at
+# its narrowest, spelling statuses the way this game's status menu does (battle/status.txt: Fury,
+# Sadness, Paralyze, Petrify - not Anger, Paralysis, Petrification). Keyed by the corpus wording,
+# because the corpus block and the dump table it lands in sit at different offsets - patching by
+# table index would hit the neighbour's row. Same fit gate as everything else: a rewrite that stops
+# fitting is vetoed.
+REWRITES = {
+    "Poison/Confusion/Sleep/Silence/Minimum/Frog": "Poison, Confusion, Sleep, Silence, Minimum, Frog",
+    "Damage is difference between user’s HP and Max HP": "Damage equal to the user's missing HP",
+    "Immunity to Paralysis/Petrification/Gradual Petrif.": "Immunity to Paralyze, Petrify, Gradual Petrify",
+    "Protects against Confusion/Berserk/Anger/Sadness": "Immunity to Confusion, Fury, Berserk, Sadness",
+    "Absorbs Fire/Ice/Lightning/Earth damage": "Absorbs Fire, Ice, Lightning, Earth damage",
+    "Immunity to Death/Death-Sentence/Petrification": "Immunity to Death, Death Sentence, Petrify",
+    "For men: Nullifies Lightning/Earth/Water/Poison": "Nullifies Lightning, Earth, Water, Poison; for men",
+    "Absorbs MP from damage made with paired magic/summon": "Absorbs MP from paired magic/summon damage",
+    "Absorbs HP from damage made with paired magic/summon": "Absorbs HP from paired magic/summon damage",
+}
+REWRITTEN_TEXT = set(REWRITES.values())
+
 ITEM_TABLES = (
     "kernel/item.txt",
     "kernel/weapon.txt",
@@ -198,6 +219,12 @@ def main() -> None:
         for line in text.corpus(os.path.join(text_dir, "Kernel.txt"))[""]
     ]
 
+    rewrites = {prep(src, fold): words for src, words in REWRITES.items()}
+    for block in mapping.values():
+        for i, line in enumerate(block):
+            if line in rewrites:
+                block[i] = rewrites[line]
+
     tables = {rel: text.read_dump(os.path.join(tree, rel)) for rel in LINES}
     space = fontfit.space_px()
     worst = variable_bounds(tables, space)
@@ -238,13 +265,17 @@ def main() -> None:
         tight = wrap(lo)
         if len(tight.lines) > lines:
             return f"OVER {len(tight.lines)} > {lines} lines @{lo}px: {' | '.join(tight.lines)}"
-        return f"fit {len(tight.lines)}/{lines} @{lo}px: {' | '.join(tight.lines)}"
+        tag = " [rewritten to fit]" if after in REWRITTEN_TEXT else ""
+        return f"fit {len(tight.lines)}/{lines} @{lo}px: {' | '.join(tight.lines)}{tag}"
 
     rows = text.apply_mapping(tree, mapping, note, write=do_write, anchors=ANCHORS)
     for row in rows:
         print("\t".join(str(x) for x in row))
     changed = sum(1 for r in rows if r[1] != "")
     flagged = [r for r in rows if r[4].startswith(("!", "OVER", "WIDE"))]
+    rewritten = [r for r in rows if "rewritten to fit" in r[4]]
+    if rewritten:
+        print(f"{len(rewritten)} corpus strings rewritten to fit their box")
     print(f"{changed} entries replaced, {len(rows) - changed} sections not applied")
     kept = [r for r in rows if r[4].startswith("!")]
     if kept:

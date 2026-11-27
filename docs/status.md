@@ -280,24 +280,29 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   width at which one of those strings would collapse onto a line fewer as the upper bound.
   Brackets: ability_help [167,168) item_help [171,174) accessory_help [166,167)
   armor_help [148,151) materia_help [178,181) weapon_help [153,187) command_help [165,186)
-  battle [191,210) px; name tables only get a lower bound. 10 corpus strings fail their bracket
-  and are NOT written: 6 unbreakable status lists (widest 275 px against a 167 px box, no space
-  to break at) and 4 that need 3 lines where the window has 2. Those keep the disc's own wording
-  (notes prefixed `!`; `psxkit.text.apply_mapping` treats a `!` note as a veto, test in
-  `psxkit/tests/test_text.py`).
+  battle [191,210) px; name tables only get a lower bound. 10 corpus strings fail their bracket:
+  6 unbreakable status lists (Reunion joins the names with `/` and no space, so the kernel keeps the
+  whole list as one token - widest 275 px against a 167 px box) and 4 that need 3 lines where the
+  window has 2. `REWRITES` in the tool carries fitted wording for all ten, keyed by the corpus
+  string: the corpus block and the dump table it lands in sit at different offsets, so patching by
+  table index writes the neighbour's row. Each rewrite passes the same gate, which still vetoes
+  anything that fails (`psxkit.text.apply_mapping` treats a `!` note as a veto, test in
+  `psxkit/tests/test_text.py`). Run now: 878 replaced, 10 rewritten, 0 vetoed.
 - Measurement validated against the console: the battle-result line "Gained EXP +7" measures
   84 px on screen (`work/qa_r07_desc/f039000.png`, ink x16..99) against 82 px predicted from
   `INIT/WINDOW.BIN` metrics.
-- Image (wording on the SAC v1.0.5 base; CTB/BATINI/font overlays touch disjoint members and are
-  not in this QA build): `work/r07_qa/r07v_d1.bin/.cue`, 742,731,024 B, `psxkit pack` rewrote 1
-  file (`INIT/KERNEL.BIN`, lba 620, 21,912 B), `tools/fixedc` 4/315,787 sectors. `trans` also
+- Images (wording on the SAC v1.0.5 base; CTB/BATINI/font overlays touch disjoint members and are not
+  in these QA builds): current `work/r07_qa/r07w_d1.bin/.cue` (rewrites applied), superseded
+  `work/r07_qa/r07v_d1.bin/.cue` (the ten vetoed, disc wording kept). Both 742,731,024 B, `psxkit
+  pack` rewrote 1 file (`INIT/KERNEL.BIN`, lba 620, 21,912 / 21,916 B), `tools/fixedc` 4/315,787
+  sectors. `trans` also
   re-encoded 476 FIELD .DAT and `BATTLE/SCENE.BIN` with no wording change (its own encoders are
   lossy); those keep SAC's bytes - `r07_kernel` only writes `kernel/*.txt`, and the 4 files whose
   decompressed content matched SAC's are `BATTLE/BATTLE.X`, `MINI/CHOCOBO.BIN`, `MINI/SNOBO2.BIN`,
   `WORLD/WORLD.BIN`.
-- In-image check: 1680/1680 kernel entries decode to the worded dump, and 10/10 vetoed slots hold
-  SAC's own string (e.g. `accessory_help[23]` stays "Prevents Death, Petrify, and Gradual
-  Petrify").
+- In-image check on `r07w_d1.bin`: 1680/1680 kernel entries decode to the worded dump, and 10/10
+  rewritten slots hold the accepted wording (`accessory_help[23]` = "Immunity to Death, Death
+  Sentence, Petrify").
 - QA (PCSX-Redux, scripted routes on this image): `tools/routes/disc1-opening-battle.txt`, 28 shots,
   smoke ok - title -> intro -> field dialog -> battle, `Attack/Magic/Item` menu and "Ex-Soldier"
   render clean, damage numbers animate (`work/qa_r07v_battle/`). `tools/routes/disc1-battle-item.txt`
@@ -314,3 +319,19 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - `work/qa_r07v_menu` vs `work/qa_r07_menu2` (same route, the two kernel-worded images) differ in
   146/201 frames: the older image also carries ff7tools' re-encoded FIELD/SCENE bytes, so that pair
   measures the field re-encode, not the veto. Not a control - recorded so it is not misread.
+- Naming rule for the rewrites: spell effects the way the game displays them. `battle/status.txt`
+  (an untouched SAC dump) says Fury, Sadness, Paralyze, Petrify, so the help lines say those, not
+  Reunion's Anger, Paralysis, Petrification.
+- `INIT/KERNEL.BIN` is byte-identical on all three SAC discs (lba 620, 21,457 B, sha1 `a1ccbe5cce4d`):
+  one kernel overlay covers discs 1, 2 and 3.
+- OPEN - name clash: the ported party names (`kernel/init_name.txt`: Ex-SOLDIER -> Ex-Soldier,
+  Barret -> Barrett, Red XIII -> Red, Cait Sith -> Cait) contradict text this build never touches -
+  the field/battle/world/scene dumps still say Ex-SOLDIER (4x), Barret (1x), Red XIII (1x). Cheapest
+  fix is to leave `NAMES_FILE` unported; the alternative (porting Reunion's field/battle corpora)
+  would invalidate the colorport pairing the shipped colour build depends on.
+- OPEN - QA gap: the ten rewrites are new text in the two-line help boxes no route has reached on
+  this base (the menu route was tuned on an ff7tools-re-encoded image and drifts across SAC's own
+  .DAT). The fit arithmetic is console-calibrated, but nothing has been *seen* in those boxes: one
+  Materia and one Accessory screenshot first, by Lua inventory poke rather than route guessing.
+- Not wired for shipping: `tools/sac_atb.py --dat` overlays only `FIELD/*.DAT`; a wording build needs
+  `INIT/KERNEL.BIN` in its overlay directory.

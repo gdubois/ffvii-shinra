@@ -113,3 +113,15 @@
   at) and one that needs a third line runs over the window below it, so porting PC corpus wording
   needs a per-table fit gate; strings that fail it keep the disc's own wording instead of shipping
   clipped text.
+- `references/platform-ps1.md`: a corpus block and the dump table it lands in are *not* index
+  aligned when the table was padded by a different tool than the engine pads its name table - the
+  alignment offset shifts every index (here by one). Patching imported wording by table index
+  therefore writes the neighbour's row: rewrite descriptions by matching the corpus text, and let
+  the fit gate report which rows changed.
+- `references/platform-ps1.md`: status/effect names shown by the game live in their own dump file
+  (`battle/status.txt`), not in the help tables being edited. Reworded help text has to use those
+  names (this disc's menu says Fury, Sadness, Paralyze, Petrify), or the help line and the status
+  menu name the same effect differently on two screens.
+- `references/platform-ps1.md`: separator choice decides whether a string can wrap at all. A
+  slash-joined list with no spaces ("Fire/Ice/Lightning/Earth") is one unbreakable token and
+  overflows the box however short the parts are; the same words comma-separated wrap inside it.
