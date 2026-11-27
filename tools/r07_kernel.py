@@ -27,27 +27,28 @@ import fontfit
 
 from psxkit import text
 
-# Kernel2.txt section header -> the dump table that wording comes from.
+# Kernel2.txt section header -> the dump table its wording comes from (path in a dump tree).
 SECTION_FILES = {
-    "# Command window descriptions": "command_help.txt",
-    "# Magic, summon, enemy skill, limit break descriptions": "ability_help.txt",
-    "# Item descriptions": "item_help.txt",
-    "# Weapon descriptions": "weapon_help.txt",
-    "# Armour descriptions": "armor_help.txt",
-    "# Accessory descriptions": "accessory_help.txt",
-    "# Materia descriptions": "materia_help.txt",
-    "# Key Item descriptions": "key_item_help.txt",
-    "# Command names": "command.txt",
-    "# Magic, enemy skill, summon, limit break names": "ability.txt",
-    "# Item names": "item.txt",
-    "# Weapon names": "weapon.txt",
-    "# Armour names": "armor.txt",
-    "# Accessory names": "accessory.txt",
-    "# Materia names": "materia.txt",
-    "# Key Item names": "key_item.txt",
-    "# Misc battle text": "battle.txt",
-    "# Summon attack names": "summon.txt",
+    "# Command window descriptions": "kernel/command_help.txt",
+    "# Magic, summon, enemy skill, limit break descriptions": "kernel/ability_help.txt",
+    "# Item descriptions": "kernel/item_help.txt",
+    "# Weapon descriptions": "kernel/weapon_help.txt",
+    "# Armour descriptions": "kernel/armor_help.txt",
+    "# Accessory descriptions": "kernel/accessory_help.txt",
+    "# Materia descriptions": "kernel/materia_help.txt",
+    "# Key Item descriptions": "kernel/key_item_help.txt",
+    "# Command names": "kernel/command.txt",
+    "# Magic, enemy skill, summon, limit break names": "kernel/ability.txt",
+    "# Item names": "kernel/item.txt",
+    "# Weapon names": "kernel/weapon.txt",
+    "# Armour names": "kernel/armor.txt",
+    "# Accessory names": "kernel/accessory.txt",
+    "# Materia names": "kernel/materia.txt",
+    "# Key Item names": "kernel/key_item.txt",
+    "# Misc battle text": "kernel/battle.txt",
+    "# Summon attack names": "kernel/summon.txt",
 }
+NAMES_FILE = "kernel/init_name.txt"  # Kernel.txt (unheadered) -> the nine party names
 
 # PC typography the PS1 font has no glyph for.
 FOLD = str.maketrans(
@@ -91,24 +92,27 @@ def main() -> None:
         )
     text_dir, tree = positional
     fold, do_write = "--fold" in flags, "--write" in flags
+
     sections = text.corpus(os.path.join(text_dir, "Kernel2.txt"))
+    if missing := [h for h in SECTION_FILES if h not in sections]:
+        print("corpus sections missing: " + ", ".join(missing), file=sys.stderr)
     if unmapped := [h for h in sections if h and h not in SECTION_FILES]:
         print("unmapped corpus sections: " + ", ".join(unmapped), file=sys.stderr)
     mapping = {
-        SECTION_FILES[h]: [prep(l, fold) for l in block]
-        for h, block in sections.items()
-        if h in SECTION_FILES
+        name: [prep(line, fold) for line in sections[header]]
+        for header, name in SECTION_FILES.items()
+        if header in sections
     }
-    mapping["init_name.txt"] = [
-        prep(l, fold) for l in text.corpus(os.path.join(text_dir, "Kernel.txt"))[""]
+    mapping[NAMES_FILE] = [
+        prep(line, fold)
+        for line in text.corpus(os.path.join(text_dir, "Kernel.txt"))[""]
     ]
 
     rows = text.apply_mapping(tree, mapping, note, write=do_write)
     for row in rows:
         print("\t".join(str(x) for x in row))
     changed = sum(1 for r in rows if r[1] != "")
-    mismatched = len(rows) - changed
-    print(f"{changed} entries replaced, {mismatched} section count mismatches")
+    print(f"{changed} entries replaced, {len(rows) - changed} sections not applied")
     if report:
         text.report(rows, report)
         print(f"report: {report}")
