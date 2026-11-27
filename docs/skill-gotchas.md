@@ -82,3 +82,13 @@
 - `references/platform-ps1.md`: a submodule dir named `psxkit` holding the package `psxkit/psxkit`
   shadows it for `python3 -m psxkit` run from the superproject root (namespace package wins) - use
   `PYTHONPATH=psxkit` or run inside the submodule.
+- `references/platform-ps1.md`: porting another build's wording by table index works, but its blank
+  padding is not the anchor - The Reunion's `Kernel2.txt` blocks drop some of the PS1's unused slots
+  (`# Armour descriptions` text starts 2 slots earlier than PS1 `armor_help`), so align on the first
+  entry that holds text and fail loudly when the offsets disagree instead of shifting onto wrong slots.
+- `references/platform-ps1.md`: PC-side corpora use bare placeholders (`{ITEM}`, `{CHAR}`); the PS1
+  kernel encoder needs the operand-pair form (`{ITEM ff ff}`, `{CHAR ff ff}`) or it raises
+  `Syntax error in command`.
+- `references/platform-ps1.md`: PS1 kernel corpora also carry PC typography the disc font has no glyph
+  for (curly quotes, en/em dash, ellipsis as one char) - fold to ASCII before the encode check or the
+  line is simply unencodable.
