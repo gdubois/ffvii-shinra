@@ -158,11 +158,14 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   freeze crawl), battle entered, "Ex-SOLDIER"/menus render clean, damage numbers animate.
 - Unpatched SAC control on same route: same flow, same black frame at route end
   (route end state, not a regression).
-- Unresolved: CTB Wait behavior itself (time-stop with menu open) not asserted from stills;
-  upstream caveat - DuckStation misbehaves with this mod even on vanilla R06g (ffvii
-  docs/re/atb.md), PCSX-Redux is the QA emulator.
-- Playtest (2026-11-27): the shipped cap-32000 discs (all three) were play-tested end to end -
-  no issues reported; v1.1.0 is the release build.
+- Unresolved: CTB Wait behavior itself (time-stop with menu open) not asserted from stills.
+- Correction (2026-11-27): the "DuckStation misbehaves with this mod even on vanilla R06g" line was
+  inherited from the ffvii repo's separate R07/ATB work (`docs/re/atb.md`: vanilla R06g + the
+  official module black-screened there). It does **not** apply to this stack: the user played the
+  shipped discs start to finish in DuckStation with no issues. PCSX-Redux stays the headless QA
+  emulator (scripted routes, screenshots, RAM probes); DuckStation is a fine playtest target here.
+- Playtest (2026-11-27): the shipped cap-32000 discs (all three) play-tested end to end in
+  DuckStation by the user - no issues reported; v1.1.0 is the release build.
 
 ## Damage cap: the ARMs Damage Limit Break BATINI port
 - CTBplus carries the BATTLE.X half of DMB (ATB tables 0x2221/0x2222 = 0x01; `li $v0,9999`

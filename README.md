@@ -45,9 +45,10 @@ discs once `tools/fixedc` has normalized the 4 error-detection sectors per disc 
 (the scene repack already had them corrected). What changed in v1.2.0 is the delta *base*, so the
 assets are new; v1.1.0's assets still apply to the scene `.7z` image.
 
-Test in PCSX-Redux (DuckStation misbehaves with this ATB mod even on stock ROMs). v1.1.0 was
-play-tested end to end on all three discs; this build was checked against it frame for frame - 16
-frames of the scripted opening-battle route are pixel-identical (`docs/status.md`).
+Play-tested end to end on all three discs in **DuckStation** (v1.1.0, no issues), so both DuckStation
+and PCSX-Redux work with these discs. Headless QA here uses PCSX-Redux because it takes scripted
+routes: this build reproduces that run frame for frame - 16 opening-battle frames pixel-identical
+(`docs/status.md`).
 
 ## What the patch rewrites
 
