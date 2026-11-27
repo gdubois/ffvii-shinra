@@ -56,9 +56,9 @@
   Check the `shots N` line, not just the smoke verdict.
 - `references/platform-ps1.md`: FF7 PSX per-file compression differs - `BATTLE/BATINI.X`
   is `u32 decomp size + u32 0 + gzip member` (member header XFL=00, OS=00; zlib level 6
-  reproduces the retail member byte-for-byte). LZSS-decoding it yields 19,718 B of
-  garbage (`ffvii/work/BATINI-X-*.bin`), so every "wholesale rewrite" conclusion drawn
-  from that decode is wrong. Check the member magic before choosing a codec.
+  reproduces the retail member byte-for-byte). LZSS-decoding it yields 19,718 B of garbage, so
+  every "wholesale rewrite" conclusion drawn from that decode is wrong. Check the member magic
+  before choosing a codec.
 - `references/platform-ps1.md`: PAL and USA `BATINI.X` are the same length (10,164 B) with
   identical code offsets, but every RAM-address immediate in PAL is shifted +0x14
   (PAL engine is 342,208 B vs USA 342,188). Align mod ports by instruction context, and

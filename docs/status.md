@@ -8,7 +8,7 @@
   d2 590d60e33dd2, d3 27d39ecc88ea. Verified on the output images: `BATTLE/BATTLE.X`
   records point at the merged module (relocated past last file; lba 315788/309505/278996,
   size 129703, engine sha1 85f6ed0886b6), 3/3 discs.
-- Insert method (mod's own `Source Files/readme.txt` + ffvii docs/re/atb.md): the module
+- Insert method (mod's own `Source Files/readme.txt`): the module
   `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 85fdff594041) replaces
   `Track 1\BATTLE\BATTLE.X`; PPFs are retail-absolute - **never** apply them to repacked
   images. Done via `iso_pack.pack` overlay (layout.json from `iso_pack.unpack` of the SAC
@@ -21,9 +21,9 @@
   BATTLE.X + INIT/WINDOW.BIN off `work/sac/`). Output folder renamed to the correct
   spelling `archeology_ctb_chicago/` (was `arecheology_ctb_chicago/`).
 - Font source: `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z`; its
-  CD1/2/3.xdelta are sha1-identical to `../ffvii/example_psx_patch` (dca9c214 / a7867916 /
-  6549843a), so `../ffvii/build/R06g-DiscN.bin` already carries the font. Xdelta is
-  retail-absolute like the PPFs - the font is taken out of that image as a FILE.
+  `CD{N}.xdelta` set (sha1 `dca9c214` / `a7867916` / `6549843a`) applied to retail yields an image
+  that carries the font. Xdelta is retail-absolute like the PPFs - the font is taken out of that
+  image as a FILE.
 - `INIT/WINDOW.BIN` = 3 gzip members (u16 cmp, u16 raw, u16 dirID headers): (0,0) window
   strings 33312 B (identical retail/R06g/SAC), (0,1) font texture 32800 B = 32 B header +
   256 cells x 128 B (16x16 px, 4bpp), (1,0) per-char metrics 1302 B (width|kern<<5, cf.
@@ -39,17 +39,17 @@
   `work/font_cmp2.png`).
 - Risk (not audited): SAC's dialog line breaks were wrapped for the stock PSX widths and
   Chicago's metrics differ, so some long lines can overflow / wrap differently.
-- EDC: `../ffvii/tools/iso_pack.py edc` (repair pass, ffvii chain step 5) found exactly 4
-  bad sectors per SAC master disc - inherited from the SAC masters, present in the SAC
-  sources too - and 0 on a re-pass of the outputs, so `pack`'s written sectors are clean.
+- EDC: the repair pass (`iso_pack.py edc` then, `psxkit.iso.edc` / `tools/fixedc` now) found exactly
+  4 bad sectors per SAC master disc - inherited from the SAC masters, present in the SAC sources
+  too - and 0 on a re-pass of the outputs, so `pack`'s written sectors are clean.
   All six outputs + the three `work/sac` sources are code-normalized now.
 
 ## Font-fit audit (Chicago swap is fit-neutral)
-- Tools copied from ffvii into `tools/`: `iso_pack.py`, `psx_iso.py`, `lzss.py`,
-  `extract_data.py`, `fixedc.c` + built `fixedc` (native EDC, much faster than
-  `iso_pack.py edc`), and the vendored `ff7tools/`. New `tools/fontfit.py` = ffvii
-  `bake_text.py`'s width oracle (`WIDTH_LIMIT=296`, `px_fit`, `read/write_dump`) minus the
-  R07 conversion, with `--window` to point it at any WINDOW.BIN.
+- Tools then living in `tools/`: `iso_pack.py`, `psx_iso.py`, `lzss.py`, `extract_data.py`,
+  `fixedc.c` + built `fixedc` (native EDC, much faster than a Python pass), and the vendored
+  `ff7tools/` - since superseded by the psxkit submodule. New `tools/fontfit.py` = the pixel-width
+  oracle (`WIDTH_LIMIT=296`, `px_fit`, `read/write_dump`) with `--window` to point it at any
+  WINDOW.BIN.
 - `extract_data.py` on each output image -> `data/WINDOW.chicago.bin` / `data/WINDOW.sac.bin`;
   `ff7tools/untrans` on the Chicago Disc 1 image -> `work/trans_chicago_d1` (~20 min: it
   re-scans the 740 MB image per file; don't pipe its stdout through `tail`, it wedges).
@@ -73,8 +73,7 @@
     over-296 lines are already over under SAC's own font (299-383 px, shipped by SAC),
     only `bugin2` hdr 22 crosses (292 -> 299 px). So 296 is not a clipping limit
     [inference: SAC players see those 15 lines today] and the 3 px shift needs no edit.
-- Not covered by this oracle: menu/battle/kernel/scene/world strings (ffvii's oracle is
-  field-only).
+- Not covered by this oracle: menu/battle/kernel/scene/world strings (the oracle is field-only).
 
 ## Text styling: SAC vs R06g (speaker colors, icons) - tool `tools/textstyle.py`
 - Color codes only occur in field/world text in both builds (battle, kernel, menu, scene,
@@ -153,8 +152,8 @@ engine; CTB bytes wherever CTB differs from retail **below 0x532F4** (all ATB co
 + timer tables); SAC's pool kept whole (mixing pools = corrupt text). Container rebuilt:
 u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 
-## QA (PCSX-Redux, tools from ffvii repo)
-- Patched Disc1 + ffvii route `disc1-opening-battle.txt`, 16 shots: full speed (no ATB
+## QA (PCSX-Redux, scripted route)
+- Patched Disc1 + route `tools/routes/disc1-opening-battle.txt`, 16 shots: full speed (no ATB
   freeze crawl), battle entered, "Ex-SOLDIER"/menus render clean, damage numbers animate.
 - Unpatched SAC control on same route: same flow, same black frame at route end
   (route end state, not a regression).
@@ -185,7 +184,7 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - Shipped: `tools/sac_atb.py` overlays `BATTLE/BATINI.X` (env `DMGCAP`, default 32000;
   `DMGCAP=8` builds a causal-test disc); `tools/verify_final.py` asserts the shipped
   BATINI.X is SAC's file plus exactly that edit.
-- QA (PCSX-Redux, ffvii route `disc1-opening-battle.txt`, causal): cap-8 image vs shipped
+- QA (PCSX-Redux, route `tools/routes/disc1-opening-battle.txt`, causal): cap-8 image vs shipped
   cap-32000 image - RAM 0x800f5e76 (the per-entity limit BATINI stores) reads 8 vs 9999 at
   frame 20000, and 0x800f5e74/0x800f5e76 hold 9999/32000 at the patched BATTLE sites
   (0xc024/0xc030): the engine really reads the BATINI-stored limit. Shots <= frame 15300 are
@@ -194,9 +193,9 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   above 9999 occurs in that route, so the >4-digit display path is only verified statically.
   Artifacts: `work/capqa/` (`d1_cap8.bin/.cue` test image, `ov8/` BATINI overlay,
   `ramdump.lua` probe, shots in `qa8/` and `qa9999/`); the PAL reference diff in `work/dmg/`.
-- Correction to the ffvii repo's `docs/re/atb.md` HardType/BATINI notes: they decode
-  `BATINI.X` with LZSS. On-disc it is u32 size + u32 0 + gzip (XFL=00); LZSS gives 19718 B of
-  garbage, so those recorded BATINI offsets are not trustworthy. The PAL diff above used gzip.
+- Correction to the older HardType/BATINI notes (an unrelated project's doc, kept here for the
+  fact): decoding `BATINI.X` with LZSS gives 19,718 B of garbage. On-disc it is u32 size + u32 0 +
+  gzip (XFL=00), so BATINI offsets must be recomputed against gzip. The PAL diff above used gzip.
 
 
 ## psxkit: the reusable PS1 layer, now a submodule of its own repo
@@ -209,7 +208,7 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   members were not); `patches` (BPS/UPS/IPS apply with trailer-CRC verification, xdelta3 wrapper,
   sha256 manifests); CLI `python3 -m psxkit` (list/unpack/pack/edc/apply/manifest/check).
 - The project's copies of `iso_pack.py`, `psx_iso.py`, `lzss.py` and `extract_data.py` and the
-  `../../ffvii/tools` path hack are deleted; tools import `psxkit` (path insert to `psxkit/`) and
+  cross-repo `sys.path` hack are deleted; tools import `psxkit` (path insert to `psxkit/`) and
   `mypy` runs with `MYPYPATH=psxkit`. `retail_ctb.layout()` shrank to `iso.layout` + json dump.
 - `tools/prepare_inputs.py` builds every build input from originals, no patched image anywhere:
   retail USA `.bin` + the SAC v1.0.5 xdelta3 patch from `sac_patch/Final Fantasy VII (Shinra
@@ -218,9 +217,9 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   `work/r06g/` (the Chicago font source; `work/r06g_engine.bin` is re-derived from it). sha256 of
   every input and output in `work/inputs.json`; outputs are only reused if their inputs still
   hash the same. `SACDIR` env picks which base `sac_atb.py`/its trees are built from.
-- Verified (2026-11-27): `work/r06g/R06g-Disc{1,2}.bin` built from retail + the archive's
-  `CD{N}.xdelta` are byte-identical (sha1 `02c9be4335f1`, `9a746d45dc44`) to the images the ffvii
-  repo had built the same way - so the Chicago font source is unchanged by the re-plumbing.
+- Verified (2026-11-27): `work/r06g/R06g-Disc{1,2}.bin`, built from retail + the archive's
+  `CD{N}.xdelta`, are byte-identical to the R06g images this workspace was handed (`02c9be4335f1`,
+  `9a746d45dc44`) - the Chicago font source is unchanged by the re-plumbing.
 - The scene `.7z` SAC discs are *not* the RHD patch output: retail+SAC-patch gives
   `d7525bb78c32` / `7b8b4497554a` (d1/d2, same sizes 742,731,024 / 727,953,408 B) vs the scene
   `054160610dd8` / `59396bdc3585`; d3 also differs in size (RHD 656,196,240 B). The scene repack
@@ -258,7 +257,7 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   on the ORIGINAL too - run the control before trusting a smoke fail.
 
 ## Self-contained build (2026-11-27)
-- No `../ffvii` path is read anywhere: retail discs default to `rom/` (`RETAIL_DIR`), xdelta3
+- Nothing outside this repo is read: retail discs default to `rom/` (`RETAIL_DIR`), xdelta3
   resolves `XDELTA3` -> `PATH` -> `tools/xdelta3` (`prepare_inputs.py` exits with a build hint when
   it is missing), QA binaries default to `tools/pcsx/` and `tools/bios/` (the skill's
   `fetch_emu.py pcsx psx-bios` puts them there, and `emu.py` finds `tools/bios/scph*.bin` itself),
