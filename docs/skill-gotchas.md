@@ -67,3 +67,18 @@
   grinding to a scenario that exercises it, build a variant with the constant set to a
   visible value (e.g. damage cap 8), run the identical route on both builds, and diff the
   `L.dump_ram` frames (`emu.py --script probe.lua`); the diff shows the live value.
+- `references/emulator-qa.md`: route shots are only comparable with everything else identical
+  (image bytes, session, emulator portable dir/memcards). Two runs of the *same* image can agree to
+  frame ~12000 then diverge (battle RNG / portable state). Run a control of the reference image in
+  the same session before blaming a patch for a late-frame diff.
+- `references/emulator-qa.md`: `scripts/emu.py` chdir's before spawning, so `--emu`/`--bios` need
+  absolute paths - a repo-relative path fails with FileNotFoundError on a file that exists.
+- `references/platform-ps1.md`: disc-image bases carry bad EDC sectors from the rip, and a repack
+  only fixes the sectors it rewrites. Run the EDC repair (`fixedc`: 4 sectors per FF7 disc) before
+  hashing/shipping - that pass is what made two different SAC bases yield byte-identical discs.
+- `references/patch-packaging.md`: `xdelta3 -D` is a window/compression parameter, not encode.
+  Encode `-f -e -s base target delta`; decode `-f -d -s base delta out`. Wrong flags exit 1, and
+  `capture_output=True` hides the message unless you print stderr.
+- `references/platform-ps1.md`: a submodule dir named `psxkit` holding the package `psxkit/psxkit`
+  shadows it for `python3 -m psxkit` run from the superproject root (namespace package wins) - use
+  `PYTHONPATH=psxkit` or run inside the submodule.
