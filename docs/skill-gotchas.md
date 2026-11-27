@@ -125,3 +125,10 @@
 - `references/platform-ps1.md`: separator choice decides whether a string can wrap at all. A
   slash-joined list with no spaces ("Fire/Ice/Lightning/Earth") is one unbreakable token and
   overflows the box however short the parts are; the same words comma-separated wrap inside it.
+- `references/platform-ps1.md`: ff7tools `trans` refuses a partial image directory - it probes
+  `MINT/DISKINFO.CNF` for the disc ID, then walks its own fixed list of members, so it fails with
+  "Cannot find DISKINFO.CNF" or a missing `menu/main.txt`/`SCUS_941.63`. Translating one member still
+  needs a complete unpacked tree and the complete dump set; collect the member you want afterwards.
+- `references/platform-ps1.md`: ff7 kernel string tables are fixed-length offset tables. Building one
+  with fewer rows than the format declares makes the reader assert inside its offset parse
+  (`endOfString`); pad to the slot count the disc uses, even for blank slots.

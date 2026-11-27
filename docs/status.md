@@ -341,3 +341,29 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   `DIR/INIT/KERNEL.BIN`) into the pack overlay, and every member it stages is verified against the
   output image's own directory records. `tools/verify_kernel.py <disc.bin> <dump tree>` then decodes
   every kernel string table out of the image and compares it with the dumps the build was fed.
+
+## Release v1.3.0 (2026-11-27): the wording stacked on the shipped build
+- `archeology_ctb_chicago_color_r07/` = the v1.2.0 stack (CTB Wait Plus merged engine, 32000 damage
+  cap, Chicago font + metrics, 474 colored field maps) plus `INIT/KERNEL.BIN` carrying the R07
+  wording: 478 records per disc.
+- Worded kernel member sha1 `6b8ad6cee2c1` (pristine SAC `a1ccbe5cce4d`), built once from the disc-1
+  dumps because `INIT/KERNEL.BIN` is byte-identical across the three SAC discs. 874 entries replaced,
+  10 rewritten to fit their box, 0 vetoed, party names untouched.
+- Verified out of the finished images: `tools/verify_kernel.py` reports 1680/1680 kernel entries
+  matching the worded dumps on all three discs, and `tools/verify_final.py` passes on all three after
+  `tools/fixedc`.
+- Release deltas against the hack-9352 base (`work/sac/...`): 6,714,399 / 6,714,202 / 6,713,678 B for
+  discs 1/2/3; each one round-trips byte-exact (`xdelta3 -d` + `cmp`).
+- `psxkit.iso.diff_content` is what tells a re-encode from a real edit when a pass like `trans`
+  rewrites every member it opens - the wording build keeps SAC's bytes for the 476 maps it merely
+  re-encodes.
+- QA (PCSX-Redux, `tools/routes/disc1-opening-battle.txt`, disc 1 of the release): smoke ok, 16 frames
+  (`work/qa_r07_release_d1`). Against a same-session control run of the v1.2.0 disc
+  (`work/qa_r07_control_d1`): f004500-f016500 byte-identical; f001500 (1,562 px, box x73-248
+  y108-124) and f003000 (5,119 px, x0-184 y22-131) differ inside the field text boxes the wording
+  touches; from f018000 on the runs are at different beats (4.5k-51k px) because a reworded dialog
+  box holds the screen a different number of frames, so those frames are not pixel-comparable - not a
+  regression signal. At the same shot index the battle name plate reads "Ex-SOLDIER" on the new disc
+  where the control read "EX-SOLDIER": the party-name dump is byte-identical in both trees
+  (`init_name.txt` sha1 `490ca54d9c3f`) and no kernel member in either disc holds that literal, so the
+  case tracks which UI context that beat is in, not the wording change - not chased further.

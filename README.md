@@ -1,11 +1,12 @@
-# FF7 Shinra Archaeology Cut + CTB Wait Plus + Chicago font + R06g text colors
+# FF7 Shinra Archaeology Cut + CTB Wait Plus + Chicago font + R06g text colors + R07 kernel wording
 
 Build/integration tools and notes for a PlayStation 7 *Final Fantasy VII* mod stack:
 
 **Shinra Archaeology Cut v1.0.5** (battle/text retranslation) **+ Comprehensive ATB
 Enhancement v1.01 "CTBplus"** (RoSoDude - ATB rework with the CTB Wait addon) **+ the R06g
-"Chicago" UI font** **+ R06g's text colors ported onto SAC's wording** **+ the ARMs Damage
-Limit Break (per-hit damage 9999 -> 32000).**
+"Chicago" UI font** **+ R06g's text colors ported onto SAC's wording** **+ The Reunion 0.7.5 (R07)
+kernel wording for the menu/item/materia text** **+ the ARMs Damage Limit Break (per-hit damage
+9999 -> 32000).**
 
 No copyrighted material is committed or published here: no disc images, no `.cue`, no
 archives, no game screenshots. The GitHub release carries **xdelta patches only**, applied
@@ -18,17 +19,17 @@ v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your o
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
 ```
-sac-ctb-chicago-color-disc1.xdelta
-sac-ctb-chicago-color-disc2.xdelta
-sac-ctb-chicago-color-disc3.xdelta
+sac-ctb-chicago-color-r07-disc1.xdelta
+sac-ctb-chicago-color-r07-disc2.xdelta
+sac-ctb-chicago-color-r07-disc3.xdelta
 ```
 
 Apply with [xdelta3](https://github.com/jmacd/xdelta):
 
 ```
 xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
-        sac-ctb-chicago-color-disc1.xdelta \
-       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + damage cap 32000)[Disc 1].bin"
+        sac-ctb-chicago-color-r07-disc1.xdelta \
+       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
 ```
 
 Rename the result however you like and keep a `.cue` beside it that names that file. Verify the
@@ -36,23 +37,28 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `87c8a0269f2106810de4be39839b555916b4b2d9` |
-| 2 | 728,141,568 | `701781fc256f865361380680638cd13dcf96f54b` |
-| 3 | 656,384,400 | `f2e51de43bd4b15194367cdb5206847ffdfaec88` |
+| 1 | 742,919,184 | `62859043a58c6ca766825c77ea93a51549687a45` |
+| 2 | 728,141,568 | `e938c2ef0eb055b119730b4bd0e0f7f2c134f457` |
+| 3 | 656,384,400 | `654d7eb689fce1d4384180f4e674b797dc0d3871` |
 
-Those are the same hashes v1.1.0 published: building on the retail+hack-9352 base gives byte-identical
-discs once `tools/fixedc` has normalized the 4 error-detection sectors per disc that the base carries
-(the scene repack already had them corrected). What changed in v1.2.0 is the delta *base*, so the
-assets are new; v1.1.0's assets still apply to the scene `.7z` image.
+Sizes are unchanged from v1.2.0; the content differs by exactly one member - `INIT/KERNEL.BIN`, the
+R07 wording (874 strings, plus the ten fitted rewrites). Everything else is byte-identical to the
+v1.2.0 discs, which in turn were byte-identical to v1.1.0's. `tools/fixedc` has normalized the four
+error-detection sectors per disc that the hack-9352 base carries, so these hashes are what a user
+who patches their own retail disc should see.
 
-Play-tested end to end on all three discs in **DuckStation** (v1.1.0, no issues), so both DuckStation
-and PCSX-Redux work with these discs. Headless QA here uses PCSX-Redux because it takes scripted
-routes: this build reproduces that run frame for frame - 16 opening-battle frames pixel-identical
+Both DuckStation and PCSX-Redux work with these discs (the v1.1.0 discs were played start to finish
+in DuckStation, no issues). Headless QA here uses PCSX-Redux because it takes scripted routes: the
+disc-1 opening-battle route runs clean on these discs (smoke ok, 16 frames). Compared against a
+same-session control run of the v1.2.0 disc (`work/qa_r07_control_d1`): every frame up to the first
+battle is pixel-identical except inside the text boxes the wording changes, and from the first battle
+on the two runs land at different beats - a reworded dialog box stays up a different number of
+frames, so the battle sequence shifts phase and those frames are not pixel-comparable
 (`docs/status.md`).
 
 ## What the patch rewrites
 
-477 records per disc, everything else byte-identical to SAC v1.0.5:
+478 records per disc, everything else byte-identical to SAC v1.0.5:
 
 - `BATTLE/BATTLE.X` - the author's `CTB Wait modules/CTBplus/BATTLE.X` merged into the
   disc's own SAC engine (CTB's bytes everywhere CTB differs from retail below the battle
@@ -68,6 +74,12 @@ routes: this build reproduces that run frame for frame - 16 opening-battle frame
 - `FIELD/*.DAT` - 474 maps per disc: R06g's speaker/label colors and inline item colors
   ported onto SAC's text. Only confident matches are colored (`tools/colorport.py`); the
   rest are logged and skipped. Colors exist only in field/world text in these builds.
+- `INIT/KERNEL.BIN` - 874 kernel strings (item/materia/ability names, help text, battle messages)
+  reworded to The Reunion 0.7.5's English, re-encoded through the disc's own kernel codec. Every
+  string passes a width gate measured off the console, so nothing overflows its help box; the ten
+  Reunion strings that cannot fit are replaced by fitted wording (`tools/r07_kernel.py`). The nine
+  party names are deliberately left as SAC spells them, so the kernel never contradicts the field
+  and battle text this build does not touch.
 
 ## Layout
 
@@ -93,8 +105,9 @@ is involved.
 | original FF7 USA disc images | your own legally obtained copy | `rom/` (override with `RETAIL_DIR`) | the base every patch is applied to |
 | SAC v1.0.5 patch | [RHD hack 9352](https://www.romhacking.net/hacks/9352/) | `sac_patch/Final Fantasy VII (Shinra Archaeology Cut).zip` | `tools/prepare_inputs.py` applies `Final Fantasy VII (SAC) (Disc N).xdelta` with xdelta3 -> `work/sac/` |
 | Beacause Canon + Chicago (R06g) | [thereunion.live/patch](https://thereunion.live/patch) | `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` | its `CD{N}.xdelta` applied to retail -> `work/r06g/`; the Chicago font source (merged font sha1 `4757dded24f7`) |
+| The Reunion 0.7.5 (R07) PC patch | [thereunion.live/patch](https://thereunion.live/patch) | `R07_5_pc_patch/BASE/New_Translation/text/` | `tools/r07_kernel.py` reads `Kernel2.txt` (one `# section` per PS1 kernel table) as the wording corpus; nothing else from that patch is used |
 | Comprehensive ATB Enhancement v1.01 | the CTB mod thread | `ctb_plus_patch/` | `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041...`) copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
-| `ff7tools` (ISC, Christian Bauer) | the author's release | `tools/ff7tools/` | `untrans` / `trans`, used by the color port |
+| `ff7tools` (ISC, Christian Bauer) | the author's release | `tools/ff7tools/` | `untrans` / `trans`, used by the color port and by the kernel wording pass |
 | `xdelta3` | github.com/jmacd/xdelta (autotools build) or your package manager | on `PATH`, else `tools/xdelta3` | applying the SAC/Beacause deltas, and the release deltas |
 | PCSX-Redux + PS1 BIOS (QA only) | `python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios` | `tools/pcsx/`, `tools/bios/` | scripted route QA (`tools/routes/`) |
 
@@ -112,18 +125,27 @@ tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 mi
 python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
 tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only FIELD output is kept
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
-DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --out archeology_ctb_chicago_color
+# R07 kernel wording - one member, identical on all three discs (INIT/KERNEL.BIN is the same
+# file on each SAC disc), so it is built once from the disc-1 dumps. `trans` wants the complete
+# dump set and a complete unpacked tree; the tree is only a vehicle here - the kernel is what gets
+# collected afterwards, and the color build has already taken its FIELD .DAT out of that tree.
+cp -a work/sac_dumps_d1 work/r07_dumps
+python3 -X utf8 tools/r07_kernel.py R07_5_pc_patch/BASE/New_Translation/text work/r07_dumps --write --report work/r07_kernel_report.tsv
+tools/ff7tools/trans work/r07_dumps work/color_tree_d1
+mkdir -p work/r07_ov/INIT && cp work/color_tree_d1/INIT/KERNEL.BIN work/r07_ov/INIT/
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
+python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc 1].bin" work/r07_dumps   # every kernel entry, from the image
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
-tools/fixedc archeology_ctb_chicago_color/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc)
+tools/fixedc archeology_ctb_chicago_color_r07/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc)
 python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios   # -> tools/pcsx/, tools/bios/
-python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
+python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
 ```
 
 `sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
 merged engine `85f6ed0886b6`, the merged font `4757dded24f7`, and byte equality of `BATTLE.X`,
-`BATINI.X`, `WINDOW.BIN` and every collected `.DAT` against the finished image. `DMGCAP` is the
-damage limit written into `BATINI.X` (default 32000; `DMGCAP=8` makes the causal-test disc from
-`docs/status.md`).
+`BATINI.X`, `WINDOW.BIN`, every collected `.DAT` and every `--members` file against the finished
+image. `DMGCAP` is the damage limit written into `BATINI.X` (default 32000; `DMGCAP=8` makes the
+causal-test disc from `docs/status.md`).
 
 Required before hashing or shipping: build `tools/fixedc.c` and run it over the images - the base
 carries 4 bad-EDC sectors per disc, and after the repair the discs hash to the table under
@@ -136,18 +158,18 @@ applying the SAC v1.0.5 patch (hack 9352) to their own retail disc, so no scene 
 anywhere in the chain.
 
 ```
-python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color dist
+python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color_r07 dist sac-ctb-chicago-color-r07
 for N in 1 2 3; do   # round-trip: the delta must reproduce the image byte-for-byte
   tools/xdelta3 -f -d -s "work/sac/Final Fantasy VII (SAC) (Disc $N).bin" \
-    "dist/sac-ctb-chicago-color-disc$N.xdelta" "work/verify_patch/d$N.bin"
-  cmp "archeology_ctb_chicago_color/"*"Disc $N].bin" work/verify_patch/d$N.bin && echo "d$N ok"
+    "dist/sac-ctb-chicago-color-r07-disc$N.xdelta" "work/verify_patch/d$N.bin"
+  cmp "archeology_ctb_chicago_color_r07/"*"Disc $N].bin" work/verify_patch/d$N.bin && echo "d$N ok"
 done
 ```
 
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
 are gitignored, so nothing copyrighted or generated is ever committed.
 
-Checks: `python3 -m pytest tools/tests/` (21 tests) and `psxkit/tests/` (26),
+Checks: `python3 -m pytest tools/tests/` (32 tests) and `psxkit/tests/` (56),
 `ruff check tools/`, `MYPYPATH=psxkit mypy tools/*.py`.
 
 ## Credits
@@ -155,6 +177,7 @@ Checks: `python3 -m pytest tools/tests/` (21 tests) and `psxkit/tests/` (26),
 - Shinra Archaeology Cut v1.0.5 - the SAC team.
 - Comprehensive ATB Enhancement v1.01 + CTB Wait Addon - RoSoDude.
 - Chicago UI font as shipped in the R06g / Beacause Canon patch.
+- The Reunion 0.7.5 - the Reunion team; its PC `Kernel2.txt` is the kernel wording corpus.
 - `ff7tools` - Layte (ff7tools PSX translation toolchain).
 - ARMs Damage Limit Break - ARM; Count SymphoniC's PAL Damage Break patch is the reference
   for the minimal `BATINI.X` edit.
