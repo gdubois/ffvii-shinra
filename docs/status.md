@@ -544,3 +544,34 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   `Rufus's launching materia`, `delmin2 2` one line shortened after the fold pushed it over.
 - Not done: the wording pass has only run on disc 1. Discs 2 and 3 keep SAC's field wording until
   their queues are drafted.
+
+## Release rebuild with the field wording - and a kernel-member landmine (2026-11-28)
+- The 469 wording `.DAT`s were folded into `work/color_dats/d1` (all 474 FIELD members live there
+  flat; the release build collects that folder), so the release images carry color + wording.
+- First rebuild used `work/color_tree_d1/INIT/KERNEL.BIN` (22,323 B, sha `09c985a9b2dc`) as the
+  `--members` kernel, because `work/r07_ov` had been cleaned. That file is a stale variant: it puts
+  SAC's kernel wording back (`Regen`, `Poisona`, `Esuna` instead of `Re-gen`, `Poison Null`,
+  `Status Null`) for 874 entries, and `sac_atb` does not notice - it only asserts byte equality of
+  what it was handed. `tools/verify_kernel.py` caught it: **806/1680**.
+- The correct member is the one the shipped v1.3.0 disc carries (21,917 B, sha `6b8ad6cee2c1`), and the
+  documented step reproduces it byte-for-byte: `untrans` of the SAC disc + `r07_kernel --write` +
+  `tools/ff7tools/trans` into a scratch tree gives exactly `6b8ad6cee2c1`; `verify_kernel` against the
+  QA-pack image (which holds the v1.3.0 member) = **1680/1680**. Rebuild with that member runs
+  `sac_atb` -> `verify_kernel` -> `verify_final` -> `fixedc` -> the three deltas + round-trip.
+- Related hazard: `trans` writes members **through `cp -al` hardlinks** - encoding into
+  `work/kcheck` rewrote `work/field_tree_d2/INIT/KERNEL.BIN` too. The wording build already copies
+  `FIELD/` for real before `trans`; the same care applies to any tree you encode into.
+- Rule recorded in README: the kernel member must come from the `trans` right after `r07_kernel`,
+  never from a cached tree copy, and `verify_kernel`'s `N/1680` line is a gate, not a report.
+
+## v1.3.1 built and verified (2026-11-28)
+- Rebuilt with the correct kernel member: `verify_kernel` **1680/1680**, `verify_final` ALL VERIFIED
+  (engine, font, damage cap, 474 FIELD maps per disc, from the image), `fixedc` 4 sectors per disc,
+  and all three deltas round-trip byte-for-byte back to the published images.
+- Disc 1 sha1 `e017d38f4d659b7463c4c495cdaa6847512f9a5e` (delta 6,664,053 B, sha256 `eafb78e3...`);
+  discs 2 and 3 unchanged (`e938c2ef...`, `654d7eb6...`) - this release only moves disc 1.
+- QA on the shipped disc 1: `tools/routes/disc1-reactor-dialog.txt` -> 38 shots, smoke ok; the
+  reactor-approach frame is pixel-identical to the wording-QA build (`work/qa_release_d1` and
+  `work/qa_r07f2_dlg`), box text renders inside the widened window, no clipping.
+- `dist/release_notes.md` and the README Release table now say v1.3.1. Not published: pushing the
+  release is the user's call.

@@ -37,24 +37,26 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `62859043a58c6ca766825c77ea93a51549687a45` |
+| 1 | 742,919,184 | `e017d38f4d659b7463c4c495cdaa6847512f9a5e` |
 | 2 | 728,141,568 | `e938c2ef0eb055b119730b4bd0e0f7f2c134f457` |
 | 3 | 656,384,400 | `654d7eb689fce1d4384180f4e674b797dc0d3871` |
 
-Sizes are unchanged from v1.2.0; the content differs by exactly one member - `INIT/KERNEL.BIN`, the
-R07 wording (874 strings, plus the ten fitted rewrites). Everything else is byte-identical to the
-v1.2.0 discs, which in turn were byte-identical to v1.1.0's. `tools/fixedc` has normalized the four
-error-detection sectors per disc that the hack-9352 base carries, so these hashes are what a user
-who patches their own retail disc should see.
+Disc sizes are unchanged from v1.2.0, and discs 2 and 3 are byte-identical to v1.3.0 (their hashes
+are unchanged). Disc 1 additionally carries `FIELD/*.DAT` wording: The Reunion 0.7.5 field text for
+10,398 strings, with drafted shorter wording for the 2,385 rows that did not fit, and field windows
+allowed to grow up to 32 px. `INIT/KERNEL.BIN` is the R07 kernel wording (874 strings plus the ten
+fitted rewrites), as in v1.3.0. `tools/fixedc` has normalized the four error-detection sectors per
+disc that the hack-9352 base carries, so these hashes are what a user who patches their own retail
+disc should see.
 
 Both DuckStation and PCSX-Redux work with these discs (the v1.1.0 discs were played start to finish
 in DuckStation, no issues). Headless QA here uses PCSX-Redux because it takes scripted routes: the
-disc-1 opening-battle route runs clean on these discs (smoke ok, 16 frames). Compared against a
-same-session control run of the v1.2.0 disc (`work/qa_r07_control_d1`): every frame up to the first
-battle is pixel-identical except inside the text boxes the wording changes, and from the first battle
-on the two runs land at different beats - a reworded dialog box stays up a different number of
-frames, so the battle sequence shifts phase and those frames are not pixel-comparable
-(`docs/status.md`).
+disc-1 route to the Mako Reactor 1 approach (`tools/routes/disc1-reactor-dialog.txt`) runs clean on
+the shipped disc - 38 shots, smoke ok - and the reworded boxes, including ones whose window grew,
+render inside their windows. The v1.3.0 comparison still holds for everything that did not change:
+against a same-session control run of the v1.2.0 disc, every frame up to the first battle is
+pixel-identical except inside the text boxes, and from the first battle on the runs land at different
+beats, because a reworded dialog box stays up a different number of frames (`docs/status.md`).
 
 ## What the patch rewrites
 
@@ -137,6 +139,10 @@ cp -a work/sac_dumps_d1 work/r07_dumps
 python3 -X utf8 tools/r07_kernel.py R07_5_pc_patch/BASE/New_Translation/text work/r07_dumps --write --report work/r07_kernel_report.tsv
 tools/ff7tools/trans work/r07_dumps work/color_tree_d1
 mkdir -p work/r07_ov/INIT && cp work/color_tree_d1/INIT/KERNEL.BIN work/r07_ov/INIT/
+# That `trans` is what puts the R07 wording into KERNEL.BIN - never take the member from an older
+# tree copy. A stale one (here: 22,323 B, sha `09c985a9b2dc`) puts SAC's kernel wording back and the
+# build still "succeeds"; `verify_kernel` after the build is the catch - it prints `N/1680`, and
+# anything but `1680/1680` is a failure to fix, not a report to read past.
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
 python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc 1].bin" work/r07_dumps   # every kernel entry, from the image
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
