@@ -105,7 +105,7 @@ def trees(tmp_path):
     return str(text.parent), str(dump)
 
 
-def test_main_applies_only_aligned_and_fitting_blocks(trees, monkeypatch) -> None:
+def test_main_ports_a_scene_aligned_on_cast(trees, monkeypatch, capsys) -> None:
     monkeypatch.setattr(sys, "argv", ["r07_field.py", trees[0], trees[1], "--write"])
     M.main()
     alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
@@ -113,7 +113,10 @@ def test_main_applies_only_aligned_and_fitting_blocks(trees, monkeypatch) -> Non
     assert alpha[2][2] == ["{YELLOW}{CLOUD}{WHITE}", "“New line.”"]
     assert [s[0] for s in alpha] == [0, 1, 2]  # the blanked slot is still there
     beta = M.read_dump(os.path.join(trees[1], "field", "beta.txt"))
-    assert beta[1][2] == ["“Old two.”"]  # count mismatch: untouched
+    assert beta[1][2] == [
+        "“x”"
+    ]  # paired on cast; the extra “y” has no instruction to show it
+    assert "1 maps aligned on cast" in capsys.readouterr().out
 
 
 def test_main_vetoes_a_block_whose_speaker_moved(trees, monkeypatch, capsys) -> None:
@@ -144,3 +147,52 @@ def test_main_vetoes_a_block_the_window_cannot_draw(trees, monkeypatch, capsys) 
     assert "1 too wide" in capsys.readouterr().out
     alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
     assert alpha[2][2] == ["{YELLOW}{CLOUD}{WHITE}", "“Old line.”"]
+
+
+def test_main_vetoes_pc_residue(trees, monkeypatch, capsys) -> None:
+    src = os.path.join(trees[0], "Field", "0001_alpha.txt")
+    with open(src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "2F House\n------------------------------\n"
+            "{YELLOW}{CLOUD}{WHITE}\n"
+            "“Press ESC to leave the menu.”\n"
+            "------------------------------\n"
+        )
+    monkeypatch.setattr(sys, "argv", ["r07_field.py", trees[0], trees[1], "--write"])
+    M.main()
+    assert "1 PC residue" in capsys.readouterr().out
+    alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
+    assert alpha[2][2] == ["{YELLOW}{CLOUD}{WHITE}", "“Old line.”"]
+
+
+def test_audit_finds_pc_residue_in_a_written_tree(trees, capsys) -> None:
+    tree = os.path.join(trees[1], "field", "alpha.txt")
+    slots = M.read_dump(tree)
+    slots[2][2][:] = ["{YELLOW}{CLOUD}{WHITE}", "Press ESC to leave."]
+    M.write_dump(tree, slots)
+    assert M.audit(trees[1]) == 1
+    assert "ESC" in capsys.readouterr().out
+
+
+def test_alignment_drops_a_beat_the_ps1_script_has_no_room_for(
+    trees, monkeypatch, capsys
+) -> None:
+    src = os.path.join(trees[0], "Field", "0001_alpha.txt")
+    with open(src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "2F House\n------------------------------\n"
+            "{TIFA}\n“Extra beat.”\n------------------------------\n"
+            "{YELLOW}{CLOUD}{WHITE}\n“New line.”\n------------------------------\n"
+        )
+    monkeypatch.setattr(sys, "argv", ["r07_field.py", trees[0], trees[1], "--write"])
+    M.main()
+    alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
+    assert alpha[2][2] == [
+        "{YELLOW}{CLOUD}{WHITE}",
+        "“New line.”",
+    ]  # Cloud's line still pairs
+    path = os.path.join(trees[1], "field", "alpha.txt")
+    assert (
+        "Extra beat" not in open(path, encoding="utf-8").read()
+    )  # no instruction shows it
+    assert "2 maps aligned on cast" in capsys.readouterr().out  # alpha and beta both realign

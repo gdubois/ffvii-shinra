@@ -368,22 +368,35 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   (`init_name.txt` sha1 `490ca54d9c3f`) and no kernel member in either disc holds that literal, so the
   case tracks which UI context that beat is in, not the wording change - not chased further.
 
-## R07 field wording (measured 2026-11-28, not shipped)
-- Tool `tools/r07_field.py` (+ `tools/tests/test_r07_field.py`, 9 tests): puts The Reunion 0.7.5
+## R07 field wording (tool + measurement + build in flight, 2026-11-28)
+- Tool `tools/r07_field.py` (+ `tools/tests/test_r07_field.py`, 12 tests): puts The Reunion 0.7.5
   field wording (`R07_5_pc_patch/BASE/New_Translation/text/Field/NNNN_<scene>.txt`) into an ff7tools
-  dump tree. Corpus blocks pair with the dump's *used* slots in order; `(unused)` slots keep the disc's
-  blanks, the slot count never changes, and PC `#cy`/`#m`/`#xy` annotation lines are dropped.
-- Gates, in order, each leaving the disc's own string in place: strict used-slot == block count per
-  map; speaker code on the first drawn line must match (`{AERIS}`->{AERITH}, `{C}`->〇,
-  `{T}`->△, `{S}`->☐, `{X}`->✕ folded first); choice-count parity; fit measured with
-  `ff7text.extent` on the disc's own `INIT/WINDOW.BIN` metrics, the disc string's widest line and
-  line count being the budget. `--report` writes every decision to TSV.
-- Whole disc-1 measurement (`work/r07f_full_report.tsv`, 474 maps, nothing written):
-  **4,114 strings replace cleanly**, 112 already equal, 2,304 fail the fit budget, 68 have a
-  different speaker, 37 a different choice count, 79 hold a character the PS1 field set lacks
-  (mostly PC-only macros `{H1}`,`{MEM2}`,`{SEL}`,`{OK}`,`{L}`/`{R}`/`{L1}`,`{D}`/`{U}`), 8 corpus
-  blocks are empty; 134 maps fail the strict count gate (39 at +1, 15 at +2, 8 at +3, 26 at -3 or
-  worse) and 4 have no corpus file.
-- Unshipped because the 2,304-fit bucket is a content decision (keep disc wording / widen each
-  map's `WSIZE` windows / author shorter wording), and because field text is what the v1.2.0
-  colorport pairing was computed against.
+  dump tree. `(unused)` slots keep their blanks, the slot count never changes, PC `#m`/`#cy`/`#xy`
+  lines are dropped (they are PC script-instruction attributes, not colors).
+- Gates, each leaving the disc's own string in place: scene alignment (strict when the used-slot and
+  block counts agree, otherwise pairing on the cast sequence); speaker code on the first drawn line;
+  `{CHOICE}` parity; PC residue (`ESC/CTRL/SHIFT/ALT/MOUSE/CLICK/SPACEBAR/F1-12/WASD`, `Ex-Soldier`,
+  `Barrett`); fit measured with `ff7text.extent` on the disc's own `WINDOW.BIN` metrics, the disc
+  string's widest line and line count being the budget. PC macros fold first (`{AERIS}`->{AERITH},
+  `{C}`->〇, `{T}`->△, `{S}`->☐, `{X}`->✕). `--report` writes every decision to TSV;
+  `--audit <tree>` re-reads the tree that will be encoded and exits nonzero on any PC leftover.
+- R07's colors are inline PS1-compatible macros and ride along: `{WHITE}` 436, `{PURPLE}` 170,
+  `{GREEN}` 83, `{CYAN}` 75, `{GRAY}` 56, `{RAINBOW}` 44, `{BLUE}` 42, `{RED}` 34, `{YELLOW}` 32
+  across 189 of 697 corpus files.
+- Why the count mismatch is not a text problem: a string slot is referenced by a message instruction
+  in that scene's script bytecode (the dump header `(ti action 4, ti talk)` *is* that instruction), so
+  a PC beat the PS1 script does not have has no instruction to display it, and pairing by position
+  shifts every later line onto the wrong trigger. Classifying all 134 mismatched scenes: 98 same cast
+  with extra/missing beats, 21 differ in choice structure (interaction really differs), 15 unlike cast
+  order. Cast-sequence alignment ports the 1:1 lines and drops the rest; putting the extra beats in
+  needs field-script bytecode editing, which ff7tools can read (`unscene`) but not write.
+- Disc-1 result with alignment (`work/r07f_d1_report.tsv`): 6,647 strings replaced, 160 already equal,
+  3,862 over the fit budget (of the sampled vetoes ~61% are width-only - a 32 px window growth admits
+  501 of them - and ~34% need more lines than the window has, which no widening fixes), 119 speaker
+  mismatch, 97 choice-count, 167 unencodable (PC-only macros), 3 PC residue, 4 scenes with no corpus.
+- Open consistency conflict: R07 field text writes **Leno** where this disc says **Reno**
+  (`chrin_1a`), the same class as the rejected party-name port. Not yet decided.
+- Build in flight: `work/field_dumps_d1` = the v1.3.0 colored disc-1 dumps with the wording written
+  (460 of 474 maps changed, `--audit` clean), `ff7tools trans` into `work/field_tree_d1`, then the
+  changed `FIELD/*.DAT` overlay onto the v1.3.0 disc with `psxkit pack` + `tools/fixedc`, then the
+  disc-1 opening route in PCSX-Redux against a control of the v1.3.0 disc.

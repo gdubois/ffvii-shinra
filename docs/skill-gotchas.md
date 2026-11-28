@@ -150,3 +150,14 @@
   version restructured those scripts.
 - `references/platform-ps1.md`: PC scene file names shift a leading digit after the letter prefix
   (`5MIN1_2` -> `min51_2`, `4SBWY_1` -> `sbwy4_1`).
+- `references/platform-ps1.md`: a field string slot is referenced by a message instruction in that
+  scene's script bytecode (the dump header `(ti action 4, ti talk)` is that instruction). A translation
+  with more lines than the PS1 script has calls cannot be text-patched in, and pairing by position
+  shifts every following line onto the wrong trigger/speaker. Align on the speaker sequence, port the
+  1:1 pairs, and treat the count difference as a script change, not a text change.
+- `references/platform-ps1.md`: when two versions' scene scripts differ in string count, classify
+  before patching: same cast order with extra beats (alignable) vs different `{CHOICE}` structure or
+  cast order (real interaction difference - leave it alone).
+- `references/platform-ps1.md`: a PC remake's wording can rename characters the PS1 dump spells
+  elsewhere (Reunion writes Leno for Reno), so porting field text alone makes two screens name the same
+  man differently; settle a name list across field/battle/world/menu dumps first.

@@ -26,6 +26,7 @@ usage: python3 -X utf8 tools/r07_field.py <text dir> <dump tree> [--write]
        [--report TSV] [--map NAME ...]
 """
 
+import difflib
 import os
 import re
 import sys
@@ -40,6 +41,10 @@ MARKER = re.compile(r"^▶ (\d+)(?: \((.*)\))?$")
 SEPARATOR = re.compile(r"^-{10,}$", re.MULTILINE)
 ANNOTATION = re.compile(r"^#\w")
 CHOICE = re.compile(r"\{CHOICE\}")
+RESIDUE = re.compile(  # PC-only leftovers: never ship them, the disc's own line stays
+    r"\b(ESC|CTRL|SHIFT|ALT|MOUSE|CLICK|KEYBOARD|SPACEBAR|WASD|F[1-9]|F1[0-2]"
+    r"|Ex-Soldier|Barrett|Touchpad)\b"
+)
 NAME_CODES = {  # field codes that print a party name, used to spot a moved speaker
     "{CLOUD}",
     "{BARRET}",
@@ -133,6 +138,25 @@ def speaker(text: str) -> str:
     return m.group(0) if m else ""
 
 
+def align(used: list, blocks: list[str]) -> list[tuple[int, int]]:
+    """Pair slots with corpus blocks when the scene's script has a different number of them.
+
+    The cast sequence is the only structure the two versions share: runs where the speaker
+    sequence agrees pair positionally, and a differing run pairs only when its lengths match.
+    Every pair still has to pass the choice, fit and residue gates, and a pair whose speaker
+    moved is vetoed by the speaker gate.
+    """
+    disc = [speaker("\n".join(s[2])) or "-" for s in used]
+    pc = [speaker(b) or "-" for b in blocks]
+    pairs = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, disc, pc, autojunk=False
+    ).get_opcodes():
+        if tag == "equal" or i2 - i1 == j2 - j1:
+            pairs += list(zip(range(i1, i2), range(j1, j2)))
+    return pairs
+
+
 def fits(old: str, new: str) -> bool:
     """The disc draws `old` in this slot's window today, so its own extent - the widest line
     the engine has to draw and the number of lines - is the budget; `new` may not exceed either.
@@ -147,8 +171,32 @@ def fits(old: str, new: str) -> bool:
     return nw <= ow and nh <= oh
 
 
+def audit(dump_tree: str) -> int:
+    """Every field string in a dump tree that still holds PC residue or a code the PS1 field
+    encoder lacks. Run on the tree that was fed to `trans`: that tree is the disc's text."""
+    bad = 0
+    for dump_file in sorted(os.listdir(os.path.join(dump_tree, "field"))):
+        for slot in read_dump(os.path.join(dump_tree, "field", dump_file)):
+            if not slot[2]:
+                continue
+            body = "\n".join(slot[2])
+            hit = RESIDUE.search(body)
+            why = hit.group(0) if hit else ""
+            try:
+                ff7text.extent(body, F.metrics())
+            except ValueError as e:
+                why = why or str(e)
+            if why:
+                bad += 1
+                print(f"{os.path.splitext(dump_file)[0]}\t{slot[0]}\t{why}")
+    print(f"{bad} field strings with PC leftovers")
+    return bad
+
+
 def main() -> None:
     argv = sys.argv[1:]
+    if "--audit" in argv:
+        sys.exit(1 if audit(argv[argv.index("--audit") + 1]) else 0)
     report = None
     if "--report" in argv:
         i = argv.index("--report")
@@ -196,16 +244,35 @@ def main() -> None:
             counts["no-corpus"] += 1
             continue
         blocks = read_corpus(source)
-        if len(blocks) != len(used):
-            counts["count"] += 1
+        if len(blocks) == len(used):
+            pairs = list(zip(range(len(used)), range(len(blocks))))
+        else:
+            pairs = align(used, blocks)
+            counts["aligned"] = counts.get("aligned", 0) + 1
             rows.append(
-                (map_name, "", "", "", f"!COUNT used {len(used)} blocks {len(blocks)}")
+                (
+                    map_name,
+                    "",
+                    "",
+                    "",
+                    f"~ALIGNED used {len(used)} blocks {len(blocks)} pairs {len(pairs)}",
+                )
             )
-            continue
+            if not pairs:
+                counts["count"] += 1
+                rows.append(
+                    (
+                        map_name,
+                        "",
+                        "",
+                        "",
+                        f"!COUNT used {len(used)} blocks {len(blocks)}",
+                    )
+                )
         changed = False
-        for slot, new in zip(used, blocks):
+        for ui, bi in pairs:
+            slot, new = used[ui], fold(blocks[bi])
             old = "\n".join(slot[2])
-            new = fold(new)
             if not new.strip():
                 counts["empty"] += 1
             elif new == old:
@@ -216,6 +283,8 @@ def main() -> None:
                     status = "!SPEAKER"
                 elif len(CHOICE.findall(old)) != len(CHOICE.findall(new)):
                     status = "!CHOICES"
+                elif RESIDUE.search(new):
+                    status = "!RESIDUE"
                 else:
                     try:
                         if not fits(old, new):
@@ -226,9 +295,9 @@ def main() -> None:
                     (
                         map_name,
                         str(slot[0]),
-                        old.replace("\n", "\\n"),
-                        new.replace("\n", "\\n"),
-                        status.replace("\n", " "),
+                        old.replace("\n", "\\n").replace("\t", " "),
+                        new.replace("\n", "\\n").replace("\t", " "),
+                        status.replace("\n", " ").replace("\t", " "),
                     )
                 )
                 if status:
@@ -252,9 +321,10 @@ def main() -> None:
     print(
         f"{counts['ok']} strings replaced, {counts['same']} already equal, "
         f"{counts['wide']} too wide, {counts.get('speaker', 0)} speaker mismatch, "
-        f"{counts['choices']} choice-count, {counts['encode']} unencodable, "
-        f"{counts['empty']} empty corpus blocks, {counts['count']} maps skipped on count, "
-        f"{counts['no-corpus']} maps with no corpus"
+        f"{counts.get('residue', 0)} PC residue, {counts['choices']} choice-count, "
+        f"{counts['encode']} unencodable, {counts['empty']} empty corpus blocks, "
+        f"{counts.get('aligned', 0)} maps aligned on cast, "
+        f"{counts['count']} maps with nothing aligned, {counts['no-corpus']} maps with no corpus"
     )
 
 
