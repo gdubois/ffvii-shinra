@@ -1,0 +1,17 @@
+# Survey the S1 platform: walk one way per block so the shots show where the exits and NPCs are
+3000 -
+6 circle
+2400 -
+1200 up
+300 -
+900 down
+300 -
+900 left
+300 -
+900 right
+300 -
+600 up
+300 -
+6 circle
+200 -
+6 circle

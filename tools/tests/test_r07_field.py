@@ -199,7 +199,12 @@ def test_alignment_drops_a_beat_the_ps1_script_has_no_room_for(
 
 
 def test_fold_rewrites_non_canonical_names() -> None:
-    assert M.fold("Leno and Aerith ran off") == "Reno and Aeris ran off"
+    assert M.fold("Leno and Aerith ran off") == "Reno and Aerith ran off"
+    assert M.fold("the Ex-Soldier") == "the Ex-SOLDIER"
+
+
+def test_the_old_aeris_spelling_never_ships() -> None:
+    assert M.RESIDUE.search("Aeris smiled")  # docs/names.md: official is Aerith
 
 
 def test_growth_reports_the_extra_width_and_lines_a_string_needs() -> None:

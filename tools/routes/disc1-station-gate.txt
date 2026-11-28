@@ -1,0 +1,21 @@
+# Opening: S1 platform -> Sector 1 Station hall conversation (md1stin -> md1_1)
+3000 -
+6 cross
+2400 -
+1800 up
+600 up+right
+900 up
+120 -
+6 cross
+120 -
+6 cross
+120 -
+6 cross
+120 -
+6 cross
+120 -
+6 cross
+120 -
+6 cross
+120 -
+6 cross

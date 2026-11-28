@@ -394,8 +394,9 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   3,862 over the fit budget (of the sampled vetoes ~61% are width-only - a 32 px window growth admits
   501 of them - and ~34% need more lines than the window has, which no widening fixes), 119 speaker
   mismatch, 97 choice-count, 167 unencodable (PC-only macros), 3 PC residue, 4 scenes with no corpus.
-- Open consistency conflict: R07 field text writes **Leno** where this disc says **Reno**
-  (`chrin_1a`), the same class as the rejected party-name port. Not yet decided.
+- Settled consistency conflict: R07 field text writes **Leno** where this disc says **Reno**
+  (`chrin_1a`) - same class as the rejected party-name port, settled the same way: `FOLD` rewrites
+  `Leno` -> `Reno` and `RESIDUE` vetoes any miss (`docs/names.md`).
 - Disc-1 build: `work/field_dumps_d1` = the v1.3.0 colored disc-1 dumps with the wording written
   (460 of 474 scenes, `--audit` clean) -> `ff7tools trans` into `work/field_tree_d1` (no "too wide"
   refusals) -> only the 460 FIELD `.DAT` whose bytes differ from the shipped disc were collected
@@ -473,3 +474,25 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - `{NEW}` height gotcha recorded in `docs/skill-gotchas.md`: `extent` charges a real `\n` as 0xE7
   (line break) but `{NEW}` as 0xE8 (new page, resets the line counter), so a drafted row's height
   budget is the tallest *page*, in 16 px lines, capped at 13.
+
+## Name rule: official spellings everywhere (2026-11-28, user ruling)
+- `docs/names.md` rewritten: canonical = the official English names as documented today (Wikipedia
+  *Characters of the Final Fantasy VII series*; local copy `work/wiki_ff7_chars.wikitext`). Every one
+  of them is already what this disc prints: `kernel/init_name.txt` and `menu/default_name.txt` give
+  `Cloud, Barret, Tifa, Aerith, Red XIII, Yuffie, Cait Sith, Vincent, Cid`; the battle name plate is
+  `Ex-SOLDIER`. "Use them everywhere" needed no name-table edit - it removed one.
+- `tools/r07_field.py`: deleted the `Aerith`->`Aeris` fold, which had been rewriting the official
+  name in every accepted override row (the docs claimed the disc printed `Aeris`; no dump does - 0
+  hits for `Aeris` across `work/color_dumps_d1/`, `Aerith` in 2 files). Now folds
+  `Ex-Soldier`->`Ex-SOLDIER` (previously a whole-row veto, so wording was lost) and vetoes the
+  literal `Aeris` next to `Leno`/`Barrett`.
+- `tools/tests/test_r07_field.py`: fold keeps `Aerith` and folds `Ex-Soldier`; new residue test that
+  `Aeris` never ships. 24 tests pass.
+- Drafted wording unaffected: `work/draft/wide_all.tsv` and every `out_wide_*.tsv` contain neither
+  literal spelling - party names travel as `{AERITH}` codes rendered from the name table. The next
+  rebuild prints `Aerith` where the r07f2 image printed `Aeris`.
+- `docs/draft-brief.md` 26-27 flipped (chunks ag onward see the new rule); aa-af need no re-drafting.
+- Gotcha recorded in `docs/skill-gotchas.md`: verify a name rule against the dumps and the engine's
+  own tables before writing `FOLD`/`RESIDUE`.
+- Queue: aa, ab, ac, ad, ae, af finished (200 accepted each); ag, ah running; left: ai, aj, ak, al
+  (200 each) + aa_fix (39).

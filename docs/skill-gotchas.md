@@ -184,3 +184,9 @@
   `{NEW}` encodes 0xE8 = NEW PAGE, which resets the line counter: the returned height is the tallest
   page x 16 px, capped at 13 lines, and a `{NEW}\n` pair opens the next page with a blank line. A
   wording's line budget is therefore per page, not per string.
+
+- `references/translation.md` §Names: check what the disc actually prints before writing a name
+  `FOLD`/`RESIDUE` rule - grep the dump tree for both spellings and read the engine's own tables
+  (`kernel/init_name.txt`, `menu/default_name.txt`, battle name plates). Here a doc asserted the
+  disc's name table printed `Aeris`, and the tool folded the official `Aerith` -> `Aeris`, so every
+  accepted override row spelled the name differently from the engine's own table (`Aerith`).

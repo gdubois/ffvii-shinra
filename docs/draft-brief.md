@@ -23,8 +23,8 @@ Take the rejected wording (column 4) and say the same thing in less space. Rules
 - Keep every code/macro that column 4 uses (`{CLOUD}`, `{AERITH}`, `{YELLOW}`, `{WHITE}`, `{NEW}`,
   `{CHOICE}`, `{ITEM …}`, button glyphs `①△☐✕`) and keep the **same number of `{CHOICE}`**.
 - The party-name code on the first drawn line must stay on the first drawn line, unchanged.
-- Names per `docs/names.md`: Cloud, Barret, Aeris, Red XIII, Cait Sith, Reno, Rude, Reeve,
-  Ex-SOLDIER. Never write `Leno`, `Aerith`, `Barrett` or `Ex-Soldier` - the gate vetoes them.
+- Names per `docs/names.md`: Cloud, Barret, Aerith, Red XIII, Cait Sith, Reno, Rude, Reeve,
+  Ex-SOLDIER. Never write `Leno`, `Aeris`, `Barrett` or `Ex-Soldier` - the gate vetoes them.
 - Never write PC-only words (`ESC CTRL SHIFT ALT MOUSE CLICK KEYBOARD SPACEBAR WASD F1`-`F12`)
   or PC macros `{AERIS}` `{C}` `{T}` `{S}` `{X}`; the PS1 forms are `{AERITH}` and `①△☐✕`.
 - Punctuation like the rest of the disc: curly quotes `“ ”`, apostrophe `’`, ellipsis `…`.
@@ -32,6 +32,9 @@ Take the rejected wording (column 4) and say the same thing in less space. Rules
   no dropped character or joke. Only cut content if a shorter phrasing is impossible.
 - Line breaks: put a `\n` where the sentence naturally breaks; the box wraps on its own, so prefer
   one sentence per line and let the engine wrap.
+
+Copy columns 1-2 (`map`, `id`) from the chunk row verbatim - the gate matches on them, and a typo
+makes the real row go undrafted. End the file with a newline, or `wc -l` counts one short.
 
 ## Gate (must pass for every row)
 
@@ -50,6 +53,8 @@ Per-row reasons:
 - `SPEAKER`, `CHOICES`, `RESIDUE Leno`, `ENCODE Unknown command 'X'`: you broke a rule above.
 - `SAME`: you echoed the disc wording, so nothing would change - only leave a row like that when
   the string genuinely cannot be said shorter.
+- A page break (`{NEW}`) restarts the drawn-line counter: the line budget is the tallest *page*,
+  not the whole string. A row can pass on width and still fail `+N lines`.
 
 Iterate until exit 0. Do not run `trans`, `pack`, `untrans`, any build, tests, pytest, git or an
 emulator; do not edit any file except your own `out_wide_<chunk>.tsv`; do not write helper scripts.

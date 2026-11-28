@@ -46,7 +46,7 @@ ANNOTATION = re.compile(r"^#\w")
 CHOICE = re.compile(r"\{CHOICE\}")
 RESIDUE = re.compile(  # PC-only leftovers: never ship them, the disc's own line stays
     r"\b(ESC|CTRL|SHIFT|ALT|MOUSE|CLICK|KEYBOARD|SPACEBAR|WASD|F[1-9]|F1[0-2]"
-    r"|Ex-Soldier|Barrett|Touchpad|Leno)\b"
+    r"|Aeris|Barrett|Touchpad|Leno)\b"
 )
 NAME_CODES = {  # field codes that print a party name, used to spot a moved speaker
     "{CLOUD}",
@@ -63,13 +63,13 @@ NAME_CODES = {  # field codes that print a party name, used to spot a moved spea
     "{PARTY #3}",
 }
 FOLD = {  # PC spellings rewritten to what this disc uses; unmatched macros stay vetoed
-    "{AERIS}": "{AERITH}",  # the encoder's name for the field code that prints "Aeris"
+    "{AERIS}": "{AERITH}",  # the PC corpus's macro for the field code that prints "Aerith"
     "{C}": "①",
     "{T}": "△",
     "{S}": "☐",
     "{X}": "✕",
     "Leno": "Reno",  # docs/names.md: official English names are canonical (Reunion writes Leno)
-    "Aerith": "Aeris",  # Remake-era spelling; this disc's name table prints Aeris
+    "Ex-Soldier": "Ex-SOLDIER",  # this disc's battle name plate (kernel/init_name)
 }
 SPEAKER = re.compile(r"\{(?:" + "|".join(sorted(c[1:-1] for c in NAME_CODES)) + r")\}")
 
