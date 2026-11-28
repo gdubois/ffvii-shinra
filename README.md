@@ -125,6 +125,10 @@ tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 mi
 python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
 tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only FIELD output is kept
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
+# Field wording (disc 1; discs 2-3 keep SAC's field text until their own queue is drafted): The
+# Reunion field text with drafted shorter wording for the refusals, field windows allowed to grow
+# 32 px; the changed FIELD .DATs are folded into work/color_dats/d1 by the script.
+bash tools/field_wording.sh
 # R07 kernel wording - one member, identical on all three discs (INIT/KERNEL.BIN is the same
 # file on each SAC disc), so it is built once from the disc-1 dumps. `trans` wants the complete
 # dump set and a complete unpacked tree; the tree is only a vehicle here - the kernel is what gets
@@ -169,7 +173,7 @@ done
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
 are gitignored, so nothing copyrighted or generated is ever committed.
 
-Checks: `python3 -m pytest tools/tests/ psxkit/tests/` (112 tests, 4 s), `ruff check tools/`,
+Checks: `python3 -m pytest tools/tests/ psxkit/tests/` (123 tests, 4 s), `ruff check tools/`,
 `MYPYPATH=psxkit mypy tools/*.py`. `tools/hooks/pre-commit` (installed with
 `git config core.hooksPath tools/hooks`) runs pytest + ruff on every commit that touches code.
 
