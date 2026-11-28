@@ -367,3 +367,23 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   where the control read "EX-SOLDIER": the party-name dump is byte-identical in both trees
   (`init_name.txt` sha1 `490ca54d9c3f`) and no kernel member in either disc holds that literal, so the
   case tracks which UI context that beat is in, not the wording change - not chased further.
+
+## R07 field wording (measured 2026-11-28, not shipped)
+- Tool `tools/r07_field.py` (+ `tools/tests/test_r07_field.py`, 9 tests): puts The Reunion 0.7.5
+  field wording (`R07_5_pc_patch/BASE/New_Translation/text/Field/NNNN_<scene>.txt`) into an ff7tools
+  dump tree. Corpus blocks pair with the dump's *used* slots in order; `(unused)` slots keep the disc's
+  blanks, the slot count never changes, and PC `#cy`/`#m`/`#xy` annotation lines are dropped.
+- Gates, in order, each leaving the disc's own string in place: strict used-slot == block count per
+  map; speaker code on the first drawn line must match (`{AERIS}`->{AERITH}, `{C}`->〇,
+  `{T}`->△, `{S}`->☐, `{X}`->✕ folded first); choice-count parity; fit measured with
+  `ff7text.extent` on the disc's own `INIT/WINDOW.BIN` metrics, the disc string's widest line and
+  line count being the budget. `--report` writes every decision to TSV.
+- Whole disc-1 measurement (`work/r07f_full_report.tsv`, 474 maps, nothing written):
+  **4,114 strings replace cleanly**, 112 already equal, 2,304 fail the fit budget, 68 have a
+  different speaker, 37 a different choice count, 79 hold a character the PS1 field set lacks
+  (mostly PC-only macros `{H1}`,`{MEM2}`,`{SEL}`,`{OK}`,`{L}`/`{R}`/`{L1}`,`{D}`/`{U}`), 8 corpus
+  blocks are empty; 134 maps fail the strict count gate (39 at +1, 15 at +2, 8 at +3, 26 at -3 or
+  worse) and 4 have no corpus file.
+- Unshipped because the 2,304-fit bucket is a content decision (keep disc wording / widen each
+  map's `WSIZE` windows / author shorter wording), and because field text is what the v1.2.0
+  colorport pairing was computed against.

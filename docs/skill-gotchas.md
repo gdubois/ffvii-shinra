@@ -132,3 +132,21 @@
 - `references/platform-ps1.md`: ff7 kernel string tables are fixed-length offset tables. Building one
   with fewer rows than the format declares makes the reader assert inside its offset parse
   (`endOfString`); pad to the slot count the disc uses, even for blank slots.
+- `references/platform-ps1.md`: the *field* name codes in ff7tools are the PS1 spellings
+  `{AERITH}`, `{RED XIII}`, `{CAIT SITH}`, `{CID}`, `{PARTY #1..3}` - PC corpora write `{AERIS}`,
+  so a PC->PS1 macro fold is required (91 strings here). `{RED}` is a *color* code in field text,
+  never the character name: folding it corrupts colors.
+- `references/platform-ps1.md`: field button glyphs encode only as the literal chars 〇 △ ☐ ✕
+  (0xF6-0xF9); ① is not in the charset and `encode` fails through a
+  `ValueError: substring not found` from `charset.index`.
+- `references/platform-ps1.md`: `ff7text.extent(text, metrics)` is the field-string oracle - widest
+  hard line and hard-line count, name codes charged 9 characters, `{CHOICE}` its 10 spaces - and it
+  encodes first, so a fit gate built on it cannot disagree with what `trans` later refuses. Hand-
+  rolling field widths from `charWidth` re-implements it worse.
+- `references/platform-ps1.md`: a PC remake's field corpus holds only the *used* strings of a scene
+  in string-table order (`NNNN_<name>.txt`, `------` separators, `#` annotation lines, a trailing
+  separator that is not a string); pair them with the dump's used slots only, then refuse the map
+  when the counts differ. 134 of 474 SAC maps disagree here (mostly +1..+3 strings) because the PC
+  version restructured those scripts.
+- `references/platform-ps1.md`: PC scene file names shift a leading digit after the letter prefix
+  (`5MIN1_2` -> `min51_2`, `4SBWY_1` -> `sbwy4_1`).
