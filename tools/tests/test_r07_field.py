@@ -204,6 +204,8 @@ def test_fold_rewrites_non_canonical_names() -> None:
     assert M.fold("back to District 8") == "back to Sector 8"  # disc labels, key_item.txt
     assert M.fold("in Soldier, colour it") == "in SOLDIER, color it"
     assert M.fold("Godot and Varvadoss") == "Godo and Varvados"
+    assert M.fold("Leno’s Cabin") == "Reno's Cabin"  # curly apostrophes are 1px wider than the disc's
+    assert M.fold("Weaponsmith‘ Cabin") == "Weaponsmith' Cabin"
 
 
 def test_the_old_aeris_spelling_never_ships() -> None:
@@ -215,6 +217,12 @@ def test_growth_reports_the_extra_width_and_lines_a_string_needs() -> None:
     assert dw > 32 and dh == 0  # width-only: growing the window can rescue it
     dw, dh = M.growth("one line", "two\nlines")
     assert dh > 0 and dw < 0  # taller: only shorter wording helps
+
+
+def test_no_window_growth_buys_a_string_wider_than_the_screen() -> None:
+    # `trans` refuses any string whose widest line is over 296 px, whatever the window says
+    assert M.growth("short line", "W" * 20, 500)[0] <= 0  # room to grow inside the screen
+    assert M.growth("short line", "W" * 60, 500)[0] > 0  # past the screen edge
 
 
 def test_window_widths_reports_none_for_an_unparsable_map(tmp_path) -> None:

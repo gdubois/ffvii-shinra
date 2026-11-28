@@ -48,6 +48,8 @@ wording in `work/color_dumps_d1` with the disc's own glyph metrics, the same ora
 Per-row reasons:
 
 - `WIDE +Npx`: still `N` px too wide (a box may grow at most 32 px over what it draws today).
+- Hard ceiling: no drawn line over 296 px, whatever the box says - `trans` rejects that as too wide
+  for the screen, and a box already wider than that still has to come down under it.
 - `WIDE … +N lines`: needs `N` more drawn lines than the box holds. No widening fixes that: fewer
   sentences, or fold two lines into one.
 - `SPEAKER`, `CHOICES`, `RESIDUE Leno`, `ENCODE Unknown command 'X'`: you broke a rule above.

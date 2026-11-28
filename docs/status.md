@@ -521,3 +521,26 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - Chunk `wide_aj` finished: `all 200 accepted` (17 rows stayed `SAME` - the box holds one short line
   with no WSIZE window; 26 rows use the widen allowance, max +31px, which will look wider on screen;
   ~30 rows drop filler or an aside). Running: `wide_ak`, `wide_al`. Left: `wide_aa_fix` (39 rows).
+
+## Field wording merged into the build, disc 1 (2026-11-28)
+- 12 drafted chunks (`work/draft/out_wide_aa..al`, `out_wide_aa_fix`) merged by `tools/merge_drafts.py`
+  into `work/overrides_d1.tsv`: 2385 rows, 0 refused, 0 queue rows left on the disc's wording. A slot
+  drafted twice is printed as a `REPLACES` note; the later file wins; a row outside the queue is fatal.
+- `work/build_field_widen.sh` runs the merge and passes `--overrides work/overrides_d1.tsv` to
+  `tools/r07_field.py`; the wording pass reports `1 too wide` (`TRNAD_1` 35: the Reunion line is over
+  the screen cap, so the disc's own line stays), `0 field strings with PC leftovers`, 469 FIELD members
+  changed, packed + `fixedc` 0/315867 -> `work/r07f_qa/r07f2_d1.bin/.cue`. The encode's `too wide`
+  warnings went 3 -> 2; both are the disc's own over-wide lines, byte-identical to the base image.
+- Gate fix: `tools/r07_field.py:growth` now takes the `--widen` budget and caps the allowed width at
+  `SCREEN_MAX = 296` px - the width `ff7tools trans` refuses a string over, whatever the window says;
+  `tools/fitcheck.py` inherits it through `growth`. Before the cap the encode logged 3 `too wide`
+  warnings (TRNAD_1 35/45/53): 35 now falls back to the disc's own line because the Reunion wording is
+  305 px, and 45/53 are the *disc's own* over-wide strings, unchanged from the base image.
+- Queue growth: a `FOLD` can make an accepted corpus string too wide, so the drafting queue has to be
+  regenerated after any fold change. `delmin2 2` became a veto when `Ex-Soldier`->`Ex-SOLDIER` landed;
+  it is now a row in `work/draft/wide_all.tsv`, fixed in `work/draft/fixes.tsv`.
+- `work/draft/fixes.tsv` (applied last by the merge): `itown1a 2` `Lightstream`->`Lifestream`
+  (`docs/names.md` canonical), `rktmin2 119` the corpus garble `'RUFUSLY' launching materia` ->
+  `Rufus's launching materia`, `delmin2 2` one line shortened after the fold pushed it over.
+- Not done: the wording pass has only run on disc 1. Discs 2 and 3 keep SAC's field wording until
+  their queues are drafted.

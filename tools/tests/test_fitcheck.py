@@ -26,8 +26,13 @@ def test_a_draft_with_a_different_choice_count_is_vetoed() -> None:
 
 
 def test_pc_name_leftovers_are_vetoed() -> None:
-    assert M.verdict("talk to him", "talk to Leno", 32, True)[0].startswith("RESIDUE")
+    assert M.verdict("talk to him", "talk to Aeris", 32, True)[0].startswith("RESIDUE")
 
 
 def test_a_character_the_field_set_lacks_reports_as_unencodable() -> None:
     assert M.verdict("ok", "{RUFUS}", 32, True)[0].startswith("ENCODE")
+
+
+def test_draft_wording_is_measured_after_the_build_folds_it() -> None:
+    # Reunion's `Shin-Ra` is wider than the disc's `Shinra`, which is the spelling that encodes
+    assert M.verdict("Shinra Bldg.", "Shin-Ra Bldg.", 0, True)[0] == ""

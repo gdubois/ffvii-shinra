@@ -9,6 +9,8 @@ tolerance (`--widen`), same speaker/choice/residue checks.
 usage: python3 -X utf8 tools/fitcheck.py QUEUE.tsv DRAFTS.tsv [--dumps TREE] [--widen 32] [--windows DIR]
 QUEUE:  map, id, disc text, rejected wording, status   (the `--report` row format; map+id only)
 DRAFTS: map, id, wording, newlines as the two-character escape \n  (the overrides format)
+Drafted wording goes through the build's own `FOLD` before it is measured, so the gate judges the
+text that will actually be encoded, not what the drafter typed.
 Exit 0 only when every draft passes and every queue row has a draft.
 """
 
@@ -33,11 +35,12 @@ def rows(path: str) -> list[list[str]]:
 
 
 def verdict(old: str, new: str, cap: int, window: bool) -> tuple[str, int, int]:
-    """`""` = the build would take this wording, else the veto name; also (extra px, extra height px).
+    """`""` = the build would take this wording, else the veto name; also (px over the width budget, extra height px).
 
     `window` is whether the slot's own script sets a WSIZE window, which is what lets the
     build widen a box by `cap` px instead of vetoing it. Height moves in 16 px drawn lines.
     """
+    new = R.fold(new)
     if R.speaker(old) != R.speaker(new):
         return "SPEAKER", 0, 0
     if len(R.CHOICE.findall(old)) != len(R.CHOICE.findall(new)):
@@ -46,13 +49,11 @@ def verdict(old: str, new: str, cap: int, window: bool) -> tuple[str, int, int]:
     if hit:
         return f"RESIDUE {hit.group(0)}", 0, 0
     try:
-        dw, dh = R.growth(old, new)
+        dw, dh = R.growth(old, new, cap if window else 0)
     except ValueError as e:  # a character the PS1 field set lacks
         return f"ENCODE {e}", 0, 0
-    if dw <= 0 and dh <= 0:
-        return "", dw, dh
-    if cap and dh <= 0 and dw <= cap and window:
-        return "", dw, dh  # the build grows this window
+    if dh <= 0 and dw <= 0:
+        return "", dw, dh  # fits as drawn, or `trans` grows this window
     return "WIDE", dw, dh
 
 

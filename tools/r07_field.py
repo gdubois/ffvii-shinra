@@ -82,6 +82,9 @@ FOLD = {  # PC spellings rewritten to what this disc uses; unmatched macros stay
     "Yrena": "Elena",
     "Zax": "Zack",
     "Da Zhao": "Da-chao",  # the water-goddess statue: disc says Da-chao 16x, same width
+    "Lifedream": "Lifestream",  # Reunion's term; the disc's own word (materia/help text)
+    "’": "'",  # the disc writes straight apostrophes 11636:55, and the curly form is 1 px wider
+    "‘": "'",
 }
 SPEAKER = re.compile(r"\{(?:" + "|".join(sorted(c[1:-1] for c in NAME_CODES)) + r")\}")
 
@@ -186,16 +189,20 @@ def fits(old: str, new: str) -> bool:
     return dw <= 0 and dh <= 0
 
 
-def growth(old: str, new: str) -> tuple[int, int]:
-    """Extra width in px and extra drawn lines `new` needs over what the disc draws today.
+SCREEN_MAX = 296  # `trans` refuses any string whose widest line is over this
 
+def growth(old: str, new: str, cap: int = 0) -> tuple[int, int]:
+    """Px `new` is over this slot's width budget, and extra drawn lines.
+
+    The budget is what the disc draws today plus `cap` px of growth, but never past
+    `SCREEN_MAX`: `trans` refuses a string wider than that whatever the window says.
     Both halves are measured on the same oracle, so the name-code charge `extent` applies
     (`{NAME}` = 9 characters) cancels out instead of inflating one side of the comparison.
     """
     metrics = F.metrics()
     ow, oh = ff7text.extent(old, metrics)
     nw, nh = ff7text.extent(new, metrics)
-    return nw - ow, nh - oh
+    return nw - min(ow + cap, SCREEN_MAX), nh - oh
 
 
 def window_widths(map_name: str, iso_field: str) -> dict[int, int] | None:
@@ -362,8 +369,9 @@ def main() -> None:
         changed = False
         for ui, bi in pairs:
             slot = used[ui]
-            new = overrides.get((map_name.upper(), slot[0]), fold(blocks[bi]))
-            if (map_name.upper(), slot[0]) in overrides:
+            key = (map_name.upper(), slot[0])
+            new = fold(overrides[key] if key in overrides else blocks[bi])
+            if key in overrides:
                 counts["override"] = counts.get("override", 0) + 1
             old = "\n".join(slot[2])
             if not new.strip():
@@ -383,8 +391,8 @@ def main() -> None:
                         if not fits(old, new):
                             # ff7tools `trans` rewrites this window's WSIZE operand to fit
                             # what it encodes, so `cap` px of extra width is safe
-                            dw, dh = growth(old, new)
-                            if cap and dh <= 0 and dw <= cap and slot[0] in ww:
+                            dw, dh = growth(old, new, cap)
+                            if cap and dh <= 0 and dw <= 0 and slot[0] in ww:
                                 counts["widened"] = counts.get("widened", 0) + 1
                             else:
                                 status = "!WIDE"

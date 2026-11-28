@@ -21,6 +21,7 @@ stops this build from rewriting them. (An earlier ruling said "PS1-era spellings
 | `Varvados` (Dragon King, 3 lines in `astage_b`) | `Varvadoss` (Reunion) | fold `Varvadoss` -> `Varvados` |
 | US orthography: `color` (11 disc hits, 0 `colour`) | `colour` (Reunion) | fold `colour` -> `color` |
 | `Da-chao` (the water-goddess statue, 16 disc hits) | Da Zhao (Reunion) | fold `Da Zhao` -> `Da-chao` (same width) |
+| `Lifestream` (the disc's word, 3 hits incl. materia help) | Lifedream (Reunion) | fold `Lifedream` -> `Lifestream`; the one fold that is a pixel wider, so a row that used the short form gets re-checked at merge |
 
 Sources: Wikipedia, *Characters of the Final Fantasy VII series*
 <https://en.wikipedia.org/wiki/Characters_of_the_Final_Fantasy_VII_series> (local copy
@@ -30,9 +31,9 @@ Reno and Rude, Elena, Tseng, Sephiroth, Jenova, Rufus Shinra, Professor Hojo, AV
 Marlene, Lucrecia Crescent. Cross-checked against this disc: every one of those spellings is already
 in the dumps; the corpus-side variants this build folds are `Aeris`, `Barrett`, `Leno`, `Ex-Soldier`,
 `Soldier`, `District N`, `Godot`, `Varvadoss`, `colour`, `Shin-Ra`, `Zeng`, `Yrena`, `Zax`, `Sierra`,
-`Gusto`, `Da Zhao`.
+`Gusto`, `Da Zhao`, `Lifedream`.
 
-Enforcement: `tools/r07_field.py` `FOLD` carries every substitution in the table above (all of them
-same-width or narrower, so folding can never break an accepted row's fit); `RESIDUE` carries the
+Enforcement: `tools/r07_field.py` `FOLD` carries every substitution in the table above (all same-width
+or narrower except `Lifedream`->`Lifestream`, which the merge re-gate covers); `RESIDUE` carries the
 spellings that must never reach a disc (`Aeris`, `Barrett`, `Leno`, PC keys/touchpad), so a miss is
 vetoed to the disc's own line and reported in `--report` / `--audit`.
