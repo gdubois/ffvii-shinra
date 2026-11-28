@@ -71,6 +71,17 @@ FOLD = {  # PC spellings rewritten to what this disc uses; unmatched macros stay
     "Leno": "Reno",  # docs/names.md: official English names are canonical (Reunion writes Leno)
     "Ex-Soldier": "Ex-SOLDIER",  # this disc's battle name plate (kernel/init_name)
     "District": "Sector",  # disc labels + kernel/key_item.txt say `Sector 5 Gate Key`; Reunion writes District
+    "Soldier": "SOLDIER",  # the org is all caps (108 disc hits); only the kernel ability says "Toy Soldiers"
+    "Godot": "Godo",  # the disc's own name, in scene/157_enemies.txt and 51 field lines
+    "Varvadoss": "Varvados",  # the disc's Dragon King lines (astage_b)
+    "colour": "color",  # this disc is US English: `color` 11, `colour` 0
+    "Shin-Ra": "Shinra",  # disc prints Shinra 498x, Shin-Ra never
+    "Gusto": "Gast",  # the disc's inventor name (kernel + field, 11x)
+    "Sierra": "Shera",  # the Junon girl: disc says Shera 53x
+    "Zeng": "Tseng",  # Reunion's Turk name; wider, so the build's own fit check still applies
+    "Yrena": "Elena",
+    "Zax": "Zack",
+    "Da Zhao": "Da-chao",  # the water-goddess statue: disc says Da-chao 16x, same width
 }
 SPEAKER = re.compile(r"\{(?:" + "|".join(sorted(c[1:-1] for c in NAME_CODES)) + r")\}")
 

@@ -501,3 +501,23 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   text and the item/label tables agree. The 22 Midgar signpost rows a worker left `SAME` are the
   disc's own labels either way - no wording lost. If Remake-style `District N` is ever wanted, the 58
   label slots have to be rewritten instead, which is a much bigger job.
+
+## Drafted-text name audit (2026-11-28)
+- `tools/namecheck.py` (new): reports drafted tokens this disc never prints, skipping anything `FOLD`
+  already rewrites, so a clean run means the drafted wording agrees with the engine's own tables.
+  It is a report for a human to read, not a gate. Tests: `tools/tests/test_namecheck.py`.
+- Real spelling defects found in the Reunion corpus and folded in `tools/r07_field.py`:
+  `Soldier`->`SOLDIER` (disc 108 caps / 3 lowercase, and those 3 are the ability name `Toy Soldiers`),
+  `Godot`->`Godo` (`scene/157_enemies.txt` name table + 51 lines), `Varvadoss`->`Varvados`
+  (`astage_b` 3 lines), `colour`->`color` (disc `color` 11 / `colour` 0), `Shin-Ra`->`Shinra`
+  (disc 498/0; 24 drafted rows had Reunion's hyphen), plus safety folds for corpus forms no drafted
+  row uses yet: `Zeng`->`Tseng`, `Yrena`->`Elena`, `Zax`->`Zack`, `Sierra`->`Shera`, `Gusto`->`Gast`,
+  `Da Zhao`->`Da-chao` (disc 16/0). All same-width or narrower except `Zeng`->`Tseng` (+1px, no row
+  triggers it), so no accepted row's fit changed and no chunk needed re-gating.
+- `Nanaki` stays as drafted: 44 dialogue hits on the disc, and Reunion uses it too; `Red XIII` belongs
+  to the name table and the code. Not a defect either way.
+- namecheck's 7 remaining hits are capitalization only (`clerk`, `Mate`, `professor`, `Board`, `Bye`,
+  `awesome`): the disc's all-caps twin is a sign or menu label. Left alone on purpose.
+- Chunk `wide_aj` finished: `all 200 accepted` (17 rows stayed `SAME` - the box holds one short line
+  with no WSIZE window; 26 rows use the widen allowance, max +31px, which will look wider on screen;
+  ~30 rows drop filler or an aside). Running: `wide_ak`, `wide_al`. Left: `wide_aa_fix` (39 rows).

@@ -202,6 +202,8 @@ def test_fold_rewrites_non_canonical_names() -> None:
     assert M.fold("Leno and Aerith ran off") == "Reno and Aerith ran off"
     assert M.fold("the Ex-Soldier") == "the Ex-SOLDIER"
     assert M.fold("back to District 8") == "back to Sector 8"  # disc labels, key_item.txt
+    assert M.fold("in Soldier, colour it") == "in SOLDIER, color it"
+    assert M.fold("Godot and Varvadoss") == "Godo and Varvados"
 
 
 def test_the_old_aeris_spelling_never_ships() -> None:

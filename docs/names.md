@@ -15,6 +15,12 @@ stops this build from rewriting them. (An earlier ruling said "PS1-era spellings
 | Rude, Reeve, Elena, Tseng, Hojo, Lucrecia, Rufus, Heidegger, Palmer, Biggs, Wedge, Jessie, Elder Hargo, Don Corneo, Marlene, Johnny, Shalua | - | as on disc (verified against the dumps) |
 | Ex-SOLDIER (battle name plate) | Ex-Soldier (Reunion) | fold `Ex-Soldier` -> `Ex-SOLDIER` |
 | Midgar's areas: `Sector 1/5/6/7/8`, the key item `Sector 5 Gate Key` | **District N** (Reunion) | fold `District` -> `Sector` (58 `Sector N` hits in the dumps, 0 `District`; `kernel/key_item.txt` and the signposts say Sector) |
+| `SOLDIER` (the org, all caps: 108 disc hits) | `Soldier`, `Ex-Soldier` (Reunion) | fold both to the caps form; the only title-case use on disc is the kernel ability `Toy Soldiers` |
+| `Nanaki` in dialogue (44 disc hits) / `Red XIII` in the name table and code | - | leave as the disc has them - `Nanaki` is not a mistake to correct |
+| `Godo` (Wutai elder: `scene/157_enemies.txt` name table + 51 lines) | `Godot` (Reunion) | fold `Godot` -> `Godo`: the name table owns it and the Wikipedia list does not document `Godot` |
+| `Varvados` (Dragon King, 3 lines in `astage_b`) | `Varvadoss` (Reunion) | fold `Varvadoss` -> `Varvados` |
+| US orthography: `color` (11 disc hits, 0 `colour`) | `colour` (Reunion) | fold `colour` -> `color` |
+| `Da-chao` (the water-goddess statue, 16 disc hits) | Da Zhao (Reunion) | fold `Da Zhao` -> `Da-chao` (same width) |
 
 Sources: Wikipedia, *Characters of the Final Fantasy VII series*
 <https://en.wikipedia.org/wiki/Characters_of_the_Final_Fantasy_VII_series> (local copy
@@ -22,10 +28,11 @@ Sources: Wikipedia, *Characters of the Final Fantasy VII series*
 Aerith Gainsborough, Red XIII, Yuffie Kisaragi, Cait Sith, Vincent Valentine, Cid Highwind, Zack Fair,
 Reno and Rude, Elena, Tseng, Sephiroth, Jenova, Rufus Shinra, Professor Hojo, AVALANCHE, Reeve Tuesti,
 Marlene, Lucrecia Crescent. Cross-checked against this disc: every one of those spellings is already
-in the dumps; the corpus-side variants are `Aeris`, `Barrett`, `Leno`, `Ex-Soldier`, `District N`.
+in the dumps; the corpus-side variants this build folds are `Aeris`, `Barrett`, `Leno`, `Ex-Soldier`,
+`Soldier`, `District N`, `Godot`, `Varvadoss`, `colour`, `Shin-Ra`, `Zeng`, `Yrena`, `Zax`, `Sierra`,
+`Gusto`, `Da Zhao`.
 
-Enforcement: `tools/r07_field.py` `FOLD` carries the substitutions (`{AERIS}`->`{AERITH}`,
-`Leno`->`Reno`, `Ex-Soldier`->`Ex-SOLDIER`, `District`->`Sector`); `RESIDUE` carries the spellings
-that must never reach a
-disc (`Aeris`, `Barrett`, `Leno`, PC keys/touchpad), so a miss is vetoed to the disc's own line and
-reported in `--report` / `--audit`.
+Enforcement: `tools/r07_field.py` `FOLD` carries every substitution in the table above (all of them
+same-width or narrower, so folding can never break an accepted row's fit); `RESIDUE` carries the
+spellings that must never reach a disc (`Aeris`, `Barrett`, `Leno`, PC keys/touchpad), so a miss is
+vetoed to the disc's own line and reported in `--report` / `--audit`.
