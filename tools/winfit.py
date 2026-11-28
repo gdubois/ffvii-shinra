@@ -64,10 +64,16 @@ def windows(mapdata, metrics):
                     elif op == Op.ASK:
                         windowId = code[off + 2] & 3
                         stringId = code[off + 3]
-                    if stringId is not None and not winSpecial[windowId]:
-                        instr = winInstr[windowId]
-                        if instr is not None:
-                            windowStrings.setdefault(instr, set()).add(stringId)
+                    if (
+                        stringId is not None
+                        and windowId is not None
+                        and not winSpecial[windowId]
+                        and winInstr[windowId] is not None
+                    ):
+                        windowStrings.setdefault(winInstr[windowId], set()).add(
+                            stringId
+                        )
+
     out = {}
     for instr, ids in windowStrings.items():
         ext = [0, 0]
@@ -168,4 +174,5 @@ def main() -> int:
     return 0
 
 
-main()
+if __name__ == "__main__":
+    sys.exit(main())

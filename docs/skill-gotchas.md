@@ -161,3 +161,19 @@
 - `references/platform-ps1.md`: a PC remake's wording can rename characters the PS1 dump spells
   elsewhere (Reunion writes Leno for Reno), so porting field text alone makes two screens name the same
   man differently; settle a name list across field/battle/world/menu dumps first.
+- `references/platform-ps1.md`: FF7 field `trans` rewrites each message instruction's `WSIZE`
+  operand to fit what it encodes (217 -> 238 px for a wider line), so ported wording wider than the
+  shipped box does not need a separate window-growth patch - but check the boxes that *shrink* when
+  wording gets shorter, that is where clipping shows up.
+- `references/platform-ps1.md`: some FF7 field maps (2 KB stubs like `BLACKBGA.DAT`, plus odd ones
+  like `DUMMY`/`FALLP`) have event string-offset tables running past the section: `ff7tools` prints
+  the map name, then dies - a disc build aborts mid-run with only a bare `unpack_from` message.
+  Probe the event section per map inside `translateFields` and print a skip line; ~86 of 787 maps
+  need it.
+- `references/platform-ps1.md`: a flag that takes a list (`--map A B C`) must come last in the
+  command line; a hand-built probe with `--windows`/`--widen` after it silently parsed as map names
+  and reported the widening gate as broken.
+- `references/platform-ps1.md`: neither ff7tools width oracle is a clip test - `ff7text.extent` and
+  `ff7.textExtent` both exceed the box an untouched FF7 disc draws in 2319 of 13895 field windows
+  (16.7%), because brace codes are charged nine characters. Gate new wording on *growth* over the
+  string the box already holds, never on absolute measured extent.

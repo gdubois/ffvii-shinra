@@ -191,8 +191,73 @@ def test_alignment_drops_a_beat_the_ps1_script_has_no_room_for(
         "{YELLOW}{CLOUD}{WHITE}",
         "“New line.”",
     ]  # Cloud's line still pairs
-    path = os.path.join(trees[1], "field", "alpha.txt")
+    with open(os.path.join(trees[1], "field", "alpha.txt"), encoding="utf-8") as f:
+        assert "Extra beat" not in f.read()  # no instruction shows it
     assert (
-        "Extra beat" not in open(path, encoding="utf-8").read()
-    )  # no instruction shows it
-    assert "2 maps aligned on cast" in capsys.readouterr().out  # alpha and beta both realign
+        "2 maps aligned on cast" in capsys.readouterr().out
+    )  # alpha and beta both realign
+
+
+def test_fold_rewrites_non_canonical_names() -> None:
+    assert M.fold("Leno and Aerith ran off") == "Reno and Aeris ran off"
+
+
+def test_growth_reports_the_extra_width_and_lines_a_string_needs() -> None:
+    dw, dh = M.growth("short", "a much much much longer line of field text")
+    assert dw > 32 and dh == 0  # width-only: growing the window can rescue it
+    dw, dh = M.growth("one line", "two\nlines")
+    assert dh > 0 and dw < 0  # taller: only shorter wording helps
+
+
+def test_window_widths_reports_none_for_an_unparsable_map(tmp_path) -> None:
+    (tmp_path / "ODD.DAT").write_bytes(b"\x00" * 64)
+    assert M.window_widths("odd", str(tmp_path)) is None
+
+
+def test_main_leaves_an_unparsable_map_exactly_as_shipped(
+    trees, tmp_path, monkeypatch, capsys
+) -> None:
+    field_dir = tmp_path / "field_dir"
+    field_dir.mkdir()
+    (field_dir / "ALPHA.DAT").write_bytes(b"\x00" * 64)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["r07_field.py", trees[0], trees[1], "--write", "--windows", str(field_dir)],
+    )
+    M.main()
+    assert "1 maps left shipped (parser cannot walk them)" in capsys.readouterr().out
+    with open(os.path.join(trees[1], "field", "alpha.txt"), encoding="utf-8") as f:
+        assert "Old line." in f.read()
+
+
+def test_read_overrides_maps_a_slot_to_drafted_wording(tmp_path) -> None:
+    path = tmp_path / "ov.tsv"
+    path.write_text("# drafted wording\nalpha\t2\tshort\nbeta\t1\t\n", encoding="utf-8")
+    assert M.read_overrides(str(path)) == {("ALPHA", 2): "short"}
+
+
+def test_main_writes_drafted_wording_the_corpus_line_could_not_fit(
+    trees, tmp_path, monkeypatch, capsys
+) -> None:
+    src = os.path.join(trees[0], "Field", "0001_alpha.txt")
+    with open(src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "2F House\n------------------------------\n"
+            "{YELLOW}{CLOUD}{WHITE}\n"
+            "“A field line far too wide for the window this slot draws today.”\n"
+            "------------------------------\n"
+        )
+    overrides = tmp_path / "ov.tsv"
+    overrides.write_text(
+        "alpha\t2\t{YELLOW}{CLOUD}{WHITE}\\n“Shorter.”\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["r07_field.py", trees[0], trees[1], "--write", "--overrides", str(overrides)],
+    )
+    M.main()
+    assert "1 used drafted wording" in capsys.readouterr().out
+    alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
+    assert alpha[2][2] == ["{YELLOW}{CLOUD}{WHITE}", "“Shorter.”"]

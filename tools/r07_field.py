@@ -23,18 +23,21 @@ line carrying `{NAME}`/`{CHOICE}`, so it cannot be the oracle):
                 window is a separate audited edit (`tools/winfit.py --fix`).
 
 usage: python3 -X utf8 tools/r07_field.py <text dir> <dump tree> [--write]
-       [--report TSV] [--map NAME ...]
+       [--report TSV] [--windows ISO_FIELD] [--widen PX] [--overrides TSV]
+       [--map NAME ...]   # a flag that takes a list must come last
 """
 
 import difflib
 import os
 import re
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ff7tools"))
 
 import fontfit as F
+import winfit
 from ff7 import ff7text
 
 MARKER = re.compile(r"^▶ (\d+)(?: \((.*)\))?$")
@@ -43,7 +46,7 @@ ANNOTATION = re.compile(r"^#\w")
 CHOICE = re.compile(r"\{CHOICE\}")
 RESIDUE = re.compile(  # PC-only leftovers: never ship them, the disc's own line stays
     r"\b(ESC|CTRL|SHIFT|ALT|MOUSE|CLICK|KEYBOARD|SPACEBAR|WASD|F[1-9]|F1[0-2]"
-    r"|Ex-Soldier|Barrett|Touchpad)\b"
+    r"|Ex-Soldier|Barrett|Touchpad|Leno)\b"
 )
 NAME_CODES = {  # field codes that print a party name, used to spot a moved speaker
     "{CLOUD}",
@@ -59,12 +62,14 @@ NAME_CODES = {  # field codes that print a party name, used to spot a moved spea
     "{PARTY #2}",
     "{PARTY #3}",
 }
-FOLD = {  # PC macros with a PS1 field equivalent; unmatched macros stay vetoed on disc wording
-    "{AERIS}": "{AERITH}",  # PC spells the name the modern way
+FOLD = {  # PC spellings rewritten to what this disc uses; unmatched macros stay vetoed
+    "{AERIS}": "{AERITH}",  # the encoder's name for the field code that prints "Aeris"
     "{C}": "①",
     "{T}": "△",
     "{S}": "☐",
     "{X}": "✕",
+    "Leno": "Reno",  # docs/names.md: official English names are canonical (Reunion writes Leno)
+    "Aerith": "Aeris",  # Remake-era spelling; this disc's name table prints Aeris
 }
 SPEAKER = re.compile(r"\{(?:" + "|".join(sorted(c[1:-1] for c in NAME_CODES)) + r")\}")
 
@@ -165,10 +170,47 @@ def fits(old: str, new: str) -> bool:
     wide, so the gate cannot disagree with `trans`. It encodes the string first, so a character
     the PS1 field set lacks raises here and the caller reports it as unencodable.
     """
+    dw, dh = growth(old, new)
+    return dw <= 0 and dh <= 0
+
+
+def growth(old: str, new: str) -> tuple[int, int]:
+    """Extra width in px and extra drawn lines `new` needs over what the disc draws today.
+
+    Both halves are measured on the same oracle, so the name-code charge `extent` applies
+    (`{NAME}` = 9 characters) cancels out instead of inflating one side of the comparison.
+    """
     metrics = F.metrics()
     ow, oh = ff7text.extent(old, metrics)
     nw, nh = ff7text.extent(new, metrics)
-    return nw <= ow and nh <= oh
+    return nw - ow, nh - oh
+
+
+def window_widths(map_name: str, iso_field: str) -> dict[int, int] | None:
+    """{string id: width of the WSIZE window that draws it} from that map's own .DAT bytes.
+
+    Returns None when the .DAT exists but its event section cannot be parsed: `trans` dies on
+    such a map, so the caller must leave the map completely alone.
+    """
+    path = os.path.join(iso_field, map_name.upper() + ".DAT")
+    if not os.path.exists(path):
+        return {}
+    try:
+        md = winfit.map_data(path)
+        md.getEventSection()  # `trans` parses the string table too: fail exactly as it does
+        win = winfit.windows(md, F.metrics())
+    except (
+        AssertionError,
+        EOFError,
+        IndexError,
+        KeyError,
+        OSError,
+        struct.error,
+        TypeError,
+        ValueError,
+    ):  # an event section this parser cannot walk cannot be re-encoded
+        return None
+    return {sid: wh[0] for _instr, (_ids, _ext, wh) in win.items() for sid in _ids}
 
 
 def audit(dump_tree: str) -> int:
@@ -193,6 +235,25 @@ def audit(dump_tree: str) -> int:
     return bad
 
 
+def read_overrides(path: str) -> dict[tuple[str, int], str]:
+    """{(map name, string id): wording} from a TSV of `map<TAB>id<TAB>text` lines.
+
+    Reworded lines the corpus wording could not fit: a drafted replacement wins over the corpus
+    block and then faces the same speaker, choice, residue and growth gates. Newlines in the text
+    are the two-character escape `\\n`; blank cells and `#` lines are ignored.
+    """
+    out: dict[tuple[str, int], str] = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#"):
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3 or not parts[2].strip():
+                continue
+            out[(parts[0].upper(), int(parts[1]))] = parts[2].replace("\\n", "\n")
+    return out
+
+
 def main() -> None:
     argv = sys.argv[1:]
     if "--audit" in argv:
@@ -207,6 +268,18 @@ def main() -> None:
     if "--map" in argv:
         i = argv.index("--map")
         only, argv = [m.lower() for m in argv[i + 1 :]], argv[:i]
+    iso_field = None
+    if "--windows" in argv:
+        i = argv.index("--windows")
+        iso_field, argv = argv[i + 1], argv[:i] + argv[i + 2 :]
+    cap = 0
+    if "--widen" in argv:
+        i = argv.index("--widen")
+        cap, argv = int(argv[i + 1]), argv[:i] + argv[i + 2 :]
+    overrides: dict[tuple[str, int], str] = {}
+    if "--overrides" in argv:
+        i = argv.index("--overrides")
+        overrides, argv = read_overrides(argv[i + 1]), argv[:i] + argv[i + 2 :]
     text_dir, dump_tree = argv
 
     field_dir = os.path.join(text_dir, "Field")
@@ -239,6 +312,11 @@ def main() -> None:
         path = os.path.join(dump_tree, "field", dump_file)
         slots = read_dump(path)
         used = [s for s in slots if s[2]]
+        ww = window_widths(map_name, iso_field) if iso_field else {}
+        if ww is None:
+            # the encoder would die on this map's script: leave it as shipped
+            counts["unparsed"] = counts.get("unparsed", 0) + 1
+            continue
         source = corpus.get(pc_name(map_name))
         if source is None:
             counts["no-corpus"] += 1
@@ -271,7 +349,10 @@ def main() -> None:
                 )
         changed = False
         for ui, bi in pairs:
-            slot, new = used[ui], fold(blocks[bi])
+            slot = used[ui]
+            new = overrides.get((map_name.upper(), slot[0]), fold(blocks[bi]))
+            if (map_name.upper(), slot[0]) in overrides:
+                counts["override"] = counts.get("override", 0) + 1
             old = "\n".join(slot[2])
             if not new.strip():
                 counts["empty"] += 1
@@ -288,7 +369,13 @@ def main() -> None:
                 else:
                     try:
                         if not fits(old, new):
-                            status = "!WIDE"
+                            # ff7tools `trans` rewrites this window's WSIZE operand to fit
+                            # what it encodes, so `cap` px of extra width is safe
+                            dw, dh = growth(old, new)
+                            if cap and dh <= 0 and dw <= cap and slot[0] in ww:
+                                counts["widened"] = counts.get("widened", 0) + 1
+                            else:
+                                status = "!WIDE"
                     except ValueError as e:
                         status = f"!ENCODE {e}"
                 rows.append(
@@ -323,6 +410,9 @@ def main() -> None:
         f"{counts['wide']} too wide, {counts.get('speaker', 0)} speaker mismatch, "
         f"{counts.get('residue', 0)} PC residue, {counts['choices']} choice-count, "
         f"{counts['encode']} unencodable, {counts['empty']} empty corpus blocks, "
+        f"{counts.get('widened', 0)} accepted only because a window may grow, "
+        f"{counts.get('override', 0)} used drafted wording, "
+        f"{counts.get('unparsed', 0)} maps left shipped (parser cannot walk them), "
         f"{counts.get('aligned', 0)} maps aligned on cast, "
         f"{counts['count']} maps with nothing aligned, {counts['no-corpus']} maps with no corpus"
     )

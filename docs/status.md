@@ -405,3 +405,47 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   (`work/qa_r07f_open_d1`); f009000 renders the station platform clean. **Gap:** no shot in that run
   lands inside a field dialog box, and no same-session control of the v1.3.0 disc was run, so the
   ported wording is verified structurally (member bytes, audit, trans, boot) but not yet *seen*.
+
+## Field wording with wider windows (in progress, disc 1)
+- `work/build_field_widen.sh`: FIELD members out of the r07 kernel build -> `tools/r07_field.py
+  --widen 32` (8,125 strings ported, 1,478 of them accepted only because the window may grow,
+  2,384 refused for needing more drawn lines) -> `ff7tools trans` -> collect -> `psxkit pack` ->
+  `fixedc`. FIELD members are copied, not hard-linked: `trans` rewrites them in place.
+- `trans` cannot parse 86 of 787 FIELD members (event string-offset table running past the section);
+  the vendored copy now reports a skip line instead of aborting mid-build.
+- `tools/widen.py` deleted: `trans` rewrites the `WSIZE` operand itself (217 -> 238 px), so a
+  separate window-growth patch was redundant. The gate rule is now `growth(old, new) <= 32 px`
+  with no extra drawn lines (`tools/r07_field.py:growth`).
+- Upstream fixes raised: cebix/ff7tools #6 (skip unparseable field maps), #7 (lzss truncated
+  stream / out-of-range references), #8 (ff7text re-encodes single-code kernel commands and 0xe6).
+
+## Handoff - field wording retranslation queue
+- Built and QA'd image (no drafted wording): `work/r07f_qa/r07f2_d1.bin` + `.cue`, 463 FIELD
+  members rewritten, `fixedc` clean, opening route smoke ok and pixel-identical to the r07 control.
+  8,125 strings ported; 2,384 refused for width keep the disc's existing SAC **English** wording -
+  nothing left in Japanese by the veto, it only blocks adopting Reunion phrasing.
+- Veto queue: `work/draft/wide_all.tsv` (2,384 `!WIDE` rows: map, id, current text, rejected
+  wording, status) split into 12 chunks `work/draft/wide_a[a-l]`, 200 rows each. Drafted so far:
+  only `wide_aa` -> `work/draft/out_wide_aa.tsv` (200 rows), merged into `work/overrides_d1.tsv`.
+- Measured on a scratch dump tree (`work/field_dumps_ovr`, disposable): `200 used drafted
+  wording`, too wide 2,384 -> 2,221, so 163 of 200 drafts clear every gate and 37 need another,
+  shorter pass. Nothing has been packed with overrides yet.
+- Next, in order, **never more than 2 subagents at a time**:
+  1. draft the remaining 11 chunks, one chunk per worker, output `work/draft/out_<chunk>.tsv` as
+     `map<TAB>id<TAB>wording` (`\n` escapes, leading draw-code line byte-identical, canonical
+     names from `docs/names.md`, no helper scripts, no builds or tests in the worker);
+  2. `cat work/draft/out_wide_*.tsv > work/overrides_d1.tsv` and re-measure on a fresh scratch
+     tree: `cp -a work/color_dumps_d1 work/field_dumps_ovr` then
+     `python3 -X utf8 tools/r07_field.py R07_5_pc_patch/BASE/New_Translation/text
+     work/field_dumps_ovr --report work/ovr_report.tsv --write --windows
+     work/rel_field_d1/FIELD --widen 32 --overrides work/overrides_d1.tsv`;
+  3. re-draft the rows still `!WIDE` in `work/ovr_report.tsv`, shorter still;
+  4. add `--overrides work/overrides_d1.tsv` to the wording step in `work/build_field_widen.sh`
+     and run it, then route-QA; the opening route shows no ported dialog, so a route reaching a
+     widened box (`BLIN69_1`, `4SBWY_3`, `ITOWN_I`, `FRCYO`) is still outstanding;
+  5. discs 2 and 3 have no field-wording pass at all yet.
+- `tools/ff7tools/` is gitignored (third-party, not redistributed): a fresh clone must fetch
+  `cebix/ff7tools` at `6bf1fbc` into `tools/ff7tools/` and re-apply the local patches listed in
+  its README. The field-map skip patch that the build needs is PR cebix/ff7tools#6 - until it is
+  merged, take it from `gdubois/ff7tools` branch `field-map-event-section-skip` (same branch holds
+  #7 lzss and #8 ff7text as `lzss-truncated-stream` and `ff7text-kernel-commands`).
