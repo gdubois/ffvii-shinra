@@ -177,3 +177,10 @@
   `ff7.textExtent` both exceed the box an untouched FF7 disc draws in 2319 of 13895 field windows
   (16.7%), because brace codes are charged nine characters. Gate new wording on *growth* over the
   string the box already holds, never on absolute measured extent.
+- `references/translation.md`: a wording drafter with no measurement loop misses the box on ~19% of
+  rows (37 of 200); give the worker the build's own veto as a one-command checker (see
+  `tools/fitcheck.py` in ffvii-shinra) and make its exit code the worker's acceptance test.
+- `references/platform-ps1.md`: in `ff7text.extent`, a real `\n` encodes 0xE7 (line break) while
+  `{NEW}` encodes 0xE8 = NEW PAGE, which resets the line counter: the returned height is the tallest
+  page x 16 px, capped at 13 lines, and a `{NEW}\n` pair opens the next page with a blank line. A
+  wording's line budget is therefore per page, not per string.

@@ -449,3 +449,27 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   its README. The field-map skip patch that the build needs is PR cebix/ff7tools#6 - until it is
   merged, take it from `gdubois/ff7tools` branch `field-map-event-section-skip` (same branch holds
   #7 lzss and #8 ff7text as `lzss-truncated-stream` and `ff7text-kernel-commands`).
+
+## Draft-wording checker and the commit gate (2026-11-28)
+- `tools/fitcheck.py` (+ `tools/tests/test_fitcheck.py`, 5 tests) predicts the build's verdict on a
+  drafted override without running a build: the same speaker / `{CHOICE}`-count / PC-residue /
+  encodability checks and the same growth rule (`ff7text.extent` on the disc's own metrics, the
+  `--widen` px allowance only for a slot whose own WSIZE window exists). Parity proved against the
+  build's own report: re-measuring `work/draft/out_wide_aa.tsv` through the tool reproduces
+  `work/ovr_report.tsv` row for row - 153 accepted, 8 `SAME` (draft echoed the disc line), 37
+  `!WIDE`, 2 `!ENCODE` (`{RUFUS}`, `{PRESIDENT SHINRA}`: no PS1 field code, so those two rows can
+  only be reworded without the macro). The 163/37 split recorded above measured the budget off the
+  queue's own disc column; the tool measures it off the dump tree the build encodes, and one row
+  (`5TOWER` 211) differs between the two.
+- Reason for the tool: the first chunk's drafter had no measurement loop, so 37 of its 200 drafts
+  needed a second pass. A drafter's acceptance test is now that checker's exit code.
+- `docs/draft-brief.md`: the drafter's rules - output `work/draft/out_<chunk>.tsv` as
+  `map<TAB>id<TAB>wording` with `\n` escapes, codes and macros preserved, PS1-era spellings per
+  `docs/names.md`, no PC residue, and the checker command to iterate until exit 0.
+- Commit gate installed; it had never been set here. `tools/hooks/pre-commit` with
+  `CHECK='PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests && python3 -m
+  ruff check -q tools psxkit'` (112 tests, 4 s), and `git config core.hooksPath tools/hooks`. It
+  also rejects staged disc images/savestates and NUL bytes in `.py`/`.lua`/`.asm` (mangled escapes).
+- `{NEW}` height gotcha recorded in `docs/skill-gotchas.md`: `extent` charges a real `\n` as 0xE7
+  (line break) but `{NEW}` as 0xE8 (new page, resets the line counter), so a drafted row's height
+  budget is the tallest *page*, in 16 px lines, capped at 13.

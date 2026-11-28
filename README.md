@@ -169,8 +169,9 @@ done
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
 are gitignored, so nothing copyrighted or generated is ever committed.
 
-Checks: `python3 -m pytest tools/tests/` (32 tests) and `psxkit/tests/` (56),
-`ruff check tools/`, `MYPYPATH=psxkit mypy tools/*.py`.
+Checks: `python3 -m pytest tools/tests/ psxkit/tests/` (112 tests, 4 s), `ruff check tools/`,
+`MYPYPATH=psxkit mypy tools/*.py`. `tools/hooks/pre-commit` (installed with
+`git config core.hooksPath tools/hooks`) runs pytest + ruff on every commit that touches code.
 
 ## Credits
 
