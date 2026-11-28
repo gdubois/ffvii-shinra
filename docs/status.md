@@ -396,7 +396,12 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   mismatch, 97 choice-count, 167 unencodable (PC-only macros), 3 PC residue, 4 scenes with no corpus.
 - Open consistency conflict: R07 field text writes **Leno** where this disc says **Reno**
   (`chrin_1a`), the same class as the rejected party-name port. Not yet decided.
-- Build in flight: `work/field_dumps_d1` = the v1.3.0 colored disc-1 dumps with the wording written
-  (460 of 474 maps changed, `--audit` clean), `ff7tools trans` into `work/field_tree_d1`, then the
-  changed `FIELD/*.DAT` overlay onto the v1.3.0 disc with `psxkit pack` + `tools/fixedc`, then the
-  disc-1 opening route in PCSX-Redux against a control of the v1.3.0 disc.
+- Disc-1 build: `work/field_dumps_d1` = the v1.3.0 colored disc-1 dumps with the wording written
+  (460 of 474 scenes, `--audit` clean) -> `ff7tools trans` into `work/field_tree_d1` (no "too wide"
+  refusals) -> only the 460 FIELD `.DAT` whose bytes differ from the shipped disc were collected
+  (`work/field_changed_d1`, 327 identical) -> `psxkit pack` reported **460 rewritten**, disc still
+  315,867 sectors, `fixedc` 0/315,867 -> `work/r07f_qa/r07f_d1.bin/.cue`.
+- QA (PCSX-Redux, `tools/routes/disc1-opening.txt` on that disc): exit 0, 8 shots, smoke ok
+  (`work/qa_r07f_open_d1`); f009000 renders the station platform clean. **Gap:** no shot in that run
+  lands inside a field dialog box, and no same-session control of the v1.3.0 disc was run, so the
+  ported wording is verified structurally (member bytes, audit, trans, boot) but not yet *seen*.
