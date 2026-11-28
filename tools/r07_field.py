@@ -70,6 +70,7 @@ FOLD = {  # PC spellings rewritten to what this disc uses; unmatched macros stay
     "{X}": "✕",
     "Leno": "Reno",  # docs/names.md: official English names are canonical (Reunion writes Leno)
     "Ex-Soldier": "Ex-SOLDIER",  # this disc's battle name plate (kernel/init_name)
+    "District": "Sector",  # disc labels + kernel/key_item.txt say `Sector 5 Gate Key`; Reunion writes District
 }
 SPEAKER = re.compile(r"\{(?:" + "|".join(sorted(c[1:-1] for c in NAME_CODES)) + r")\}")
 

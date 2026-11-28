@@ -494,5 +494,10 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - `docs/draft-brief.md` 26-27 flipped (chunks ag onward see the new rule); aa-af need no re-drafting.
 - Gotcha recorded in `docs/skill-gotchas.md`: verify a name rule against the dumps and the engine's
   own tables before writing `FOLD`/`RESIDUE`.
-- Queue: aa, ab, ac, ad, ae, af finished (200 accepted each); ag, ah running; left: ai, aj, ak, al
-  (200 each) + aa_fix (39).
+- Queue: aa (161/200, 39 left in `wide_aa_fix`), ab, ac, ad, ae, af, ag, ah finished - re-gated after
+  the flip, all still `all 200 accepted`. Running: ai, aj. Left: ak, al (200 each) + aa_fix (39).
+- Place names: the disc says `Sector N` (58 hits) and `Sector 5 Gate Key` (`kernel/key_item.txt`);
+  Reunion writes `District N` (23 queue rows, 0 disc hits). `FOLD` now maps `District`->`Sector`, so
+  text and the item/label tables agree. The 22 Midgar signpost rows a worker left `SAME` are the
+  disc's own labels either way - no wording lost. If Remake-style `District N` is ever wanted, the 58
+  label slots have to be rewritten instead, which is a much bigger job.

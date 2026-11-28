@@ -201,6 +201,7 @@ def test_alignment_drops_a_beat_the_ps1_script_has_no_room_for(
 def test_fold_rewrites_non_canonical_names() -> None:
     assert M.fold("Leno and Aerith ran off") == "Reno and Aerith ran off"
     assert M.fold("the Ex-Soldier") == "the Ex-SOLDIER"
+    assert M.fold("back to District 8") == "back to Sector 8"  # disc labels, key_item.txt
 
 
 def test_the_old_aeris_spelling_never_ships() -> None:

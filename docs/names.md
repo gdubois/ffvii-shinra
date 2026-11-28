@@ -14,6 +14,7 @@ stops this build from rewriting them. (An earlier ruling said "PS1-era spellings
 | Reno | **Leno** (The Reunion 0.7.5 field text) | fold Leno -> Reno |
 | Rude, Reeve, Elena, Tseng, Hojo, Lucrecia, Rufus, Heidegger, Palmer, Biggs, Wedge, Jessie, Elder Hargo, Don Corneo, Marlene, Johnny, Shalua | - | as on disc (verified against the dumps) |
 | Ex-SOLDIER (battle name plate) | Ex-Soldier (Reunion) | fold `Ex-Soldier` -> `Ex-SOLDIER` |
+| Midgar's areas: `Sector 1/5/6/7/8`, the key item `Sector 5 Gate Key` | **District N** (Reunion) | fold `District` -> `Sector` (58 `Sector N` hits in the dumps, 0 `District`; `kernel/key_item.txt` and the signposts say Sector) |
 
 Sources: Wikipedia, *Characters of the Final Fantasy VII series*
 <https://en.wikipedia.org/wiki/Characters_of_the_Final_Fantasy_VII_series> (local copy
@@ -21,9 +22,10 @@ Sources: Wikipedia, *Characters of the Final Fantasy VII series*
 Aerith Gainsborough, Red XIII, Yuffie Kisaragi, Cait Sith, Vincent Valentine, Cid Highwind, Zack Fair,
 Reno and Rude, Elena, Tseng, Sephiroth, Jenova, Rufus Shinra, Professor Hojo, AVALANCHE, Reeve Tuesti,
 Marlene, Lucrecia Crescent. Cross-checked against this disc: every one of those spellings is already
-in the dumps; only `Aeris`/`Barrett`/`Leno`/`Ex-Soldier` are corpus-side variants.
+in the dumps; the corpus-side variants are `Aeris`, `Barrett`, `Leno`, `Ex-Soldier`, `District N`.
 
 Enforcement: `tools/r07_field.py` `FOLD` carries the substitutions (`{AERIS}`->`{AERITH}`,
-`Leno`->`Reno`, `Ex-Soldier`->`Ex-SOLDIER`); `RESIDUE` carries the spellings that must never reach a
+`Leno`->`Reno`, `Ex-Soldier`->`Ex-SOLDIER`, `District`->`Sector`); `RESIDUE` carries the spellings
+that must never reach a
 disc (`Aeris`, `Barrett`, `Leno`, PC keys/touchpad), so a miss is vetoed to the disc's own line and
 reported in `--report` / `--audit`.
