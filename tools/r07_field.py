@@ -96,6 +96,36 @@ def fold(text: str) -> str:
     return text
 
 
+COLOR_NAMES = ("WHITE", "YELLOW", "BLUE", "PURPLE", "CYAN", "GRAY", "GREY", "RED", "GREEN", "BLACK")
+COLOR_MACRO = re.compile(r"\{(?:" + "|".join(COLOR_NAMES) + r")\}")
+# `{BLUE}Ether{WHITE}` wrapping the color port put into the disc's string (`{RED XIII}` is a name,
+# not a color: the alternation is anchored between the braces)
+
+
+def recolor(new: str, old: str) -> str:
+    """Put the disc string's color wrapping back onto the replacement wording.
+
+    The Reunion text arrives without the `{BLUE}item{WHITE}` and `{YELLOW}name{WHITE}` pairs the
+    R06g color port added to the disc, so swapping wording silently drops them (7039 of the 10398
+    replaced strings on disc 1). A pair is carried only when the text it wrapped survives verbatim
+    and occurs exactly once in the replacement; anything else stays uncolored rather than guessed."""
+    out = new
+    for m in COLOR_MACRO.finditer(old):
+        nxt = COLOR_MACRO.search(old, m.end())
+        span = old[m.end() : nxt.start() if nxt else len(old)]
+        if not span.strip() or len(span) > 24:
+            continue
+        hits = list(re.finditer(rf"(?<!\w){re.escape(span)}(?!\w)", out, re.IGNORECASE))
+        if len(hits) != 1:
+            continue
+        h = hits[0]
+        if re.search(r"\}$", out[: h.start()]) or out.startswith("{", h.end()):
+            continue  # this span is already colored
+        close = nxt.group(0) if nxt and nxt.start() == m.end() + len(span) else "{WHITE}"
+        out = out[: h.start()] + m.group(0) + h.group(0) + close + out[h.end() :]
+    return out
+
+
 def pc_name(map_name: str) -> str:
     """Corpus file stem for a PSX map name: a leading digit moves after the letter prefix
     (`5MIN1_2` -> `min51_2`, `4SBWY_1` -> `sbwy4_1`); other names pass through."""
@@ -370,10 +400,13 @@ def main() -> None:
         for ui, bi in pairs:
             slot = used[ui]
             key = (map_name.upper(), slot[0])
-            new = fold(overrides[key] if key in overrides else blocks[bi])
+            old = "\n".join(slot[2])
+            plain = fold(overrides[key] if key in overrides else blocks[bi])
             if key in overrides:
                 counts["override"] = counts.get("override", 0) + 1
-            old = "\n".join(slot[2])
+            new = recolor(plain, old)
+            if new != plain:
+                counts["recolor"] = counts.get("recolor", 0) + 1
             if not new.strip():
                 counts["empty"] += 1
             elif new == old:
@@ -432,6 +465,7 @@ def main() -> None:
         f"{counts['encode']} unencodable, {counts['empty']} empty corpus blocks, "
         f"{counts.get('widened', 0)} accepted only because a window may grow, "
         f"{counts.get('override', 0)} used drafted wording, "
+        f"{counts.get('recolor', 0)} colors carried from the disc, "
         f"{counts.get('unparsed', 0)} maps left shipped (parser cannot walk them), "
         f"{counts.get('aligned', 0)} maps aligned on cast, "
         f"{counts['count']} maps with nothing aligned, {counts['no-corpus']} maps with no corpus"

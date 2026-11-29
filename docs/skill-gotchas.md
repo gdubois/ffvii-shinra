@@ -190,3 +190,10 @@
   (`kernel/init_name.txt`, `menu/default_name.txt`, battle name plates). Here a doc asserted the
   disc's name table printed `Aeris`, and the tool folded the official `Aerith` -> `Aeris`, so every
   accepted override row spelled the name differently from the engine's own table (`Aerith`).
+
+- `references/translation.md` §Replacing whole strings: a wording pass that swaps a string wholesale
+  also deletes the color macros the color pass had put inside it (ffvii-shinra: 7039 of the 10398
+  replaced field strings lost `{BLUE}item{WHITE}` or `{YELLOW}name{WHITE}`, only 68 gained). Carry
+  them at the write site: re-wrap the span each color macro enclosed when that span survives verbatim
+  and occurs exactly once in the new text, leave the rest uncolored instead of guessing, and print a
+  `colors carried` count in the pass summary so the next regression shows up in one number.

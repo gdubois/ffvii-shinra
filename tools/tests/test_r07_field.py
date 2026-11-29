@@ -277,3 +277,29 @@ def test_main_writes_drafted_wording_the_corpus_line_could_not_fit(
     assert "1 used drafted wording" in capsys.readouterr().out
     alpha = M.read_dump(os.path.join(trees[1], "field", "alpha.txt"))
     assert alpha[2][2] == ["{YELLOW}{CLOUD}{WHITE}", "“Shorter.”"]
+
+
+def test_recolor_carries_the_disc_colors_onto_the_new_wording() -> None:
+    assert (
+        M.recolor("Obtained Ether!", "Obtained an {BLUE}Ether{WHITE}!")
+        == "Obtained {BLUE}Ether{WHITE}!"
+    )
+    assert (
+        M.recolor("Wedge\n\u201cThis way.\u201d", "{YELLOW}Wedge{WHITE}\n\u201cOver here.\u201d")
+        == "{YELLOW}Wedge{WHITE}\n\u201cThis way.\u201d"
+    )
+
+
+def test_recolor_leaves_a_span_it_cannot_place_uncolored() -> None:
+    assert M.recolor("The item is yours.", "You got a {BLUE}Mythril{WHITE}!") == "The item is yours."
+    # twice in the new wording: wrapping one of them would be a guess
+    assert M.recolor("Materia and Materia", "{YELLOW}Materia{WHITE} rules") == "Materia and Materia"
+
+
+def test_recolor_does_not_color_wording_that_already_has_the_pair() -> None:
+    assert M.recolor("{BLUE}Ether{WHITE}!", "Obtained an {BLUE}Ether{WHITE}!") == "{BLUE}Ether{WHITE}!"
+
+
+def test_a_carried_color_does_not_move_the_width_gate() -> None:
+    old = "Obtained an {BLUE}Mythril Sword{WHITE}!"
+    assert M.growth(old, "Obtained {BLUE}Mythril{WHITE}!") == M.growth(old, "Obtained Mythril!")

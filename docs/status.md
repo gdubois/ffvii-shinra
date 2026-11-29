@@ -575,3 +575,20 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   `work/qa_r07f2_dlg`), box text renders inside the widened window, no clipping.
 - `dist/release_notes.md` and the README Release table now say v1.3.1. Not published: pushing the
   release is the user's call.
+
+## The wording pass was eating the color port's macros (2026-11-29)
+- Audit of the v1.3.1 report: of the 10,398 replaced field strings, **7,039 lost at least one color
+  macro** and only 68 gained one - `Obtained a {BLUE}Potion{WHITE}!` -> `Obtained Potion!`,
+  `{YELLOW}Wedge{WHITE}` -> `Wedge`. Replacing a string wholesale drops whatever the R06g color port
+  had wrapped, so the wording win silently undid part of the shipped color feature.
+- Fixed at the write site: `tools/r07_field.py:recolor` re-wraps each span a color macro enclosed in
+  the disc's string, and only when that span survives verbatim and occurs exactly once in the
+  replacement; anything else stays uncolored rather than guessed. 4 new tests (24 pass in
+  `tools/tests/test_r07_field.py`), and the pass summary prints `colors carried from the disc`.
+- Re-ran the disc-1 wording pass: every gate count is unchanged (10,055 replaced, 1 too wide, 119
+  speaker mismatch, 97 choice-count, 167 unencodable, 1,957 accepted on window growth, 2,385 drafted)
+  and it now reports **6,803 colors carried**. The macros are control codes, not glyphs, so no
+  measured width moved.
+- Same hazard in the kernel wording (`tools/r07_kernel.py`): SAC's `{COLOR NN}` prefixes are absent
+  from the shipped v1.3.0/v1.3.1 kernel text (that is why `verify_kernel`'s dumps and the corpus
+  differ only in prefixes). Left as is - it predates this pass and is a separate call.
