@@ -2,7 +2,7 @@
 # Translation-repo pre-commit hook (translate-retro-game skill).
 # Install: cp <skill>/scripts/hooks/pre-commit tools/hooks/, commit it, git config core.hooksPath tools/hooks; then set CHECK to this repo's one-command
 # check (tests + text lint). Keep it under ~60 s: put slow emulator/build tests behind a marker and leave them out.
-CHECK='PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests && python3 -m ruff check -q tools psxkit'
+CHECK='PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests && python3 -m ruff check -q tools psxkit && python3 -m mypy tools'
 
 files=$(git diff --cached --name-only --diff-filter=AM)
 
@@ -22,7 +22,9 @@ sys.exit('pre-commit: NUL byte in ' + ', '.join(bad) + ' (mangled escape?)' if b
 " $src || exit 1
 fi
 
-# Docs-only commits (notes, briefs) skip the slow check.
-printf '%s\n' "$(git diff --cached --name-only)" | grep -qvE '\.(md|txt)$|^$' || exit 0
-
-sh -c "$CHECK" || { echo "pre-commit: check failed: $CHECK"; exit 1; }
+# Docs-only commits (notes, briefs): the release tables must still match the artifacts on disk.
+if printf '%s\n' "$(git diff --cached --name-only)" | grep -qvE '\.(md|txt)$|^$'; then
+  sh -c "$CHECK" || { echo "pre-commit: check failed: $CHECK"; exit 1; }
+else
+  python3 -X utf8 tools/check_release.py || { echo "pre-commit: README/release notes disagree with dist/ and archeology_ctb_chicago_color*/"; exit 1; }
+fi

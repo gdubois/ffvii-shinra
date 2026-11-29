@@ -9,10 +9,11 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ff7tools"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "psxkit"))
-import ff7
 import verify_kernel as V
 
 from psxkit import text
+
+ff7 = pytest.importorskip("ff7")  # tools/ff7tools is fetched, not committed (README "Inputs you supply")
 
 ACCESSORIES = ["Circlet", "Power Wrist", "Talisman", "Ancile"]
 HELP = [

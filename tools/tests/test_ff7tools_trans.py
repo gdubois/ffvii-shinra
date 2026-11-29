@@ -4,9 +4,11 @@ import os
 import struct
 import sys
 
+import pytest
+
 SRC = os.path.join(os.path.dirname(__file__), "..", "ff7tools", "trans")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ff7tools"))
-import ff7
+ff7 = pytest.importorskip("ff7")  # tools/ff7tools is fetched, not committed (README "Inputs you supply")
 
 
 def probe():

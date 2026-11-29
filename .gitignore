@@ -34,6 +34,9 @@ tools/fixedc
 .agents/
 __pycache__/
 *.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
 
 # local inputs and fetched binaries (see README "Inputs you supply"); no trailing slash so
 # symlinked-to-elsewhere variants are ignored too

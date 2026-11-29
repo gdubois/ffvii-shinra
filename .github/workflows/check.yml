@@ -1,0 +1,17 @@
+name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest ruff mypy py7zr
+      # The same trio tools/hooks/pre-commit runs; the ROM-dependent build tools are not exercised.
+      - run: PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests
+      - run: python3 -m ruff check -q tools psxkit
+      - run: python3 -m mypy tools

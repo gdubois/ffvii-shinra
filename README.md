@@ -116,7 +116,8 @@ psxkit/           submodule: gdubois/psxkit, the PS1 disc-image toolkit (iso/cod
 rom/              your retail USA .bin/.cue set (gitignored; `RETAIL_DIR` to move it)
 tools/pcsx/       PCSX-Redux AppImage (gitignored; fetched, QA only)
 tools/bios/       scph5500.bin (gitignored; fetched, QA only)
-docs/status.md    running technical log: findings, dead ends, sha1s, QA
+docs/status.md    current state and open items
+docs/history.md   the phase log, append-only: findings, dead ends, sha1s, QA
 docs/skill-gotchas.md   PS1/ff7tools/emulator traps worth remembering
 ```
 
@@ -136,7 +137,7 @@ is involved.
 | `xdelta3` | github.com/jmacd/xdelta (autotools build) or your package manager | on `PATH`, else `tools/xdelta3` | applying the SAC/Beacause deltas, and the release deltas |
 | PCSX-Redux + PS1 BIOS (QA only) | `python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios` | `tools/pcsx/`, `tools/bios/` | scripted route QA (`tools/routes/`) |
 
-Python: `py7zr` (archive extraction). Checks: `pytest`, `ruff`, `mypy` (with `MYPYPATH=psxkit`).
+Python: `py7zr` (archive extraction). Checks: `pytest`, `ruff`, `mypy` (search paths in `mypy.ini`).
 
 ## Reproducing the images (per disc N = 1, 2, 3)
 
@@ -196,19 +197,20 @@ anywhere in the chain.
 
 ```
 python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color_r07 dist sac-ctb-chicago-color-r07
-for N in 1 2 3; do   # round-trip: the delta must reproduce the image byte-for-byte
-  tools/xdelta3 -f -d -s "work/sac/Final Fantasy VII (SAC) (Disc $N).bin" \
-    "dist/sac-ctb-chicago-color-r07-disc$N.xdelta" "work/verify_patch/d$N.bin"
-  cmp "archeology_ctb_chicago_color_r07/"*"Disc $N].bin" work/verify_patch/d$N.bin && echo "d$N ok"
-done
+python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color dist sac-ctb-chicago-color
+python3 -X utf8 tools/check_release.py --roundtrip   # re-derives every published number, applies every delta back to its base
 ```
 
 Those commands produce every asset on the release. Images, archives, dumps, `work/` and `dist/`
-are gitignored, so nothing copyrighted or generated is ever committed.
+are gitignored, so nothing copyrighted or generated is ever committed. `tools/check_release.py
+--github TAG` compares `dist/` against a live release - run it against the previous release before
+publishing and against the new one after; publishing needs the user's go-ahead.
 
-Checks: `python3 -m pytest tools/tests/ psxkit/tests/` (123 tests, 4 s), `ruff check tools/`,
-`MYPYPATH=psxkit mypy tools/*.py`. `tools/hooks/pre-commit` (installed with
-`git config core.hooksPath tools/hooks`) runs pytest + ruff on every commit that touches code.
+Checks: `python3 -X utf8 -m pytest tools/tests/ psxkit/tests/`, `ruff check tools psxkit`,
+`mypy tools` (search path and flags in `mypy.ini`). `tools/hooks/pre-commit` (installed per clone
+with `git config core.hooksPath tools/hooks`) runs that trio on a commit touching code and
+`tools/check_release.py` on a docs-only commit; `.github/workflows/check.yml` runs the trio on
+every push, so the hook is not the only guardrail.
 
 ## Credits
 

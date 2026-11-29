@@ -1,0 +1,43 @@
+# ffvii-shinra - agent instructions
+
+Human-facing spec, release tables, input sourcing and full reproduction: `README.md`. This file is
+the agent's command list and pointer index. Current state and open items: `docs/status.md`.
+
+## Commands (from the repo root; `python3 -X utf8` for anything that prints Japanese)
+
+Build a disc set (both sets, same commands, different `--out`/stem - see README
+"Reproducing the images"):
+
+```
+python3 -X utf8 tools/prepare_inputs.py                    # your inputs -> work/sac, work/r06g
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
+for N in 1 2 3; do python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc $N].bin" work/r07_dumps; done   # expect 1680/1680
+python3 -X utf8 tools/verify_final.py && python3 -X utf8 tools/verify_field_text.py
+tools/fixedc archeology_ctb_chicago_color_r07/*.bin        # normalize EDC before hashing
+python3 -X utf8 tools/release_patch.py work/sac archeology_ctb_chicago_color_r07 dist sac-ctb-chicago-color-r07
+python3 -X utf8 tools/check_release.py --roundtrip         # tables vs artifacts, deltas back to base
+python3 -X utf8 tools/check_release.py --github TAG        # before and after publishing
+```
+
+Check (the hook runs it; per clone: `git config core.hooksPath tools/hooks`):
+
+```
+PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests \
+  && python3 -m ruff check -q tools psxkit && python3 -m mypy tools
+```
+
+Boot QA (skill tools; `python3 tools/skill.py` prints the skill folder):
+
+```
+python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --smoke
+```
+
+## Pointers
+
+- `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only.
+- `docs/skill-gotchas.md` - PS1/ff7tools/emulator traps; append the gotcha you just found.
+- `docs/names.md` - the naming gate, enforced by `tools/namecheck.py`.
+- `docs/draft-brief.md` - the drafter's brief for shorter wording (`work/draft/`).
+- `coding-standards.md` - review rules.
+- Disc images, `.cue`, `.bin`, screenshots and patch archives are gitignored: the release ships
+  xdelta deltas plus `SHA256SUMS` only. Publishing needs the user's go-ahead.

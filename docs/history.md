@@ -1,0 +1,653 @@
+# phase log - ffvii-shinra
+
+The running technical log exactly as written, oldest first. `docs/status.md` is the short current
+state; new phases append here, and history below is not rewritten.
+
+## Done (2026-11-26)
+- `archeology_ctb/` = Shinra Archaeology Cut v1.0.5 Disc 1/2/3 (.bin+.cue) with the
+  Comprehensive ATB Enhancement v1.01 **CTB Wait Plus (CTBplus)** battle module inserted.
+  Names: `Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01)[Disc N].bin/.cue`
+  (cue FILE line rewritten to match; CRLF kept). bin sha1 (post-EDC): d1 3afdea1fd325,
+  d2 590d60e33dd2, d3 27d39ecc88ea. Verified on the output images: `BATTLE/BATTLE.X`
+  records point at the merged module (relocated past last file; lba 315788/309505/278996,
+  size 129703, engine sha1 85f6ed0886b6), 3/3 discs.
+- Insert method (mod's own `Source Files/readme.txt`): the module
+  `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 85fdff594041) replaces
+  `Track 1\BATTLE\BATTLE.X`; PPFs are retail-absolute - **never** apply them to repacked
+  images. Done via `iso_pack.pack` overlay (layout.json from `iso_pack.unpack` of the SAC
+  image; pack updates records + EDC/ECC). Tool: `tools/sac_atb.py`.
+
+## Chicago font (`archeology_ctb_chicago/`)
+- Same 3 discs + the R06g "Chicago" UI font. bin sha1 (post-EDC) d1 12e167cdc62e,
+  d2 2ed2155dd763, d3 bfac2bf623ab.
+  Built by `tools/sac_atb.py --font` (one pack pass per disc, overlay =
+  BATTLE.X + INIT/WINDOW.BIN off `work/sac/`). Output folder renamed to the correct
+  spelling `archeology_ctb_chicago/` (was `arecheology_ctb_chicago/`).
+- Font source: `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z`; its
+  `CD{N}.xdelta` set (sha1 `dca9c214` / `a7867916` / `6549843a`) applied to retail yields an image
+  that carries the font. Xdelta is retail-absolute like the PPFs - the font is taken out of that
+  image as a FILE.
+- `INIT/WINDOW.BIN` = 3 gzip members (u16 cmp, u16 raw, u16 dirID headers): (0,0) window
+  strings 33312 B (identical retail/R06g/SAC), (0,1) font texture 32800 B = 32 B header +
+  256 cells x 128 B (16x16 px, 4bpp), (1,0) per-char metrics 1302 B (width|kern<<5, cf.
+  ff7tools `patchFont`). R06g redraws 123/256 cells + 183 metric bytes; SAC only has the
+  ff7tools `-f` fixes on the stock glyphs (11 cells / 19 bytes).
+- Merge rule (`tools/winfont.py`): R06g font + metrics; a cell R06g leaves blank while SAC
+  draws keeps SAC's cell and its metric byte (only code 0x27, SAC's raised dot); member
+  (0,0) stays SAC's. Merged WINDOW.BIN 13729 B (SAC 12842, R06g 13647), merged font sha1
+  `4757dded24f7` on all 3 discs. Font dumps: `beacause_patch/r06g_chicago_font_16x16_4bpp.bin`
+  (32800 B, sha1 e0bb993d707a) + `r06g_chicago_metrics.bin` (1302 B, de5b4afefcc4).
+- QA: Disc 1, route `disc1-opening-battle.txt`, 16 shots, smoke ok (`work/qa_chicago_d1`);
+  crops vs the CTB-only shots prove Chicago rendering, ungarbled (`work/font_cmp.png`,
+  `work/font_cmp2.png`).
+- Risk (not audited): SAC's dialog line breaks were wrapped for the stock PSX widths and
+  Chicago's metrics differ, so some long lines can overflow / wrap differently.
+- EDC: the repair pass (`iso_pack.py edc` then, `psxkit.iso.edc` / `tools/fixedc` now) found exactly
+  4 bad sectors per SAC master disc - inherited from the SAC masters, present in the SAC sources
+  too - and 0 on a re-pass of the outputs, so `pack`'s written sectors are clean.
+  All six outputs + the three `work/sac` sources are code-normalized now.
+
+## Font-fit audit (Chicago swap is fit-neutral)
+- Tools then living in `tools/`: `iso_pack.py`, `psx_iso.py`, `lzss.py`, `extract_data.py`,
+  `fixedc.c` + built `fixedc` (native EDC, much faster than a Python pass), and the vendored
+  `ff7tools/` - since superseded by the psxkit submodule. New `tools/fontfit.py` = the pixel-width
+  oracle (`WIDTH_LIMIT=296`, `px_fit`, `read/write_dump`) with `--window` to point it at any
+  WINDOW.BIN.
+- `extract_data.py` on each output image -> `data/WINDOW.chicago.bin` / `data/WINDOW.sac.bin`;
+  `ff7tools/untrans` on the Chicago Disc 1 image -> `work/trans_chicago_d1` (~20 min: it
+  re-scans the 740 MB image per file; don't pipe its stdout through `tail`, it wedges).
+- Field dump, 697 files: 16 lines over 296 px with Chicago metrics, 16 with SAC's;
+  the swap adds exactly **1** new line (`bugin2.txt` hdr 22) and removes 1 (`smkin_5.txt`
+  hdr 108) - net 0, no re-wrap needed. Those ~16 are pre-existing SAC overflow (lists in
+  `work/wide_chicago.tsv` / `work/wide_sac.tsv`); `--fit` would run bake_text's px_fit.
+- Fix routes tried and rejected (probes kept as tools: `tools/fit_patch.py`,
+  `tools/winfit.py`, which record their own dead ends):
+  - `ff7tools trans` rewrites all 697 field maps. The raw shrink (MD1_1.DAT 16432 ->
+    14121 B) is only LZSS re-compression, not loss - but its text path is lossy on SAC:
+    `encodeFieldText` of the dumped string is not present verbatim in `EALIN_2`/`TIN_1`,
+    so re-inserting could alter SAC's own bytes. Not shipped.
+  - Byte-length-preserving word reflow + splice into the .DAT: 0/16 applied - encoded
+    lengths shift (macro/space normalization: 141 -> 142) and the encoder roundtrip fails
+    on the two maps above. Report kept in `work/fit_report_chicago.tsv`.
+  - Widening each map's `WSIZE` operands instead (same CFG window pass `trans` uses):
+    unusable, `ff7.textExtent` measures 486-800 for strings whose shipping window in the
+    same map is 209-309 (it reserves the widest enterable name for {NAME}/{CHOICE}).
+  - Measured per line, SAC vs Chicago metrics, same dumps (`work/wide_*.tsv`): 15 of the 16
+    over-296 lines are already over under SAC's own font (299-383 px, shipped by SAC),
+    only `bugin2` hdr 22 crosses (292 -> 299 px). So 296 is not a clipping limit
+    [inference: SAC players see those 15 lines today] and the 3 px shift needs no edit.
+- Not covered by this oracle: menu/battle/kernel/scene/world strings (the oracle is field-only).
+
+## Text styling: SAC vs R06g (speaker colors, icons) - tool `tools/textstyle.py`
+- Color codes only occur in field/world text in both builds (battle, kernel, menu, scene,
+  tutorial dumps: 0). Field color codes: SAC 1046 vs R06g 17331, so SAC is far less
+  colored on screen. R06g colors NPC label lines - `fship_25.txt`: R06g
+  `{YELLOW}Trainee Pilot (Lv 11){WHITE}` where SAC has plain `Pilot in Training (Lv. 8)`.
+  R06g-only-ish color counts (all sections): {WHITE} 8652 vs 504, {YELLOW} 7770 vs 8,
+  {BLUE} 353 vs 0, {GRAY} 105 vs 41, {GREEN} 102 vs 37, {RED} 55 vs 8, {RAINBOW} 44 vs 11;
+  SAC leads on {CYAN} 227 vs 142 and {PURPLE} 226 vs 184.
+- Named speakers are colored by the engine in BOTH: the name codes are equally present
+  (all sections {CLOUD} 2282 vs 2128, {TIFA} 1299 vs 1245, {BARRET} 1011 vs 973, ...).
+- Icons are at parity (disc 1 dumps): heart 62 vs 65, square 73 vs 67, cross 40 vs 40,
+  triangle 31 vs 30, 0xE6 glyph 1 vs 1 - single bytes 0x80, 0xE6, 0xF7, 0xF8, 0xF9.
+  The button cells (0xE6/0xF7/0xF8/0xF9) carry no ink in SAC's font nor in the merged
+  Chicago font (engine draws those as sprites), so the swap cannot lose them; only 0x80
+  (heart) is a font cell (10 B ink SAC, 40 B merged). Item/potion icons in menus and
+  battle are engine-drawn, never text codes - identical in both builds.
+
+## R06g text colors on SAC field text (`archeology_ctb_chicago_color/`, release folder)
+- Tool `tools/colorport.py` (tests `tools/tests/test_colorport.py`): pairs each SAC field
+  string with its R06g partner by the dump action label (`(earith action 5)`) plus
+  word-sequence similarity (`MIN_RATIO 0.3`, first-line label boost), then applies two
+  rules: a fully colored R06g line colors the SAC line's first line (NPC/speaker label,
+  cut at `{NEW}`), and each R06g inline span colors the same word in SAC when it occurs
+  exactly once and is not already colored. Ambiguous / absent / already-colored spans are
+  skipped and logged, never guessed.
+- Counts per disc (identical field text on all three): 474 maps written, 7163 label lines
+  colored, 284 inline spans, 1209 skips (694 spans with 0/2+ hits or already colored,
+  515 colored R06g strings with no confident SAC partner). Report
+  `work/colorport_report.tsv` (columns map/label/rule_or_skip/detail).
+- Pipeline per disc: SAC `untrans` dumps -> `colorport` (`work/color_dumps_d{N}`) ->
+  `ff7tools trans` into the extracted tree (`work/color_tree_d{N}`) -> collect the 474
+  changed `FIELD/*.DAT` (`work/color_dats/d{N}`) -> `tools/sac_atb.py --font
+  --dat work/color_dats` (one overlay per disc: BATTLE.X + INIT/WINDOW.BIN + those .DAT).
+  Only the FIELD section ships: `trans` rewrites kernel/menu/exec/world too, and its field
+  encoder is lossy on some SAC maps, so every other section keeps SAC's bytes.
+- Output `archeology_ctb_color/` = SAC v1.0.5 + CTB Wait Plus + Chicago font + R06g text
+  colors, `...)[Disc N].bin/.cue`; bin sha1 d1 71c1e940cfbc, d2 32969802a66b,
+  d3 c7220dc58c18; sizes 742,919,184 / 728,141,568 / 656,384,400.
+- `tools/img_diff.py` vs `archeology_ctb_chicago/` Disc 1: exactly the 474 FIELD .DAT
+  differ, all other 2922 records byte-identical (merged BATTLE.X, merged WINDOW.BIN).
+- `tools/fixedc` (native EDC repair) over all three: 0/315867, 0/309584, 0/279075 sectors
+  needed repair, and 0 again on a repeat pass - every sector `pack` wrote is correct.
+- QA: Disc 1, route `disc1-opening-battle.txt`, 16 shots, smoke ok (`work/qa_color_battle_d1`);
+  crop `work/color_zoom3.png` shows the colored label line ("C'mon, merc!" cyan over white
+  body) rendering in the Chicago font, ungarbled. Opening route `disc1-opening.txt` also
+  smoke ok (`work/qa_color_d1`).
+- Release folder `archeology_ctb_chicago_color/` (renamed from `archeology_ctb_color/`)
+  holds the 3 `.bin`+`.cue` pairs plus a `README.md` (contents, sha1s, how to re-verify).
+- Shipped-image review: `tools/verify_final.py` (tests `tools/tests/test_verify_final.py`)
+  re-reads only the output images - BATTLE.X engine `85f6ed0886b6` on all three (SAC base
+  d1/d2 `92970ea71a6b`, d3 `857e3d1c31d0`), WINDOW.BIN font `4757dded24f7` (2 B from
+  R06g = SAC's kept cell), 474 colored FIELD .DAT byte-identical in-image, cue names and
+  CRLF intact -> `work/verify_final.log`: `ALL VERIFIED`.
+- ATB stack check (`tools/atb_modules.py`, tests `tools/tests/test_atb_modules.py`): the
+  inserted module is byte-identical to the author's `CTB Wait modules/CTBplus/BATTLE.X`
+  (engine `33be9a93a8a7`). Vs the author's main-hack module (`Base ATB modules/ATB`, 985
+  hunks vs retail): 975 identical, 2 rewritten by CTB Wait's own pause-check code
+  (`0x32d8`, `0x32fb`), and 8 not carried - the 3 in that same slot plus 5 single bytes
+  (`0x22e88`/`0x22f2c`/`0x22f80`/`0x22f94`/`0x22fbc`) that stay retail in **every**
+  Plus-family module (ATBplus, CTBplus, CTBplus7777) and are only patched by the non-Plus
+  ones. So the main Comprehensive ATB Enhancement and the CTB Wait behavior are both
+  active; the DMB-related table entries are the author's Plus-family difference, and the
+  ARMs `BATINI.X` half of DMB is not redistributed by the mod, so we port it ourselves
+  (next section).
+
+## Key finding: SAC itself modifies BATTLE.X
+SAC's engine sha1 `92970ea71a6b` (retail/R06g `7d9110625aa4`): ~2 KB of edits -
+bugfix code block ~0x414A4, table zeros 0x527D8-0x52970, shared W-Item-style hunks,
+ATB-timer tables 0x47D50+ (SAC: -0x0B) and the battle-log **string pool 0x532F4+**
+("Ex-SOLDIER" names, wording retranslates). CTBplus rewrites the same tables AND pool
+(+0x70 tables, retail-era wording). Wholesale module swap would revert SAC's battle text.
+
+Merged module (sha1 of engine `85f6ed0886b6`, `tools/sac_atb.py`): base = disc's SAC
+engine; CTB bytes wherever CTB differs from retail **below 0x532F4** (all ATB code hunks
++ timer tables); SAC's pool kept whole (mixing pools = corrupt text). Container rebuilt:
+u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
+
+## QA (PCSX-Redux, scripted route)
+- Patched Disc1 + route `tools/routes/disc1-opening-battle.txt`, 16 shots: full speed (no ATB
+  freeze crawl), battle entered, "Ex-SOLDIER"/menus render clean, damage numbers animate.
+- Unpatched SAC control on same route: same flow, same black frame at route end
+  (route end state, not a regression).
+- Unresolved: CTB Wait behavior itself (time-stop with menu open) not asserted from stills.
+- Emulators (2026-11-27): no known behavioral difference between PCSX-Redux and DuckStation for
+  these discs. Headless route QA runs on PCSX-Redux (scripted routes, screenshots, RAM probes);
+  the play-tests below ran in DuckStation.
+- Playtest (2026-11-27): the shipped cap-32000 discs (all three) play-tested end to end in
+  DuckStation by the user - no issues reported; v1.1.0 is the release build.
+
+## Damage cap: the ARMs Damage Limit Break BATINI port
+- CTBplus carries the BATTLE.X half of DMB (ATB tables 0x2221/0x2222 = 0x01; `li $v0,9999`
+  -> `li $v0,32000` at 0xc030/0xc03c) but the archive ships no matching `BATINI.X`. FF7Eth's
+  "Changing damage limit" guide says the pair is required: alone it caps damage at 9999 and
+  leaves the display constants 4-digit.
+- Reference for the minimal edit: SymphoniC's PAL Damage Break v1.0 (not the "no limit"
+  variant) diffed against a clean PAL base. Clean PAL modules from the European disc
+  (`pal_rom/`, PAL exe sha1 2757759b6b73): BATINI.X sha1 85f9534041de (10164 B decomp),
+  BATTLE.X 130121 B decomp. His BATINI edit = exactly two instructions,
+  `ori $v0,$zero,9999` -> 32000 at 0x1994 (jump delay slot) and 0x1998 (the store into
+  `0x16($a1)` - the per-entity damage limit) in the entity-setup routine at 0x1858.
+- USA retail already has 5-digit display constants at 5 of SymphoniC's 6 `lbu` sites
+  (0x1d44e/0x1d48b/0x1d4e3/0x1d566/0x1d5b2; 0x22fa4 operand 0x0b) and CTBplus already carries
+  his `beq` 0x20 -> the only USA-side work left is the 4-byte BATINI edit.
+  `tools/dmgcap.py` writes it; the container recompresses byte-for-byte (XFL=00/OS=00,
+  zlib level 6), so on-disc size stays 5696 B. USA/SAC BATINI.X is identical on all three
+  discs (sha1 7e0d62ce3b02) and carries the same instructions at the same offsets.
+- Shipped: `tools/sac_atb.py` overlays `BATTLE/BATINI.X` (env `DMGCAP`, default 32000;
+  `DMGCAP=8` builds a causal-test disc); `tools/verify_final.py` asserts the shipped
+  BATINI.X is SAC's file plus exactly that edit.
+- QA (PCSX-Redux, route `tools/routes/disc1-opening-battle.txt`, causal): cap-8 image vs shipped
+  cap-32000 image - RAM 0x800f5e76 (the per-entity limit BATINI stores) reads 8 vs 9999 at
+  frame 20000, and 0x800f5e74/0x800f5e76 hold 9999/32000 at the patched BATTLE sites
+  (0xc024/0xc030): the engine really reads the BATINI-stored limit. Shots <= frame 15300 are
+  byte-identical across the two builds (deterministic run); the 18000 shot differs by 3265
+  engine bytes at 0x18000+ (post-battle state, not the patch). Not proven end-to-end: no hit
+  above 9999 occurs in that route, so the >4-digit display path is only verified statically.
+  Artifacts: `work/capqa/` (`d1_cap8.bin/.cue` test image, `ov8/` BATINI overlay,
+  `ramdump.lua` probe, shots in `qa8/` and `qa9999/`); the PAL reference diff in `work/dmg/`.
+- Correction to the older HardType/BATINI notes (an unrelated project's doc, kept here for the
+  fact): decoding `BATINI.X` with LZSS gives 19,718 B of garbage. On-disc it is u32 size + u32 0 +
+  gzip (XFL=00), so BATINI offsets must be recomputed against gzip. The PAL diff above used gzip.
+
+
+## psxkit: the reusable PS1 layer, now a submodule of its own repo
+- `psxkit/` = git submodule `gdubois/psxkit` (MIT, no third-party deps, 26 tests): `iso`
+  (MODE2/2352 listing, unpack with `layout.json`, pack with slot extension / gap reuse /
+  relocation past the last file, FF7 MINT+MOVIE_ID absolute-LBA pinning with `pin=False` opt-out,
+  EDC/ECC repair); `codecs` (4096-window LZSS plus the sized gzip container - level 6 =
+  XFL=00/OS=00 (FF7's own members), level 9 = XFL=02/OS=03 (mod tooling); the header reproduces,
+  the deflate stream only does if the original was zlib-deflated at that level, and FF7's shipped
+  members were not); `patches` (BPS/UPS/IPS apply with trailer-CRC verification, xdelta3 wrapper,
+  sha256 manifests); CLI `python3 -m psxkit` (list/unpack/pack/edc/apply/manifest/check).
+- The project's copies of `iso_pack.py`, `psx_iso.py`, `lzss.py` and `extract_data.py` and the
+  cross-repo `sys.path` hack are deleted; tools import `psxkit` (path insert to `psxkit/`) and
+  `mypy` runs with `MYPYPATH=psxkit`. `retail_ctb.layout()` shrank to `iso.layout` + json dump.
+- `tools/prepare_inputs.py` builds every build input from originals, no patched image anywhere:
+  retail USA `.bin` + the SAC v1.0.5 xdelta3 patch from `sac_patch/Final Fantasy VII (Shinra
+  Archaeology Cut).zip` (RHD hack 9352) -> `work/sac/`; retail + `CD{N}.xdelta` from
+  `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` (thereunion.live/patch) ->
+  `work/r06g/` (the Chicago font source; `work/r06g_engine.bin` is re-derived from it). sha256 of
+  every input and output in `work/inputs.json`; outputs are only reused if their inputs still
+  hash the same. `SACDIR` env picks which base `sac_atb.py`/its trees are built from.
+- Verified (2026-11-27): `work/r06g/R06g-Disc{1,2}.bin`, built from retail + the archive's
+  `CD{N}.xdelta`, are byte-identical to the R06g images this workspace was handed (`02c9be4335f1`,
+  `9a746d45dc44`) - the Chicago font source is unchanged by the re-plumbing.
+- The scene `.7z` SAC discs are *not* the RHD patch output: retail+SAC-patch gives
+  `d7525bb78c32` / `7b8b4497554a` (d1/d2, same sizes 742,731,024 / 727,953,408 B) vs the scene
+  `054160610dd8` / `59396bdc3585`; d3 also differs in size (RHD 656,196,240 B). The scene repack
+  moves file slots, so images built on each base differ. v1.1.0's patches are tied to the scene
+  base (kept in `work/sac_scene/`); rebuilding on the RHD base changes every disc's hashes.
+- Refactor proof (2026-11-27): rebuilding from the same scene base (`SACDIR=work/sac_scene`,
+  `--font --dat work/color_dats --out work/regress`) through psxkit gives sha1
+  `87c8a0269f21` / `701781fc256f` / `f2e51de43bd4` - byte-identical to the shipped v1.1.0 images.
+  Merged engine `85f6ed0886b6`, merged font `4757dded24f7`, 477 records rewritten per disc.
+  `python3 -m psxkit` only resolves with `PYTHONPATH=psxkit` from this repo root (the outer
+  submodule dir is a namespace package shadow).
+- Disc *content* is identical on both SAC bases: unpacking the RHD output and `diff -rq` against
+  the unpacked scene disc (d1, 3,377 files) gives **0 differing files** - the scene `.7z` only
+  repacks (different record slots/sizes, d3 trailing 1,584 B of junk). So the colorport DATs,
+  BATINI offsets and font members carry over unchanged, and a stack built on retail + hack 9352
+  has the same files as v1.1.0 with a different on-disc layout (hence different image sha1).
+- Built the stack on the legal base (`SACDIR=work/sac` = retail + hack 9352 xdelta): `verify_final`
+  ALL VERIFIED; raw `pack` output sha1 `8dd46c587994` / `20519a57c7e1` / `351a7459cbd0`; then
+  `tools/fixedc` repaired 4 bad-EDC sectors per disc (of 315,867 / 309,584 / 279,075) and the discs
+  became **byte-identical to v1.1.0** (`87c8a0269f21` / `701781fc256f` / `f2e51de43bd4`) - so the
+  scene repack and the patch output differ only in those EDC bytes (d1/d2) and d3's trailing junk.
+  Run `fixedc` on `pack` output before hashing/shipping; it is not optional cosmetics.
+- QA (PCSX-Redux, `disc1-opening-battle`, new-base disc 1): smoke ok, 16 shots; pixel-identical to a
+  same-session control run of the v1.1.0-identical image (`work/qa_rhd_d1` vs `work/qa_regress_d1`,
+  all 16 frames). Against the older `work/qa_ctb_d1` run frames 13500+ differed - the control shows
+  that is run-condition noise, not the base change.
+## Gotchas
+- SAC images are repacked (sizes differ from retail: d1 742,731,024 B etc) - PPF-based
+  mods for retail are invalid; d3 bin has 1,584 trailing junk bytes beyond whole sectors.
+- pack() relocates a file that no longer fits its gap and rewrites both record copies +
+  EDC; verify must re-read records from the OUTPUT image, not the source layout.json.
+- BATTLE.X on-disc container = u32 inflated-size, u32 0x741D8 (loader scratch, not a limit),
+  then a gzip member (XFL=02). gzip.compress level 9 with exact 10-byte header reproduces.
+- emu.py --smoke flags flat final frame; a route ending in a fade-to-black is a smoke FAIL
+  on the ORIGINAL too - run the control before trusting a smoke fail.
+
+## Self-contained build (2026-11-27)
+- Nothing outside this repo is read: retail discs default to `rom/` (`RETAIL_DIR`), xdelta3
+  resolves `XDELTA3` -> `PATH` -> `tools/xdelta3` (`prepare_inputs.py` exits with a build hint when
+  it is missing), QA binaries default to `tools/pcsx/` and `tools/bios/` (the skill's
+  `fetch_emu.py pcsx psx-bios` puts them there, and `emu.py` finds `tools/bios/scph*.bin` itself),
+  and the QA routes are vendored in `tools/routes/`. `retail_ctb.py` and `release_patch.py` follow
+  the same defaults. On this box `rom/`, `tools/xdelta3`, `tools/pcsx`, `tools/bios` are symlinks to
+  the previous locations - all gitignored. Re-running `prepare_inputs.py` on the new defaults
+  rebuilt all six images with the same sizes and the same sha256 manifest semantics.
+
+## R07 (The Reunion 0.7.5) kernel wording on the PS1 discs
+- Corpus `R07_5_pc_patch/BASE/New_Translation/text/{Kernel.txt,Kernel2.txt}`: one `# section`
+  block per PS1 kernel table, index-aligned with the ff7tools dumps - a wording swap, no
+  recompile. Tool `tools/r07_kernel.py`; the dump/align/report half is `psxkit.text` (the
+  box arithmetic `psxkit.textfit`). Worded dump tree `work/r07_veto_dumps` (copied from the
+  pristine SAC dump `work/r07_probe`), report `work/r07_veto_report.tsv`.
+- 874 entries replaced across 19 kernel tables (the nine party names are excluded, see the name note
+  below); every string checked by the `encodeKernelText` -> `decodeKernelText` round trip
+  (typography folded to ASCII, Reunion's
+  bare `{ITEM}`/`{RED}` markup rewritten into the forms the decoder reads back).
+- Fit gate (kernel strings carry no line breaks; the engine wraps them inside a fixed window):
+  the box is bracketed from the disc's own wording - `textfit.box_for` lower bound, plus the
+  width at which one of those strings would collapse onto a line fewer as the upper bound.
+  Brackets: ability_help [167,168) item_help [171,174) accessory_help [166,167)
+  armor_help [148,151) materia_help [178,181) weapon_help [153,187) command_help [165,186)
+  battle [191,210) px; name tables only get a lower bound. 10 corpus strings fail their bracket:
+  6 unbreakable status lists (Reunion joins the names with `/` and no space, so the kernel keeps the
+  whole list as one token - widest 275 px against a 167 px box) and 4 that need 3 lines where the
+  window has 2. `REWRITES` in the tool carries fitted wording for all ten, keyed by the corpus
+  string: the corpus block and the dump table it lands in sit at different offsets, so patching by
+  table index writes the neighbour's row. Each rewrite passes the same gate, which still vetoes
+  anything that fails (`psxkit.text.apply_mapping` treats a `!` note as a veto, test in
+  `psxkit/tests/test_text.py`). Run now: 874 replaced, 10 rewritten, 0 vetoed.
+- Measurement validated against the console: the battle-result line "Gained EXP +7" measures
+  84 px on screen (`work/qa_r07_desc/f039000.png`, ink x16..99) against 82 px predicted from
+  `INIT/WINDOW.BIN` metrics.
+- Images (wording on the SAC v1.0.5 base; CTB/BATINI/font overlays touch disjoint members and are not
+  in these QA builds): current `work/r07_qa/r07w_d1.bin/.cue` (rewrites applied), superseded
+  `work/r07_qa/r07v_d1.bin/.cue` (the ten vetoed, disc wording kept). Both 742,731,024 B, `psxkit
+  pack` rewrote 1 file (`INIT/KERNEL.BIN`, lba 620, 21,912 / 21,916 B), `tools/fixedc` 4/315,787
+  sectors. `trans` also
+  re-encoded 476 FIELD .DAT and `BATTLE/SCENE.BIN` with no wording change (its own encoders are
+  lossy); those keep SAC's bytes - `r07_kernel` only writes `kernel/*.txt`, and the 4 files whose
+  decompressed content matched SAC's are `BATTLE/BATTLE.X`, `MINI/CHOCOBO.BIN`, `MINI/SNOBO2.BIN`,
+  `WORLD/WORLD.BIN`.
+- In-image check on `r07w_d1.bin`: 1680/1680 kernel entries decode to the worded dump, and 10/10
+  rewritten slots hold the accepted wording (`accessory_help[23]` = "Immunity to Death, Death
+  Sentence, Petrify").
+- QA (PCSX-Redux, scripted routes on this image): `tools/routes/disc1-opening-battle.txt`, 28 shots,
+  smoke ok - title -> intro -> field dialog -> battle, `Attack/Magic/Item` menu and "Ex-Soldier"
+  render clean, damage numbers animate (`work/qa_r07v_battle/`). `tools/routes/disc1-battle-item.txt`
+  (same route, then Down/Down/circle into the battle item list), 70 shots (`work/qa_r07v_bmenu/`):
+  frame `f031500` shows Potion / Ether / Phoenix Tail with the count column, window rows 169..211 and
+  a 283 px inner width, name column starting at x65 (counts from x185). Rendered ink: "Potion" 35 px,
+  "Ether" 30 px against 37 / 32 px predicted from `WINDOW.BIN` - the model tracks the console to
+  within a side bearing.
+- The field Item/Magic/Material submenus are not reached on this base: the route that reached them
+  (`tools/routes/disc1-menus.txt`) was tuned on an ff7tools-re-encoded image, and SAC's own field
+  .DAT pace their dialogs differently, so it drifts to the title screen. The 10 vetoed strings live
+  in exactly those help boxes, and there they are byte-identical to SAC's shipped wording - the
+  rendering that build already proves.
+- `work/qa_r07v_menu` vs `work/qa_r07_menu2` (same route, the two kernel-worded images) differ in
+  146/201 frames: the older image also carries ff7tools' re-encoded FIELD/SCENE bytes, so that pair
+  measures the field re-encode, not the veto. Not a control - recorded so it is not misread.
+- Naming rule for the rewrites: spell effects the way the game displays them. `battle/status.txt`
+  (an untouched SAC dump) says Fury, Sadness, Paralyze, Petrify, so the help lines say those, not
+  Reunion's Anger, Paralysis, Petrification.
+- `INIT/KERNEL.BIN` is byte-identical on all three SAC discs (lba 620, 21,457 B, sha1 `a1ccbe5cce4d`):
+  one kernel overlay covers discs 1, 2 and 3.
+- Party names are NOT ported (decision, 2026-11-27): `kernel/init_name.txt` keeps SAC's spellings.
+  The ported forms (`Ex-Soldier`, `Barrett`, `Red`, `Cait`) contradicted the field/battle/world/scene
+  dumps this build never touches, which still say Ex-SOLDIER (4x), Barret (1x), Red XIII (1x). Dropping
+  the nine rows removes the only self-contradiction the port created; porting Reunion's field/battle
+  corpora instead would invalidate the colorport pairing the shipped colour build depends on.
+  `r07_kernel` still reads the table (the `{CHAR}`/`{TARGET}` width bounds come from it), it just never
+  writes it - `tools/tests/test_r07_kernel.py` pins that.
+- QA gap (shipping anyway): the ten rewrites are new text in the two-line help boxes no route has
+  reached on
+  this base (the menu route was tuned on an ff7tools-re-encoded image and drifts across SAC's own
+  .DAT). The fit arithmetic is console-calibrated, but nothing has been *seen* in those boxes: one
+  Materia and one Accessory screenshot first, by Lua inventory poke rather than route guessing.
+- Wired for shipping: `tools/sac_atb.py --members DIR` mirrors an ISO-tree subtree (e.g.
+  `DIR/INIT/KERNEL.BIN`) into the pack overlay, and every member it stages is verified against the
+  output image's own directory records. `tools/verify_kernel.py <disc.bin> <dump tree>` then decodes
+  every kernel string table out of the image and compares it with the dumps the build was fed.
+
+## Release v1.3.0 (2026-11-27): the wording stacked on the shipped build
+- `archeology_ctb_chicago_color_r07/` = the v1.2.0 stack (CTB Wait Plus merged engine, 32000 damage
+  cap, Chicago font + metrics, 474 colored field maps) plus `INIT/KERNEL.BIN` carrying the R07
+  wording: 478 records per disc.
+- Worded kernel member sha1 `6b8ad6cee2c1` (pristine SAC `a1ccbe5cce4d`), built once from the disc-1
+  dumps because `INIT/KERNEL.BIN` is byte-identical across the three SAC discs. 874 entries replaced,
+  10 rewritten to fit their box, 0 vetoed, party names untouched.
+- Verified out of the finished images: `tools/verify_kernel.py` reports 1680/1680 kernel entries
+  matching the worded dumps on all three discs, and `tools/verify_final.py` passes on all three after
+  `tools/fixedc`.
+- Release deltas against the hack-9352 base (`work/sac/...`): 6,714,399 / 6,714,202 / 6,713,678 B for
+  discs 1/2/3; each one round-trips byte-exact (`xdelta3 -d` + `cmp`).
+- `psxkit.iso.diff_content` is what tells a re-encode from a real edit when a pass like `trans`
+  rewrites every member it opens - the wording build keeps SAC's bytes for the 476 maps it merely
+  re-encodes.
+- QA (PCSX-Redux, `tools/routes/disc1-opening-battle.txt`, disc 1 of the release): smoke ok, 16 frames
+  (`work/qa_r07_release_d1`). Against a same-session control run of the v1.2.0 disc
+  (`work/qa_r07_control_d1`): f004500-f016500 byte-identical; f001500 (1,562 px, box x73-248
+  y108-124) and f003000 (5,119 px, x0-184 y22-131) differ inside the field text boxes the wording
+  touches; from f018000 on the runs are at different beats (4.5k-51k px) because a reworded dialog
+  box holds the screen a different number of frames, so those frames are not pixel-comparable - not a
+  regression signal. At the same shot index the battle name plate reads "Ex-SOLDIER" on the new disc
+  where the control read "EX-SOLDIER": the party-name dump is byte-identical in both trees
+  (`init_name.txt` sha1 `490ca54d9c3f`) and no kernel member in either disc holds that literal, so the
+  case tracks which UI context that beat is in, not the wording change - not chased further.
+
+## R07 field wording (tool + measurement + build in flight, 2026-11-28)
+- Tool `tools/r07_field.py` (+ `tools/tests/test_r07_field.py`, 12 tests): puts The Reunion 0.7.5
+  field wording (`R07_5_pc_patch/BASE/New_Translation/text/Field/NNNN_<scene>.txt`) into an ff7tools
+  dump tree. `(unused)` slots keep their blanks, the slot count never changes, PC `#m`/`#cy`/`#xy`
+  lines are dropped (they are PC script-instruction attributes, not colors).
+- Gates, each leaving the disc's own string in place: scene alignment (strict when the used-slot and
+  block counts agree, otherwise pairing on the cast sequence); speaker code on the first drawn line;
+  `{CHOICE}` parity; PC residue (`ESC/CTRL/SHIFT/ALT/MOUSE/CLICK/SPACEBAR/F1-12/WASD`, `Ex-Soldier`,
+  `Barrett`); fit measured with `ff7text.extent` on the disc's own `WINDOW.BIN` metrics, the disc
+  string's widest line and line count being the budget. PC macros fold first (`{AERIS}`->{AERITH},
+  `{C}`->〇, `{T}`->△, `{S}`->☐, `{X}`->✕). `--report` writes every decision to TSV;
+  `--audit <tree>` re-reads the tree that will be encoded and exits nonzero on any PC leftover.
+- R07's colors are inline PS1-compatible macros and ride along: `{WHITE}` 436, `{PURPLE}` 170,
+  `{GREEN}` 83, `{CYAN}` 75, `{GRAY}` 56, `{RAINBOW}` 44, `{BLUE}` 42, `{RED}` 34, `{YELLOW}` 32
+  across 189 of 697 corpus files.
+- Why the count mismatch is not a text problem: a string slot is referenced by a message instruction
+  in that scene's script bytecode (the dump header `(ti action 4, ti talk)` *is* that instruction), so
+  a PC beat the PS1 script does not have has no instruction to display it, and pairing by position
+  shifts every later line onto the wrong trigger. Classifying all 134 mismatched scenes: 98 same cast
+  with extra/missing beats, 21 differ in choice structure (interaction really differs), 15 unlike cast
+  order. Cast-sequence alignment ports the 1:1 lines and drops the rest; putting the extra beats in
+  needs field-script bytecode editing, which ff7tools can read (`unscene`) but not write.
+- Disc-1 result with alignment (`work/r07f_d1_report.tsv`): 6,647 strings replaced, 160 already equal,
+  3,862 over the fit budget (of the sampled vetoes ~61% are width-only - a 32 px window growth admits
+  501 of them - and ~34% need more lines than the window has, which no widening fixes), 119 speaker
+  mismatch, 97 choice-count, 167 unencodable (PC-only macros), 3 PC residue, 4 scenes with no corpus.
+- Settled consistency conflict: R07 field text writes **Leno** where this disc says **Reno**
+  (`chrin_1a`) - same class as the rejected party-name port, settled the same way: `FOLD` rewrites
+  `Leno` -> `Reno` and `RESIDUE` vetoes any miss (`docs/names.md`).
+- Disc-1 build: `work/field_dumps_d1` = the v1.3.0 colored disc-1 dumps with the wording written
+  (460 of 474 scenes, `--audit` clean) -> `ff7tools trans` into `work/field_tree_d1` (no "too wide"
+  refusals) -> only the 460 FIELD `.DAT` whose bytes differ from the shipped disc were collected
+  (`work/field_changed_d1`, 327 identical) -> `psxkit pack` reported **460 rewritten**, disc still
+  315,867 sectors, `fixedc` 0/315,867 -> `work/r07f_qa/r07f_d1.bin/.cue`.
+- QA (PCSX-Redux, `tools/routes/disc1-opening.txt` on that disc): exit 0, 8 shots, smoke ok
+  (`work/qa_r07f_open_d1`); f009000 renders the station platform clean. **Gap:** no shot in that run
+  lands inside a field dialog box, and no same-session control of the v1.3.0 disc was run, so the
+  ported wording is verified structurally (member bytes, audit, trans, boot) but not yet *seen*.
+
+## Field wording with wider windows (in progress, disc 1)
+- `work/build_field_widen.sh`: FIELD members out of the r07 kernel build -> `tools/r07_field.py
+  --widen 32` (8,125 strings ported, 1,478 of them accepted only because the window may grow,
+  2,384 refused for needing more drawn lines) -> `ff7tools trans` -> collect -> `psxkit pack` ->
+  `fixedc`. FIELD members are copied, not hard-linked: `trans` rewrites them in place.
+- `trans` cannot parse 86 of 787 FIELD members (event string-offset table running past the section);
+  the vendored copy now reports a skip line instead of aborting mid-build.
+- `tools/widen.py` deleted: `trans` rewrites the `WSIZE` operand itself (217 -> 238 px), so a
+  separate window-growth patch was redundant. The gate rule is now `growth(old, new) <= 32 px`
+  with no extra drawn lines (`tools/r07_field.py:growth`).
+- Upstream fixes raised: cebix/ff7tools #6 (skip unparseable field maps), #7 (lzss truncated
+  stream / out-of-range references), #8 (ff7text re-encodes single-code kernel commands and 0xe6).
+
+## Handoff - field wording retranslation queue
+- Built and QA'd image (no drafted wording): `work/r07f_qa/r07f2_d1.bin` + `.cue`, 463 FIELD
+  members rewritten, `fixedc` clean, opening route smoke ok and pixel-identical to the r07 control.
+  8,125 strings ported; 2,384 refused for width keep the disc's existing SAC **English** wording -
+  nothing left in Japanese by the veto, it only blocks adopting Reunion phrasing.
+- Veto queue: `work/draft/wide_all.tsv` (2,384 `!WIDE` rows: map, id, current text, rejected
+  wording, status) split into 12 chunks `work/draft/wide_a[a-l]`, 200 rows each. Drafted so far:
+  only `wide_aa` -> `work/draft/out_wide_aa.tsv` (200 rows), merged into `work/overrides_d1.tsv`.
+- Measured on a scratch dump tree (`work/field_dumps_ovr`, disposable): `200 used drafted
+  wording`, too wide 2,384 -> 2,221, so 163 of 200 drafts clear every gate and 37 need another,
+  shorter pass. Nothing has been packed with overrides yet.
+- Next, in order, **never more than 2 subagents at a time**:
+  1. draft the remaining 11 chunks, one chunk per worker, output `work/draft/out_<chunk>.tsv` as
+     `map<TAB>id<TAB>wording` (`\n` escapes, leading draw-code line byte-identical, canonical
+     names from `docs/names.md`, no helper scripts, no builds or tests in the worker);
+  2. `cat work/draft/out_wide_*.tsv > work/overrides_d1.tsv` and re-measure on a fresh scratch
+     tree: `cp -a work/color_dumps_d1 work/field_dumps_ovr` then
+     `python3 -X utf8 tools/r07_field.py R07_5_pc_patch/BASE/New_Translation/text
+     work/field_dumps_ovr --report work/ovr_report.tsv --write --windows
+     work/rel_field_d1/FIELD --widen 32 --overrides work/overrides_d1.tsv`;
+  3. re-draft the rows still `!WIDE` in `work/ovr_report.tsv`, shorter still;
+  4. add `--overrides work/overrides_d1.tsv` to the wording step in `work/build_field_widen.sh`
+     and run it, then route-QA; the opening route shows no ported dialog, so a route reaching a
+     widened box (`BLIN69_1`, `4SBWY_3`, `ITOWN_I`, `FRCYO`) is still outstanding;
+  5. discs 2 and 3 have no field-wording pass at all yet.
+- `tools/ff7tools/` is gitignored (third-party, not redistributed): a fresh clone must fetch
+  `cebix/ff7tools` at `6bf1fbc` into `tools/ff7tools/` and re-apply the local patches listed in
+  its README. The field-map skip patch that the build needs is PR cebix/ff7tools#6 - until it is
+  merged, take it from `gdubois/ff7tools` branch `field-map-event-section-skip` (same branch holds
+  #7 lzss and #8 ff7text as `lzss-truncated-stream` and `ff7text-kernel-commands`).
+
+## Draft-wording checker and the commit gate (2026-11-28)
+- `tools/fitcheck.py` (+ `tools/tests/test_fitcheck.py`, 5 tests) predicts the build's verdict on a
+  drafted override without running a build: the same speaker / `{CHOICE}`-count / PC-residue /
+  encodability checks and the same growth rule (`ff7text.extent` on the disc's own metrics, the
+  `--widen` px allowance only for a slot whose own WSIZE window exists). Parity proved against the
+  build's own report: re-measuring `work/draft/out_wide_aa.tsv` through the tool reproduces
+  `work/ovr_report.tsv` row for row - 153 accepted, 8 `SAME` (draft echoed the disc line), 37
+  `!WIDE`, 2 `!ENCODE` (`{RUFUS}`, `{PRESIDENT SHINRA}`: no PS1 field code, so those two rows can
+  only be reworded without the macro). The 163/37 split recorded above measured the budget off the
+  queue's own disc column; the tool measures it off the dump tree the build encodes, and one row
+  (`5TOWER` 211) differs between the two.
+- Reason for the tool: the first chunk's drafter had no measurement loop, so 37 of its 200 drafts
+  needed a second pass. A drafter's acceptance test is now that checker's exit code.
+- `docs/draft-brief.md`: the drafter's rules - output `work/draft/out_<chunk>.tsv` as
+  `map<TAB>id<TAB>wording` with `\n` escapes, codes and macros preserved, PS1-era spellings per
+  `docs/names.md`, no PC residue, and the checker command to iterate until exit 0.
+- Commit gate installed; it had never been set here. `tools/hooks/pre-commit` with
+  `CHECK='PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests && python3 -m
+  ruff check -q tools psxkit'` (112 tests, 4 s), and `git config core.hooksPath tools/hooks`. It
+  also rejects staged disc images/savestates and NUL bytes in `.py`/`.lua`/`.asm` (mangled escapes).
+- `{NEW}` height gotcha recorded in `docs/skill-gotchas.md`: `extent` charges a real `\n` as 0xE7
+  (line break) but `{NEW}` as 0xE8 (new page, resets the line counter), so a drafted row's height
+  budget is the tallest *page*, in 16 px lines, capped at 13.
+
+## Name rule: official spellings everywhere (2026-11-28, user ruling)
+- `docs/names.md` rewritten: canonical = the official English names as documented today (Wikipedia
+  *Characters of the Final Fantasy VII series*; local copy `work/wiki_ff7_chars.wikitext`). Every one
+  of them is already what this disc prints: `kernel/init_name.txt` and `menu/default_name.txt` give
+  `Cloud, Barret, Tifa, Aerith, Red XIII, Yuffie, Cait Sith, Vincent, Cid`; the battle name plate is
+  `Ex-SOLDIER`. "Use them everywhere" needed no name-table edit - it removed one.
+- `tools/r07_field.py`: deleted the `Aerith`->`Aeris` fold, which had been rewriting the official
+  name in every accepted override row (the docs claimed the disc printed `Aeris`; no dump does - 0
+  hits for `Aeris` across `work/color_dumps_d1/`, `Aerith` in 2 files). Now folds
+  `Ex-Soldier`->`Ex-SOLDIER` (previously a whole-row veto, so wording was lost) and vetoes the
+  literal `Aeris` next to `Leno`/`Barrett`.
+- `tools/tests/test_r07_field.py`: fold keeps `Aerith` and folds `Ex-Soldier`; new residue test that
+  `Aeris` never ships. 24 tests pass.
+- Drafted wording unaffected: `work/draft/wide_all.tsv` and every `out_wide_*.tsv` contain neither
+  literal spelling - party names travel as `{AERITH}` codes rendered from the name table. The next
+  rebuild prints `Aerith` where the r07f2 image printed `Aeris`.
+- `docs/draft-brief.md` 26-27 flipped (chunks ag onward see the new rule); aa-af need no re-drafting.
+- Gotcha recorded in `docs/skill-gotchas.md`: verify a name rule against the dumps and the engine's
+  own tables before writing `FOLD`/`RESIDUE`.
+- Queue: aa (161/200, 39 left in `wide_aa_fix`), ab, ac, ad, ae, af, ag, ah finished - re-gated after
+  the flip, all still `all 200 accepted`. Running: ai, aj. Left: ak, al (200 each) + aa_fix (39).
+- Place names: the disc says `Sector N` (58 hits) and `Sector 5 Gate Key` (`kernel/key_item.txt`);
+  Reunion writes `District N` (23 queue rows, 0 disc hits). `FOLD` now maps `District`->`Sector`, so
+  text and the item/label tables agree. The 22 Midgar signpost rows a worker left `SAME` are the
+  disc's own labels either way - no wording lost. If Remake-style `District N` is ever wanted, the 58
+  label slots have to be rewritten instead, which is a much bigger job.
+
+## Drafted-text name audit (2026-11-28)
+- `tools/namecheck.py` (new): reports drafted tokens this disc never prints, skipping anything `FOLD`
+  already rewrites, so a clean run means the drafted wording agrees with the engine's own tables.
+  It is a report for a human to read, not a gate. Tests: `tools/tests/test_namecheck.py`.
+- Real spelling defects found in the Reunion corpus and folded in `tools/r07_field.py`:
+  `Soldier`->`SOLDIER` (disc 108 caps / 3 lowercase, and those 3 are the ability name `Toy Soldiers`),
+  `Godot`->`Godo` (`scene/157_enemies.txt` name table + 51 lines), `Varvadoss`->`Varvados`
+  (`astage_b` 3 lines), `colour`->`color` (disc `color` 11 / `colour` 0), `Shin-Ra`->`Shinra`
+  (disc 498/0; 24 drafted rows had Reunion's hyphen), plus safety folds for corpus forms no drafted
+  row uses yet: `Zeng`->`Tseng`, `Yrena`->`Elena`, `Zax`->`Zack`, `Sierra`->`Shera`, `Gusto`->`Gast`,
+  `Da Zhao`->`Da-chao` (disc 16/0). All same-width or narrower except `Zeng`->`Tseng` (+1px, no row
+  triggers it), so no accepted row's fit changed and no chunk needed re-gating.
+- `Nanaki` stays as drafted: 44 dialogue hits on the disc, and Reunion uses it too; `Red XIII` belongs
+  to the name table and the code. Not a defect either way.
+- namecheck's 7 remaining hits are capitalization only (`clerk`, `Mate`, `professor`, `Board`, `Bye`,
+  `awesome`): the disc's all-caps twin is a sign or menu label. Left alone on purpose.
+- Chunk `wide_aj` finished: `all 200 accepted` (17 rows stayed `SAME` - the box holds one short line
+  with no WSIZE window; 26 rows use the widen allowance, max +31px, which will look wider on screen;
+  ~30 rows drop filler or an aside). Running: `wide_ak`, `wide_al`. Left: `wide_aa_fix` (39 rows).
+
+## Field wording merged into the build, disc 1 (2026-11-28)
+- 12 drafted chunks (`work/draft/out_wide_aa..al`, `out_wide_aa_fix`) merged by `tools/merge_drafts.py`
+  into `work/overrides_d1.tsv`: 2385 rows, 0 refused, 0 queue rows left on the disc's wording. A slot
+  drafted twice is printed as a `REPLACES` note; the later file wins; a row outside the queue is fatal.
+- `work/build_field_widen.sh` runs the merge and passes `--overrides work/overrides_d1.tsv` to
+  `tools/r07_field.py`; the wording pass reports `1 too wide` (`TRNAD_1` 35: the Reunion line is over
+  the screen cap, so the disc's own line stays), `0 field strings with PC leftovers`, 469 FIELD members
+  changed, packed + `fixedc` 0/315867 -> `work/r07f_qa/r07f2_d1.bin/.cue`. The encode's `too wide`
+  warnings went 3 -> 2; both are the disc's own over-wide lines, byte-identical to the base image.
+- Gate fix: `tools/r07_field.py:growth` now takes the `--widen` budget and caps the allowed width at
+  `SCREEN_MAX = 296` px - the width `ff7tools trans` refuses a string over, whatever the window says;
+  `tools/fitcheck.py` inherits it through `growth`. Before the cap the encode logged 3 `too wide`
+  warnings (TRNAD_1 35/45/53): 35 now falls back to the disc's own line because the Reunion wording is
+  305 px, and 45/53 are the *disc's own* over-wide strings, unchanged from the base image.
+- Queue growth: a `FOLD` can make an accepted corpus string too wide, so the drafting queue has to be
+  regenerated after any fold change. `delmin2 2` became a veto when `Ex-Soldier`->`Ex-SOLDIER` landed;
+  it is now a row in `work/draft/wide_all.tsv`, fixed in `work/draft/fixes.tsv`.
+- `work/draft/fixes.tsv` (applied last by the merge): `itown1a 2` `Lightstream`->`Lifestream`
+  (`docs/names.md` canonical), `rktmin2 119` the corpus garble `'RUFUSLY' launching materia` ->
+  `Rufus's launching materia`, `delmin2 2` one line shortened after the fold pushed it over.
+- Not done: the wording pass has only run on disc 1. Discs 2 and 3 keep SAC's field wording until
+  their queues are drafted.
+
+## Release rebuild with the field wording - and a kernel-member landmine (2026-11-28)
+- The 469 wording `.DAT`s were folded into `work/color_dats/d1` (all 474 FIELD members live there
+  flat; the release build collects that folder), so the release images carry color + wording.
+- First rebuild used `work/color_tree_d1/INIT/KERNEL.BIN` (22,323 B, sha `09c985a9b2dc`) as the
+  `--members` kernel, because `work/r07_ov` had been cleaned. That file is a stale variant: it puts
+  SAC's kernel wording back (`Regen`, `Poisona`, `Esuna` instead of `Re-gen`, `Poison Null`,
+  `Status Null`) for 874 entries, and `sac_atb` does not notice - it only asserts byte equality of
+  what it was handed. `tools/verify_kernel.py` caught it: **806/1680**.
+- The correct member is the one the shipped v1.3.0 disc carries (21,917 B, sha `6b8ad6cee2c1`), and the
+  documented step reproduces it byte-for-byte: `untrans` of the SAC disc + `r07_kernel --write` +
+  `tools/ff7tools/trans` into a scratch tree gives exactly `6b8ad6cee2c1`; `verify_kernel` against the
+  QA-pack image (which holds the v1.3.0 member) = **1680/1680**. Rebuild with that member runs
+  `sac_atb` -> `verify_kernel` -> `verify_final` -> `fixedc` -> the three deltas + round-trip.
+- Related hazard: `trans` writes members **through `cp -al` hardlinks** - encoding into
+  `work/kcheck` rewrote `work/field_tree_d2/INIT/KERNEL.BIN` too. The wording build already copies
+  `FIELD/` for real before `trans`; the same care applies to any tree you encode into.
+- Rule recorded in README: the kernel member must come from the `trans` right after `r07_kernel`,
+  never from a cached tree copy, and `verify_kernel`'s `N/1680` line is a gate, not a report.
+
+## v1.3.1 built and verified (2026-11-28)
+- Rebuilt with the correct kernel member: `verify_kernel` **1680/1680**, `verify_final` ALL VERIFIED
+  (engine, font, damage cap, 474 FIELD maps per disc, from the image), `fixedc` 4 sectors per disc,
+  and all three deltas round-trip byte-for-byte back to the published images.
+- Disc 1 sha1 `e017d38f4d659b7463c4c495cdaa6847512f9a5e` (delta 6,664,053 B, sha256 `eafb78e3...`);
+  discs 2 and 3 unchanged (`e938c2ef...`, `654d7eb6...`) - this release only moves disc 1.
+- QA on the shipped disc 1: `tools/routes/disc1-reactor-dialog.txt` -> 38 shots, smoke ok; the
+  reactor-approach frame is pixel-identical to the wording-QA build (`work/qa_release_d1` and
+  `work/qa_r07f2_dlg`), box text renders inside the widened window, no clipping.
+- `dist/release_notes.md` and the README Release table now say v1.3.1. Not published: pushing the
+  release is the user's call.
+
+## The wording pass was eating the color port's macros (2026-11-29)
+- Audit of the v1.3.1 report: of the 10,398 replaced field strings, **7,039 lost at least one color
+  macro** and only 68 gained one - `Obtained a {BLUE}Potion{WHITE}!` -> `Obtained Potion!`,
+  `{YELLOW}Wedge{WHITE}` -> `Wedge`. Replacing a string wholesale drops whatever the R06g color port
+  had wrapped, so the wording win silently undid part of the shipped color feature.
+- Fixed at the write site: `tools/r07_field.py:recolor` re-wraps each span a color macro enclosed in
+  the disc's string, and only when that span survives verbatim and occurs exactly once in the
+  replacement; anything else stays uncolored rather than guessed. 4 new tests (24 pass in
+  `tools/tests/test_r07_field.py`), and the pass summary prints `colors carried from the disc`.
+- Re-ran the disc-1 wording pass: every gate count is unchanged (10,055 replaced, 1 too wide, 119
+  speaker mismatch, 97 choice-count, 167 unencodable, 1,957 accepted on window growth, 2,385 drafted)
+  and it now reports **6,803 colors carried**. The macros are control codes, not glyphs, so no
+  measured width moved.
+- Same hazard in the kernel wording (`tools/r07_kernel.py`): SAC's `{COLOR NN}` prefixes are absent
+  from the shipped v1.3.0/v1.3.1 kernel text (that is why `verify_kernel`'s dumps and the corpus
+  differ only in prefixes). Left as is - it predates this pass and is a separate call.
+
+## v1.3.1 rebuilt with the colors carried (2026-11-29)
+- `work/build_field_widen.sh` re-ran the wording pass (6,803 colors carried) and re-encoded: 446 of
+  474 FIELD members changed against the previous disc. Folded into `work/color_dats/d1` and rebuilt
+  all three discs with `--members work/r07_ov` (kernel member sha1 `6b8ad6cee2c1` checked first).
+- Gates: `verify_kernel` **1680/1680**, `verify_final` ALL VERIFIED (engine, font, damage cap, 474
+  colored FIELD .DAT per disc), `fixedc` 0/0/4 sectors, and all three deltas round-trip byte-for-byte
+  (`d1 ok`, `d2 ok`, `d3 ok`).
+- Disc 1 sha1 `fb00a019dd6235bc853f3c167698b0a72e0b73f9` (delta 6,667,536 B, sha256 `afb47b92...`).
+  Discs 2 and 3 unchanged, and their delta sha256s (`b45c7e19...`, `3a1ae200...`) are byte-identical
+  to the previous build, so only disc 1 moved again.
+- Width-neutrality measured, not assumed: across 9,890 changed blocks (6,734 of them carrying color
+  macros), `ff7text.extent(text) == extent(text with the macros stripped)` for every one.
+- `trans` warns on `TRNAD_1` strings 45 and 53 (SAC's own "give the black materia" prompts): those
+  strings are byte-identical to the pre-wording dump, so the warning predates the wording pass.
+- QA of the shipped disc 1: reactor-dialog route 38 shots, smoke ok; its frames are byte-identical
+  to the wording-QA build (39/39 frames), and identical to the pre-color build on that route because
+  none of the lines shown there carry a color macro. Color rendering itself was QA'd in v1.2.0/v1.3.0.
+
+## Discs 2 and 3 now carry the field wording too (2026-11-29)
+- Measured before drafting anything: SAC ships the *same field wording* on all three discs - 471 of
+  474 extracted field texts are byte-identical across `work/color_dumps_d1/d2/d3`, while 469 of 474
+  FIELD `.DAT` members differ per disc (the non-text parts). So `work/overrides_d1.tsv` applies
+  verbatim to discs 2 and 3 and no new drafting was needed.
+- `tools/field_wording.sh` takes a disc now: `bash tools/field_wording.sh 1|2|3 [DRAFT.tsv ...]`.
+  README's reproduction block runs it for all three.
+- Discs 2 and 3 reproduce disc 1's counts exactly: 10,055 strings replaced, 616 already equal, 1,957
+  accepted only because a window may grow, 2,385 drafted rows reused, 6,803 colors carried, and the
+  same refusals (1 too wide, 119 speaker mismatch, 97 choice-count, 167 unencodable, 16 empty corpus
+  blocks, 4 maps with no corpus). 469 FIELD members changed per disc, folded into
+  `work/color_dats/d2` and `work/color_dats/d3`.
+- `trans` on those discs warns only on `TRNAD_1` strings 45 and 53 - the SAC-owned pair that already
+  fails on the un-worded disc - so the wording pass introduces no new too-wide string.
+- The kernel wording was already shared (`INIT/KERNEL.BIN` is the same file on every SAC disc);
+  `verify_kernel` now runs against all three finished images and reports **1680/1680** on each.
+
+### Gates and release facts for that rebuild
+- `verify_kernel` runs per disc now: **1680/1680** on each of the three finished images.
+- New gate `tools/verify_field_text.py`: `untrans` each finished image, then compare the decoded FIELD
+  text with the wording the build was fed (`work/field_dumps_dN`), case-insensitive, with color
+  macros, curly quotes and line breaks normalized. Result: **474/474 maps on every disc, 0 missing,
+  0 texts differ.** `verify_final` already pins member bytes, so this gate is specifically about the
+  codec keeping the wording, which byte equality alone cannot show.
+- Images after `fixedc` (4 sectors/disc re-normalized): d1 `fb00a019dd6235bc853f3c167698b0a72e0b73f9`
+  (unchanged from v1.3.1's QA'd disc), d2 `db7ab819c311a37151de59a0fbb51daa311df312`,
+  d3 `a927738e6ba4a2bd89bd530ccaee183ec41069be`. Deltas 6,667,536 / 6,667,336 / 6,667,090 B; each
+  round-trips byte-for-byte (`d1 ok d2 ok d3 ok`).
+- The new `.bin` byte sizes (742,883,904 / 728,106,288 / 656,349,120) are 15 sectors smaller than the
+  v1.2.0 images (742,919,184 / 728,141,568 / 656,384,400): the pack's padding region follows the member
+  sizes, and the R07 wording is shorter than what SAC carried. README's table now holds the new sizes.
+- Discs 2 and 3 boot clean in PCSX-Redux (15 s, final frame has content). No scripted route reaches
+  their field scenes, so their wording is proven only at the image level; on-screen QA of disc 2/3
+  scenes still needs a save state or memory card from the user's playthrough.
+- README's reproduce block now runs `tools/field_wording.sh` for 1, 2 and 3, `verify_kernel` for all
+  three images, and the new text gate. The cross-disc fact is in `docs/skill-gotchas.md` and was
+  promoted to the skill's `references/platform-ps1.md`.
