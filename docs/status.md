@@ -592,3 +592,21 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - Same hazard in the kernel wording (`tools/r07_kernel.py`): SAC's `{COLOR NN}` prefixes are absent
   from the shipped v1.3.0/v1.3.1 kernel text (that is why `verify_kernel`'s dumps and the corpus
   differ only in prefixes). Left as is - it predates this pass and is a separate call.
+
+## v1.3.1 rebuilt with the colors carried (2026-11-29)
+- `work/build_field_widen.sh` re-ran the wording pass (6,803 colors carried) and re-encoded: 446 of
+  474 FIELD members changed against the previous disc. Folded into `work/color_dats/d1` and rebuilt
+  all three discs with `--members work/r07_ov` (kernel member sha1 `6b8ad6cee2c1` checked first).
+- Gates: `verify_kernel` **1680/1680**, `verify_final` ALL VERIFIED (engine, font, damage cap, 474
+  colored FIELD .DAT per disc), `fixedc` 0/0/4 sectors, and all three deltas round-trip byte-for-byte
+  (`d1 ok`, `d2 ok`, `d3 ok`).
+- Disc 1 sha1 `fb00a019dd6235bc853f3c167698b0a72e0b73f9` (delta 6,667,536 B, sha256 `afb47b92...`).
+  Discs 2 and 3 unchanged, and their delta sha256s (`b45c7e19...`, `3a1ae200...`) are byte-identical
+  to the previous build, so only disc 1 moved again.
+- Width-neutrality measured, not assumed: across 9,890 changed blocks (6,734 of them carrying color
+  macros), `ff7text.extent(text) == extent(text with the macros stripped)` for every one.
+- `trans` warns on `TRNAD_1` strings 45 and 53 (SAC's own "give the black materia" prompts): those
+  strings are byte-identical to the pre-wording dump, so the warning predates the wording pass.
+- QA of the shipped disc 1: reactor-dialog route 38 shots, smoke ok; its frames are byte-identical
+  to the wording-QA build (39/39 frames), and identical to the pre-color build on that route because
+  none of the lines shown there carry a color macro. Color rendering itself was QA'd in v1.2.0/v1.3.0.

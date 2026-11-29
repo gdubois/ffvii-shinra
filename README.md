@@ -37,14 +37,16 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `e017d38f4d659b7463c4c495cdaa6847512f9a5e` |
+| 1 | 742,919,184 | `fb00a019dd6235bc853f3c167698b0a72e0b73f9` |
 | 2 | 728,141,568 | `e938c2ef0eb055b119730b4bd0e0f7f2c134f457` |
 | 3 | 656,384,400 | `654d7eb689fce1d4384180f4e674b797dc0d3871` |
 
 Disc sizes are unchanged from v1.2.0, and discs 2 and 3 are byte-identical to v1.3.0 (their hashes
 are unchanged). Disc 1 additionally carries `FIELD/*.DAT` wording: The Reunion 0.7.5 field text for
-10,398 strings, with drafted shorter wording for the 2,385 rows that did not fit, and field windows
-allowed to grow up to 32 px. `INIT/KERNEL.BIN` is the R07 kernel wording (874 strings plus the ten
+10,398 strings, with drafted shorter wording for the 2,385 rows that did not fit, field windows
+allowed to grow up to 32 px, and the color port's wrapping (`{BLUE}item{WHITE}`,
+`{YELLOW}name{WHITE}`) carried onto the new wording. `INIT/KERNEL.BIN` is the R07 kernel wording
+(874 strings plus the ten
 fitted rewrites), as in v1.3.0. `tools/fixedc` has normalized the four error-detection sectors per
 disc that the hack-9352 base carries, so these hashes are what a user who patches their own retail
 disc should see.
