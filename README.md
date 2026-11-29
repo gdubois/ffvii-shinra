@@ -14,14 +14,19 @@ by the user to their own legally obtained SAC v1.0.5 images.
 
 ## Release
 
-Assets: one delta per disc plus `SHA256SUMS`. The base is the file you get by applying the SAC
-v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
+Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (set B). **Set B** (the
+`-r07-` files) is the current build: set A's stack plus the R07 kernel and field wording. **Set A**
+is what v1.2.0 shipped, byte-identical, with SAC's own wording.
+The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
 ```
-sac-ctb-chicago-color-r07-disc1.xdelta
+sac-ctb-chicago-color-r07-disc1.xdelta   # set B (new): set A plus the R07 wording
 sac-ctb-chicago-color-r07-disc2.xdelta
 sac-ctb-chicago-color-r07-disc3.xdelta
+sac-ctb-chicago-color-disc1.xdelta       # set A: byte-identical to the v1.2.0 assets
+sac-ctb-chicago-color-disc2.xdelta
+sac-ctb-chicago-color-disc3.xdelta
 ```
 
 Apply with [xdelta3](https://github.com/jmacd/xdelta):
@@ -32,6 +37,9 @@ xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
        "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
 ```
 
+For set A, swap in `sac-ctb-chicago-color-disc1.xdelta` and drop `R07 kernel wording + ` from the
+output name.
+
 Rename the result however you like and keep a `.cue` beside it that names that file. Verify the
 patched disc against the expected `.bin` sha1:
 
@@ -40,6 +48,15 @@ patched disc against the expected `.bin` sha1:
 | 1 | 742,883,904 | `fb00a019dd6235bc853f3c167698b0a72e0b73f9` |
 | 2 | 728,106,288 | `db7ab819c311a37151de59a0fbb51daa311df312` |
 | 3 | 656,349,120 | `a927738e6ba4a2bd89bd530ccaee183ec41069be` |
+
+Set A's expected output, unchanged from v1.2.0 (re-verified: applying those three deltas reproduces
+these images byte-for-byte):
+
+| disc | patched .bin bytes | sha1 |
+|---|---|---|
+| 1 | 742,919,184 | `87c8a0269f2106810de4be39839b555916b4b2d9` |
+| 2 | 728,141,568 | `701781fc256f865361380680638cd13dcf96f54b` |
+| 3 | 656,384,400 | `f2e51de43bd4b15194367cdb5206847ffdfaec88` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

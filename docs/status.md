@@ -639,9 +639,9 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   (unchanged from v1.3.1's QA'd disc), d2 `db7ab819c311a37151de59a0fbb51daa311df312`,
   d3 `a927738e6ba4a2bd89bd530ccaee183ec41069be`. Deltas 6,667,536 / 6,667,336 / 6,667,090 B; each
   round-trips byte-for-byte (`d1 ok d2 ok d3 ok`).
-- The `.bin` byte sizes (742,883,904 / 728,106,288 / 656,349,120) are 15 sectors smaller than the
-  table README carried: that column had been stale since the v1.3.0 rebuild. Corrected in README and
-  the release notes; the sha1s are the check.
+- The new `.bin` byte sizes (742,883,904 / 728,106,288 / 656,349,120) are 15 sectors smaller than the
+  v1.2.0 images (742,919,184 / 728,141,568 / 656,384,400): the pack's padding region follows the member
+  sizes, and the R07 wording is shorter than what SAC carried. README's table now holds the new sizes.
 - Discs 2 and 3 boot clean in PCSX-Redux (15 s, final frame has content). No scripted route reaches
   their field scenes, so their wording is proven only at the image level; on-screen QA of disc 2/3
   scenes still needs a save state or memory card from the user's playthrough.
