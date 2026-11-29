@@ -197,3 +197,8 @@
   them at the write site: re-wrap the span each color macro enclosed when that span survives verbatim
   and occurs exactly once in the new text, leave the rest uncolored instead of guessing, and print a
   `colors carried` count in the pass summary so the next regression shows up in one number.
+
+- `references/platform-ps1.md` §Archives: measure cross-disc text identity before planning per-disc
+  drafting. FF7 SAC v1.0.5 ships the same field wording on all three discs (471 of 474 extracted
+  field texts byte-identical) while 469 of 474 FIELD `.DAT` members differ per disc in their non-text
+  parts, so one drafted overrides table covers every disc and the drafting cost is not ×3.

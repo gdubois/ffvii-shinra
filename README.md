@@ -37,27 +37,31 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `fb00a019dd6235bc853f3c167698b0a72e0b73f9` |
-| 2 | 728,141,568 | `e938c2ef0eb055b119730b4bd0e0f7f2c134f457` |
-| 3 | 656,384,400 | `654d7eb689fce1d4384180f4e674b797dc0d3871` |
+| 1 | 742,883,904 | `fb00a019dd6235bc853f3c167698b0a72e0b73f9` |
+| 2 | 728,106,288 | `db7ab819c311a37151de59a0fbb51daa311df312` |
+| 3 | 656,349,120 | `a927738e6ba4a2bd89bd530ccaee183ec41069be` |
 
-Disc sizes are unchanged from v1.2.0, and discs 2 and 3 are byte-identical to v1.3.0 (their hashes
-are unchanged). Disc 1 additionally carries `FIELD/*.DAT` wording: The Reunion 0.7.5 field text for
-10,398 strings, with drafted shorter wording for the 2,385 rows that did not fit, field windows
-allowed to grow up to 32 px, and the color port's wrapping (`{BLUE}item{WHITE}`,
-`{YELLOW}name{WHITE}`) carried onto the new wording. `INIT/KERNEL.BIN` is the R07 kernel wording
-(874 strings plus the ten
-fitted rewrites), as in v1.3.0. `tools/fixedc` has normalized the four error-detection sectors per
-disc that the hack-9352 base carries, so these hashes are what a user who patches their own retail
-disc should see.
+All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
+wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
+each carries its own FIELD members, with the same per-disc result: 469 of 474 maps rewritten, 10,055
+strings replaced (616 already matched), 2,385 of them with drafted shorter wording, 1,957 accepted
+only because a field window may grow by up to 32 px, and 6,803 color macros (`{BLUE}item{WHITE}`,
+`{YELLOW}name{WHITE}`) carried across onto the new wording. SAC ships the same field wording on every
+disc, which is why one drafted table covers all three. The `.bin` byte sizes are 15 sectors smaller
+than the v1.2.0 table above because that is what the current pack writes; the sha1 values are the
+check. `tools/fixedc` has normalized the four error-detection sectors per disc that the hack-9352
+base carries, so these hashes are what a user who patches their own retail disc should see.
 
 Both DuckStation and PCSX-Redux work with these discs (the v1.1.0 discs were played start to finish
 in DuckStation, no issues). Headless QA here uses PCSX-Redux because it takes scripted routes: the
 disc-1 route to the Mako Reactor 1 approach (`tools/routes/disc1-reactor-dialog.txt`) runs clean on
 the shipped disc - 38 shots, smoke ok - and the reworded boxes, including ones whose window grew,
-render inside their windows. The v1.3.0 comparison still holds for everything that did not change:
-against a same-session control run of the v1.2.0 disc, every frame up to the first battle is
-pixel-identical except inside the text boxes, and from the first battle on the runs land at different
+render inside their windows. Discs 2 and 3 boot clean (15 s of boot each, final frame has content) but
+were not walked on screen - no scripted route reaches their content from a cold boot - so their
+wording is proven at the image level instead: `tools/verify_field_text.py` decodes all 474 field maps
+out of each finished image and they match the wording the build was fed. The v1.3.0 comparison still
+holds for disc 1: against a same-session control run of the v1.2.0 disc, frames are pixel-identical
+except inside the text boxes, and from the first battle on the runs land at different
 beats, because a reworded dialog box stays up a different number of frames (`docs/status.md`).
 
 ## What the patch rewrites
@@ -129,10 +133,13 @@ tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 mi
 python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
 tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only FIELD output is kept
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
-# Field wording (disc 1; discs 2-3 keep SAC's field text until their own queue is drafted): The
-# Reunion field text with drafted shorter wording for the refusals, field windows allowed to grow
-# 32 px; the changed FIELD .DATs are folded into work/color_dats/d1 by the script.
-bash tools/field_wording.sh
+# Field wording, one pass per disc (SAC ships the same field wording on every disc, and its per-disc
+# FIELD .DATs differ only in the non-text parts, so the disc-1 drafted table applies to all three):
+# The Reunion field text with drafted shorter wording for the refusals, field windows allowed to grow
+# 32 px; the changed FIELD .DATs are folded into work/color_dats/dN by the script.
+bash tools/field_wording.sh 1
+bash tools/field_wording.sh 2
+bash tools/field_wording.sh 3
 # R07 kernel wording - one member, identical on all three discs (INIT/KERNEL.BIN is the same
 # file on each SAC disc), so it is built once from the disc-1 dumps. `trans` wants the complete
 # dump set and a complete unpacked tree; the tree is only a vehicle here - the kernel is what gets
@@ -146,8 +153,9 @@ mkdir -p work/r07_ov/INIT && cp work/color_tree_d1/INIT/KERNEL.BIN work/r07_ov/I
 # build still "succeeds"; `verify_kernel` after the build is the catch - it prints `N/1680`, and
 # anything but `1680/1680` is a failure to fix, not a report to read past.
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
-python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc 1].bin" work/r07_dumps   # every kernel entry, from the image
+for N in 1 2 3; do python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc $N].bin" work/r07_dumps; done   # every kernel entry, from each image
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
+python3 -X utf8 tools/verify_field_text.py      # every field map, decoded back out of each image
 tools/fixedc archeology_ctb_chicago_color_r07/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc)
 python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios   # -> tools/pcsx/, tools/bios/
 python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs

@@ -610,3 +610,41 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - QA of the shipped disc 1: reactor-dialog route 38 shots, smoke ok; its frames are byte-identical
   to the wording-QA build (39/39 frames), and identical to the pre-color build on that route because
   none of the lines shown there carry a color macro. Color rendering itself was QA'd in v1.2.0/v1.3.0.
+
+## Discs 2 and 3 now carry the field wording too (2026-11-29)
+- Measured before drafting anything: SAC ships the *same field wording* on all three discs - 471 of
+  474 extracted field texts are byte-identical across `work/color_dumps_d1/d2/d3`, while 469 of 474
+  FIELD `.DAT` members differ per disc (the non-text parts). So `work/overrides_d1.tsv` applies
+  verbatim to discs 2 and 3 and no new drafting was needed.
+- `tools/field_wording.sh` takes a disc now: `bash tools/field_wording.sh 1|2|3 [DRAFT.tsv ...]`.
+  README's reproduction block runs it for all three.
+- Discs 2 and 3 reproduce disc 1's counts exactly: 10,055 strings replaced, 616 already equal, 1,957
+  accepted only because a window may grow, 2,385 drafted rows reused, 6,803 colors carried, and the
+  same refusals (1 too wide, 119 speaker mismatch, 97 choice-count, 167 unencodable, 16 empty corpus
+  blocks, 4 maps with no corpus). 469 FIELD members changed per disc, folded into
+  `work/color_dats/d2` and `work/color_dats/d3`.
+- `trans` on those discs warns only on `TRNAD_1` strings 45 and 53 - the SAC-owned pair that already
+  fails on the un-worded disc - so the wording pass introduces no new too-wide string.
+- The kernel wording was already shared (`INIT/KERNEL.BIN` is the same file on every SAC disc);
+  `verify_kernel` now runs against all three finished images and reports **1680/1680** on each.
+
+### Gates and release facts for that rebuild
+- `verify_kernel` runs per disc now: **1680/1680** on each of the three finished images.
+- New gate `tools/verify_field_text.py`: `untrans` each finished image, then compare the decoded FIELD
+  text with the wording the build was fed (`work/field_dumps_dN`), case-insensitive, with color
+  macros, curly quotes and line breaks normalized. Result: **474/474 maps on every disc, 0 missing,
+  0 texts differ.** `verify_final` already pins member bytes, so this gate is specifically about the
+  codec keeping the wording, which byte equality alone cannot show.
+- Images after `fixedc` (4 sectors/disc re-normalized): d1 `fb00a019dd6235bc853f3c167698b0a72e0b73f9`
+  (unchanged from v1.3.1's QA'd disc), d2 `db7ab819c311a37151de59a0fbb51daa311df312`,
+  d3 `a927738e6ba4a2bd89bd530ccaee183ec41069be`. Deltas 6,667,536 / 6,667,336 / 6,667,090 B; each
+  round-trips byte-for-byte (`d1 ok d2 ok d3 ok`).
+- The `.bin` byte sizes (742,883,904 / 728,106,288 / 656,349,120) are 15 sectors smaller than the
+  table README carried: that column had been stale since the v1.3.0 rebuild. Corrected in README and
+  the release notes; the sha1s are the check.
+- Discs 2 and 3 boot clean in PCSX-Redux (15 s, final frame has content). No scripted route reaches
+  their field scenes, so their wording is proven only at the image level; on-screen QA of disc 2/3
+  scenes still needs a save state or memory card from the user's playthrough.
+- README's reproduce block now runs `tools/field_wording.sh` for 1, 2 and 3, `verify_kernel` for all
+  three images, and the new text gate. The cross-disc fact is in `docs/skill-gotchas.md` and was
+  promoted to the skill's `references/platform-ps1.md`.
