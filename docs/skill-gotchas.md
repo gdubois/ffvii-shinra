@@ -209,3 +209,10 @@
   partner lives on another map (ffvii-shinra disc 1: 453 colored first lines were only reachable
   through a cross-map second pass); "speaker names render white" playtest reports are coverage
   findings, not build losses - check dumps before images.
+
+- `references/platform-ps1.md` §Tooling: `tools/img_diff.py` never finishes a full-disc comparison -
+  `psxkit/psxkit/iso.py:read_extent` grows its buffer with `out += chunk`, so cost is quadratic in
+  file size and one large FIELD member costs minutes of CPU (ffvii-shinra: three 1 h budgets lost on
+  disc 3, clean in 1.9 s once replaced by a single seek+read per file with the chunks joined once).
+  Copy images off /mnt (drvfs per-sector latency stacks on top) and budget minutes, not hours, until
+  read_extent is fixed to list+join.
