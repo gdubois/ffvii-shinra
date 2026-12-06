@@ -98,3 +98,84 @@ def test_port_tree_writes_only_changed_maps(tmp_path) -> None:
     assert sorted(os.listdir(str(out))) == ["a.txt", "b.txt"]
     with open(out / "a.txt", encoding="utf-8") as f:
         assert f.read() == dump([("▶ 0 (x talk)", ["{YELLOW}Hojo{WHITE}"])])
+
+
+def test_leftover_pairs_by_label_across_maps(tmp_path) -> None:
+    sac, r06g, out = (tmp_path / name for name in ("sac", "r06g", "out"))
+    sac.mkdir(); r06g.mkdir()
+    (sac / "a.txt").write_text(
+        dump([("▶ 4 (cait action 7)", ["{CAIT SITH}", "Wait! I won't run."])]),
+        encoding="utf-8",
+    )
+    (sac / "b.txt").write_text(dump([("▶ 0 (map name)", ["Town"])]), encoding="utf-8")
+    (r06g / "a.txt").write_text(dump([("▶ 0 (map name)", ["Town"])]), encoding="utf-8")
+    (r06g / "b.txt").write_text(
+        dump([("▶ 2 (cait action 7)", ["{YELLOW}{CAIT SITH}{WHITE}", "Wait! I won't run."])]),
+        encoding="utf-8",
+    )
+
+    nmap = C.port_tree(str(sac), str(r06g), str(out), io.StringIO())
+
+    assert nmap == 1
+    assert sorted(os.listdir(str(out))) == ["a.txt"]
+    with open(out / "a.txt", encoding="utf-8") as f:
+        assert f.read() == dump(
+            [("▶ 4 (cait action 7)", ["{YELLOW}{CAIT SITH}{WHITE}", "Wait! I won't run."])]
+        )
+
+
+def test_lone_code_falls_back_to_same_map_content(tmp_path) -> None:
+    sac, r06g, out = (tmp_path / name for name in ("sac", "r06g", "out"))
+    sac.mkdir(); r06g.mkdir()
+    (sac / "a.txt").write_text(
+        dump([("▶ 12 (tifa action 25)", ["{TIFA}", "Not even a goodbye?"])]), encoding="utf-8"
+    )
+    (r06g / "a.txt").write_text(
+        dump([("▶ 3 (tifa action 23)", ["{YELLOW}{TIFA}{WHITE}", "Not even a goodbye?"])]),
+        encoding="utf-8",
+    )
+
+    nmap = C.port_tree(str(sac), str(r06g), str(out), io.StringIO())
+
+    assert nmap == 1
+    with open(out / "a.txt", encoding="utf-8") as f:
+        assert f.read() == dump(
+            [("▶ 12 (tifa action 25)", ["{YELLOW}{TIFA}{WHITE}", "Not even a goodbye?"])]
+        )
+
+
+def test_prose_leftover_gets_no_same_map_fallback(tmp_path) -> None:
+    sac, r06g, out = (tmp_path / name for name in ("sac", "r06g", "out"))
+    sac.mkdir(); r06g.mkdir()
+    (sac / "a.txt").write_text(
+        dump([("▶ 0 (odd label)", ["The train leaves at noon."])]), encoding="utf-8"
+    )
+    (r06g / "a.txt").write_text(
+        dump([("▶ 0 (other label)", ["{YELLOW}My name is Typhon.{WHITE}"])]), encoding="utf-8"
+    )
+
+    nmap = C.port_tree(str(sac), str(r06g), str(out), io.StringIO())
+
+    assert nmap == 0
+    assert not any(out.iterdir())
+
+
+def test_duplicate_conversation_in_two_maps_both_get_colored(tmp_path) -> None:
+    sac, r06g, out = (tmp_path / name for name in ("sac", "r06g", "out"))
+    sac.mkdir(); r06g.mkdir()
+    conv = ("{CAIT SITH}", "Yes, I was a spy.")
+    (sac / "a.txt").write_text(dump([("▶ 4 (cait action 7)", list(conv))]), encoding="utf-8")
+    (sac / "b.txt").write_text(dump([("▶ 4 (cait action 7)", list(conv))]), encoding="utf-8")
+    (r06g / "a.txt").write_text(dump([("▶ 0 (map name)", ["Town"])]), encoding="utf-8")
+    (r06g / "b.txt").write_text(
+        dump([("▶ 4 (cait action 7)", ["{YELLOW}{CAIT SITH}{WHITE}", "Yes, I was a spy."])]),
+        encoding="utf-8",
+    )
+
+    nmap = C.port_tree(str(sac), str(r06g), str(out), io.StringIO())
+
+    assert nmap == 2
+    colored = dump([("▶ 4 (cait action 7)", ["{YELLOW}{CAIT SITH}{WHITE}", "Yes, I was a spy."])])
+    for fn in ("a.txt", "b.txt"):
+        with open(out / fn, encoding="utf-8") as f:
+            assert f.read() == colored

@@ -202,3 +202,10 @@
   drafting. FF7 SAC v1.0.5 ships the same field wording on all three discs (471 of 474 extracted
   field texts byte-identical) while 469 of 474 FIELD `.DAT` members differ per disc in their non-text
   parts, so one drafted overrides table covers every disc and the drafting cost is not ×3.
+- `references/translation.md` §Color gates: a text gate that strips color macros before comparing
+  (ffvii-shinra's `verify_field_text`) proves wording only - a color regression passes it silently.
+  Hold coverage at the dump level (macro occurrences per pool against the R06g census) instead.
+  Related: color pairing restricted to one map at a time silently drops every R06g label whose
+  partner lives on another map (ffvii-shinra disc 1: 453 colored first lines were only reachable
+  through a cross-map second pass); "speaker names render white" playtest reports are coverage
+  findings, not build losses - check dumps before images.

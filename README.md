@@ -15,8 +15,9 @@ by the user to their own legally obtained SAC v1.0.5 images.
 ## Release
 
 Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (set B). **Set B** (the
-`-r07-` files) is the current build: set A's stack plus the R07 kernel and field wording. **Set A**
-is what v1.2.0 shipped, byte-identical, with SAC's own wording.
+`-r07-` files) is the full build: set A's stack plus the R07 kernel and field wording. **Set A**
+keeps SAC's own wording. v1.4.0 rebuilds both sets on a second color-port pass (more of R06g's
+colors reach the screen), so set A is no longer byte-identical to v1.2.0.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -24,7 +25,7 @@ The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](h
 sac-ctb-chicago-color-r07-disc1.xdelta   # set B (new): set A plus the R07 wording
 sac-ctb-chicago-color-r07-disc2.xdelta
 sac-ctb-chicago-color-r07-disc3.xdelta
-sac-ctb-chicago-color-disc1.xdelta       # set A: byte-identical to the v1.2.0 assets
+sac-ctb-chicago-color-disc1.xdelta       # set A: SAC's own wording, v1.4.0 colors
 sac-ctb-chicago-color-disc2.xdelta
 sac-ctb-chicago-color-disc3.xdelta
 ```
@@ -45,29 +46,29 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,883,904 | `fb00a019dd6235bc853f3c167698b0a72e0b73f9` |
-| 2 | 728,106,288 | `db7ab819c311a37151de59a0fbb51daa311df312` |
-| 3 | 656,349,120 | `a927738e6ba4a2bd89bd530ccaee183ec41069be` |
+| 1 | 742,883,904 | `c8a5c2f85e0aed2ae1000a9b80fadaa908a2de4f` |
+| 2 | 728,106,288 | `d065edc6b17256b868256d9ab3406ca8254b5267` |
+| 3 | 656,349,120 | `34a081c1ae1f1e1973866a722419fad375619b4d` |
 
-Set A's expected output, unchanged from v1.2.0 (re-verified: applying those three deltas reproduces
-these images byte-for-byte):
+Set A's expected output (v1.4.0: same sizes as v1.2.0, new colors; re-verified: applying those
+three deltas reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `87c8a0269f2106810de4be39839b555916b4b2d9` |
-| 2 | 728,141,568 | `701781fc256f865361380680638cd13dcf96f54b` |
-| 3 | 656,384,400 | `f2e51de43bd4b15194367cdb5206847ffdfaec88` |
+| 1 | 742,919,184 | `8a4596e32ce7954ae31601d90fe29a24328be814` |
+| 2 | 728,141,568 | `ae197465279f0ac92477e887df984eed808f85d1` |
+| 3 | 656,384,400 | `d164b5ef9d9b1cc6d0fdfa342029d2cbe75f8176` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
-each carries its own FIELD members, with the same per-disc result: 469 of 474 maps rewritten, 10,055
-strings replaced (616 already matched), 2,385 of them with drafted shorter wording, 1,957 accepted
-only because a field window may grow by up to 32 px, and 6,803 color macros (`{BLUE}item{WHITE}`,
+each carries its own FIELD members, with the same per-disc result: 476 maps reworded, 10,185
+strings replaced (620 already matched), 2,385 of them with drafted shorter wording, 41 accepted
+only because a field window may grow by up to 32 px, and 6,969 color macros (`{BLUE}item{WHITE}`,
 `{YELLOW}name{WHITE}`) carried across onto the new wording. SAC ships the same field wording on every
-disc, which is why one drafted table covers all three. The `.bin` byte sizes are 15 sectors smaller
-than the v1.2.0 table above because that is what the current pack writes; the sha1 values are the
-check. `tools/fixedc` has normalized the four error-detection sectors per disc that the hack-9352
-base carries, so these hashes are what a user who patches their own retail disc should see.
+disc, which is why one drafted table covers all three. The set-B `.bin` byte sizes are 15 sectors
+smaller than set A's because that is what the current pack writes; the sha1 values are the check.
+`tools/fixedc` has normalized the four error-detection sectors per disc that the hack-9352 base
+carries, so these hashes are what a user who patches their own retail disc should see.
 
 Both DuckStation and PCSX-Redux work with these discs (the v1.1.0 discs were played start to finish
 in DuckStation, no issues). Headless QA here uses PCSX-Redux because it takes scripted routes: the

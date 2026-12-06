@@ -2,9 +2,10 @@ r"""Port R06g's text colors onto SAC's untrans dumps.
 
 Both dumps come from the same maps, and ff7tools labels every string with its script action
 (`▶ id (label)`). SAC keeps vanilla's unused string slots (42888 of 55997 headers on disc 1)
-while R06g's build compacted them, so index order cannot be trusted; strings are paired
-within a label group by word-sequence similarity with a positional prior, and only unique
-confident pairs are used.
+while R06g's build compacted them, it also moved strings between maps and renumbered some
+action labels, so index order and even same-file pairing cannot be trusted; strings are
+paired by word-sequence similarity with a positional prior, and only unique confident
+pairs are used.
 
 Rules (disc-1 census: 8400 color strings - 7828 first-line, 572 inline):
 1. speaker/label line - the WHOLE first line is one colored run in R06g
@@ -50,6 +51,7 @@ WORDS = re.compile(r"[A-Za-zÀ-ÿ⑬♥☐✕△〇']{2,}")
 TOKEN = re.compile(r"\{[A-Z][A-Z0-9_ ]*\}|[A-Za-zÀ-ÿ⑬♥☐✕△〇']{2,}")
 MIN_RATIO = 0.3  # below this the two strings are treated as different content
 LABEL_TOKENS = 6  # first lines with at most this many tokens count as labels
+BARE_NAME = re.compile(r"^\{[A-Z][A-Z0-9_ ]*\}$")  # a lone speaker code, nothing else
 
 
 def label(header: str) -> str:
@@ -176,21 +178,25 @@ def port_tree(sac_dir: str, r06g_dir: str, out_dir: str, report: TextIO) -> int:
     """Port one section (field/ or world/); write changed dumps under out_dir; -> maps."""
     nmap = 0
     os.makedirs(out_dir, exist_ok=True)
+    sacs: dict[str, list] = {}
+    r06gs: dict[str, list] = {}
     for fn in sorted(os.listdir(r06g_dir)):
         if not fn.endswith(".txt"):
             continue
         sac_path = os.path.join(sac_dir, fn)
         if not os.path.exists(sac_path):
             continue
-        sac = [list(t) for t in F.read_dump(sac_path)]
-        r06g = F.read_dump(os.path.join(r06g_dir, fn))
+        sacs[fn] = [list(t) for t in F.read_dump(sac_path)]
+        r06gs[fn] = F.read_dump(os.path.join(r06g_dir, fn))
+    paired_s: set[tuple[str, int]] = set()
+    changed: set[str] = set()
+    for fn, sac in sacs.items():
         sac_by_label: dict[str, list] = {}
         r06g_by_label: dict[str, list] = {}
         for i, entry in enumerate(sac):
             sac_by_label.setdefault(label(entry[0]), []).append((i, entry[1]))
-        for i, (header, body) in enumerate(r06g):
+        for i, (header, body) in enumerate(r06gs[fn]):
             r06g_by_label.setdefault(label(header), []).append((i, body))
-        changed = False
         for lab, r_group in r06g_by_label.items():
             if lab == "(unused)":
                 continue
@@ -203,13 +209,53 @@ def port_tree(sac_dir: str, r06g_dir: str, out_dir: str, report: TextIO) -> int:
                     report.write(f"{fn}\t{lab}\t{kind}\t{note}\n")
                 if new is not None:
                     sac[s_group[ai][0]][1] = new
-                    changed = True
+                    changed.add(fn)
+                paired_s.add((fn, s_group[ai][0]))
             colored = sum(1 for _, body in r_group if HAS_COLOR.search("\n".join(body)))
             for _ in range(colored - len(pairs)):
                 report.write(f"{fn}\t{lab}\tskip\tno confident partner\n")
-        if changed:
-            F.write_dump(os.path.join(out_dir, fn), sac)
-            nmap += 1
+    # R06g's repack moved strings between maps and renumbered some action labels, so
+    # same-file pairing misses them. Retry the still-uncolored leftovers: first by
+    # label across the whole section, then - for lone speaker codes whose label exists
+    # nowhere in R06g - by content within the same map. Same gates: MIN_RATIO, unique
+    # on both sides, colorize()'s own guards; the partner's file goes in the report.
+    by_label: dict[str, list[tuple[str, int, list[str]]]] = {}
+    colored_in_map: dict[str, list[tuple[str, int, list[str]]]] = {}
+    for fn, r06g in r06gs.items():
+        colored_in_map[fn] = []
+        for bi, (header, body) in enumerate(r06g):
+            if body and HAS_COLOR.search("\n".join(body)):
+                by_label.setdefault(label(header), []).append((fn, bi, body))
+                colored_in_map[fn].append((fn, bi, body))
+    scored = []
+    for fn, sac in sacs.items():
+        for ai, (header, body) in enumerate(sac):
+            if (fn, ai) in paired_s or not body or HAS_COLOR.search(body[0]):
+                continue
+            cands = by_label.get(label(header), [])
+            if not cands and BARE_NAME.match(body[0]):
+                cands = colored_in_map[fn]
+            for f2, bi, r_body in cands:
+                ratio = similarity(body, r_body)
+                if ratio >= MIN_RATIO:
+                    scored.append((ratio, fn, ai, f2, bi))
+    scored.sort(reverse=True)
+    used_s: set[tuple[str, int]] = set()
+    for ratio, fn, ai, f2, bi in scored:
+        if (fn, ai) in used_s:
+            continue
+        used_s.add((fn, ai))
+        new, notes = colorize(sacs[fn][ai][1], r06gs[f2][bi][1])
+        via = "" if f2 == fn else f" [via {f2}]"
+        for note in notes:
+            kind = "skip" if note.startswith("skip") else note.split()[0]
+            report.write(f"{fn}\t{label(sacs[fn][ai][0])}\t{kind}\t{note}{via}\n")
+        if new is not None:
+            sacs[fn][ai][1] = new
+            changed.add(fn)
+    for fn in sorted(changed):
+        F.write_dump(os.path.join(out_dir, fn), sacs[fn])
+        nmap += 1
     return nmap
 
 

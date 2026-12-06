@@ -147,23 +147,29 @@ def check_field(got: dict[str, bytes], datdir: str, disc: str) -> None:
     print(f"d{disc}: {len(dats)} colored FIELD .DAT OK ({colored} hold color bytes)")
 
 
-def verify(image: str, disc: str) -> None:
+def verify(image: str, disc: str, datbase: str) -> None:
     """All on-disc checks for one disc image."""
     check_cue(image)
     got = image_files(image)
     check_battle(got, disc)
     check_window(got, f"work/sac_tree_d{disc}", f"work/r06g/R06g-Disc{disc}.bin", disc)
     check_batini(got, disc)
-    check_field(got, f"work/color_dats/d{disc}", disc)
+    check_field(got, f"{datbase}/d{disc}", disc)
 
 
-def main() -> int:
-    """CLI entry: verify all three shipped disc images."""
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry: verify all three disc images of one set against its .DAT pool.
+
+    usage: verify_final.py [IMAGEDIR] [DATBASE]   (defaults: set B and its pool)
+    """
+    argv = sys.argv[1:] if argv is None else argv
+    imagedir = argv[0] if len(argv) > 0 else IMAGEDIR
+    datbase = argv[1] if len(argv) > 1 else "work/colorfix_r07_dats"
     for disc in ("1", "2", "3"):
-        images = glob.glob(os.path.join(IMAGEDIR, f"*Disc {disc}].bin"))
+        images = glob.glob(os.path.join(imagedir, f"*Disc {disc}].bin"))
         if len(images) != 1:
             raise ValueError(f"d{disc}: expected 1 image, found {images}")
-        verify(images[0], disc)
+        verify(images[0], disc, datbase)
     print("ALL VERIFIED")
     return 0
 

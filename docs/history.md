@@ -651,3 +651,34 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - README's reproduce block now runs `tools/field_wording.sh` for 1, 2 and 3, `verify_kernel` for all
   three images, and the new text gate. The cross-disc fact is in `docs/skill-gotchas.md` and was
   promoted to the skill's `references/platform-ps1.md`.
+
+## The color-coverage fix and v1.4.0 (2026-12-06)
+
+- User playtest of the v1.3.1 set-A images: "the name of the speaker is often white". Audit
+  (`work/color-audit.md`, findings F1-F10): not a build loss - the image carries every macro it was
+  fed - the port itself was incomplete. Colorport pass 1 only paired strings inside one map, so any
+  R06g label whose partner lived on another map never got colored.
+- Fix: a second colorport pass (cross-map action-label pairs, lone color codes matched by content),
+  `tools/colorport.py` + tests. Disc 1: colored first lines 5,554 -> 6,007, plain white speaker names
+  374 -> 32, and those 32 are white in R06g itself (audit F5/F9), not misses. Pools:
+  `work/colorfix_dats` (set A), then the wording pass re-run on the pass-2 dumps and folded into
+  `work/colorfix_r07_dats` (set B, 787 FIELD members per disc) by `work/build_setB_colorfix.sh`.
+- Wording pass on the fixed colors, per disc: 476 maps reworded, 10,185 strings replaced (620 already
+  equal), 2,385 drafted rows reused, 6,969 color macros carried (v1.3.1 carried 6,803). The
+  v1.3.1 summary's "1,957 accepted on window growth" is not reproducible from this chain - it read
+  window geometry out of the then-shipped disc, this one out of the color-fix tree. What the gates
+  prove is image-equals-fed (`verify_field_text`) and delta-round-trip.
+- Gates after the rebuild, both sets: `verify_kernel` set B 1680/1680 on all three discs;
+  `verify_final` ALL VERIFIED (set B 787 members, set A 482); `verify_field_text` 482 fed maps per
+  disc, 0 differ; `fixedc` 4 sectors per set-B disc, 0 on set A (already normalized); six deltas
+  rebuilt and every one round-trips byte-for-byte; `check_release` 0 mismatches against the README
+  and release-notes tables; pytest 135 + ruff + mypy green.
+- `tools/check_release.py` bug found by this run: the round-trip base glob wanted `[Disc N].bin`
+  while `prepare_inputs.py` writes `(Disc N).bin`, so "round-trips ok" could never print for the
+  bases. Fixed to accept either; the six round-trips above are the first real ones.
+- Headless visual gate is empty by construction: the reactor-dialog route on the new set-A image
+  (`work/color-audit/setA_fixed2`, 344 shots) contains no field dialog box - every blue frame is the
+  battle menu. The name-color gate stays the user's playtest; the data-level gates above are what CI
+  can hold.
+- v1.4.0 published: both sets rebuilt, README and `dist/release_notes.md` carry the new tables,
+  `dist/SHA256SUMS` covers the set-B deltas and images. Set A is no longer byte-identical to v1.2.0.

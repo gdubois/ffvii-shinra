@@ -96,7 +96,8 @@ def main(argv=None):
             if stem not in PAIRS:
                 bad.append(f"{path}: no image dir mapped for stem '{stem}' (add it to PAIRS)")
                 continue
-            base = glob.glob(os.path.join(BASE_DIR, f"*Disc {disc}].bin"))
+            base = (glob.glob(os.path.join(BASE_DIR, f"*Disc {disc}].bin"))
+                    or glob.glob(os.path.join(BASE_DIR, f"*Disc {disc}).bin")))
             ours = glob.glob(os.path.join(PAIRS[stem], f"*Disc {disc}].bin"))
             if len(base) != 1 or len(ours) != 1:
                 bad.append(f"{path}: {len(base)} bases and {len(ours)} images for disc {disc}")
