@@ -682,3 +682,14 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   can hold.
 - v1.4.0 published: both sets rebuilt, README and `dist/release_notes.md` carry the new tables,
   `dist/SHA256SUMS` covers the set-B deltas and images. Set A is no longer byte-identical to v1.2.0.
+
+## read_extent: one read per file (2026-12-07)
+
+- The d3 file-level diff that stalled `tools/img_diff.py` three times (audit F11) was not I/O:
+  `psxkit.iso.read_extent` grew its result with `out += chunk`, quadratic in file size, so one large
+  extent cost minutes of memcpy and a full-disc pass never finished. psxkit `c80c029` (submodule,
+  pushed) reads the contiguous raw span once and slices at the 2352-byte sector stride, same
+  short-read-at-EOF semantics; `patches.py` already used `bytearray`, untouched.
+- Proof: `img_diff` on the disc-3 pair straight from `/mnt/d`: >1 h (three budgets) -> 27.4 s, same
+  diff set (4 non-FIELD members + FIELD only, 2904 identical). pytest 135 + ruff green after the
+  change; parent bumps the submodule pointer with this entry.

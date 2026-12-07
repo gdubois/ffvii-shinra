@@ -210,9 +210,8 @@
   through a cross-map second pass); "speaker names render white" playtest reports are coverage
   findings, not build losses - check dumps before images.
 
-- `references/platform-ps1.md` §Tooling: `tools/img_diff.py` never finishes a full-disc comparison -
-  `psxkit/psxkit/iso.py:read_extent` grows its buffer with `out += chunk`, so cost is quadratic in
-  file size and one large FIELD member costs minutes of CPU (ffvii-shinra: three 1 h budgets lost on
-  disc 3, clean in 1.9 s once replaced by a single seek+read per file with the chunks joined once).
-  Copy images off /mnt (drvfs per-sector latency stacks on top) and budget minutes, not hours, until
-  read_extent is fixed to list+join.
+- `references/platform-ps1.md` §Tooling: growing a buffer with `out += chunk` on bytes is quadratic
+  in file size - `psxkit.iso.read_extent` did it per sector, so `tools/img_diff.py` lost three 1 h
+  budgets on disc 3 (ffvii-shinra, 2026-12-06). psxkit `c80c029` reads the contiguous raw span once
+  and slices at the 2352-byte stride: the same comparison is 27 s straight from /mnt. When a
+  full-image tool "hangs", check the append pattern first - the cost is often memcpy, not I/O.
