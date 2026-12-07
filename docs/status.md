@@ -1,4 +1,4 @@
-# status - ffvii-shinra (current, 2026-12-06)
+# status - ffvii-shinra (current, 2026-12-07)
 
 Released **v1.4.0** (`gdubois/ffvii-shinra`, tag `v1.4.0`): the color-coverage fix. `tools/colorport.py`
 gained a second pairing pass (cross-map action labels, lone color codes by content), which lifted
@@ -36,6 +36,19 @@ tables: README "Release". Each `.cue` names its own `.bin`.
   headless QA cannot show a name at all.
 - On-screen QA of the disc 2 and disc 3 field wording: needs a save state or memory card from the
   user's playthrough; proven only at the image level (`verify_field_text`).
+- CTB Wait (user playtest 2026-12-07: "wait does not feel fully implemented"): answered at runtime,
+  not from stills - `INIT/YAMADA.BIN` holds (lba, size) pairs the engine resolves by absolute LBA,
+  ignoring the ISO directory, and every shipped image still carries the pre-pack BATTLE.X pair, so
+  the merged CTB module has never executed (history 2026-12-07, boot table). When forced to load
+  mid-disc it black-stalls at the first battle: the merge itself is broken on the SAC base. Fixing
+  the pairs alone would trade a wrong ATB mode for a stalled battle, so no image is rebuilt until
+  the module merge is re-derived against SAC. `psxkit.iso.pack` now syncs the pairs and
+  `verify_final` gates them; the published v1.4.0 images fail that gate by design until the rebuild.
+- Merge-reference risk (found 2026-12-07): 371 bytes below the string pool where the CTBplus
+  module and the R06g engine agree against both `rom/` and SAC (e.g. `0x22E88`, `0x414A4`,
+  `0x527D8`). `tools/sac_atb.py` merges against R06g as "retail", so those shared data edits stay
+  SAC's retail values in our images. Not code sites; consequence unquantified - now a candidate
+  cause of the post-load black stall (entry above), still unproven.
 
 ## Where the detail lives
 

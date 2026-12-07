@@ -22,6 +22,7 @@ import gzip
 import hashlib
 import os
 import re
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -105,6 +106,28 @@ def check_batini(got: dict[str, bytes], disc: str) -> None:
     print(f"d{disc}: BATINI.X damage cap {CAP} OK")
 
 
+def check_yamada(image: str, got: dict[str, bytes], disc: str) -> None:
+    """Every nonzero YAMADA (lba, size) pair must still match a dir member.
+
+    FF7 loads the files named there by absolute LBA and ignores the ISO
+    directory, so a stale pair silently feeds the engine the wrong bytes
+    (ffvii-shinra 2026-12-07: a relocated BATTLE.X was never loaded).
+    """
+    yam = got.get("INIT/YAMADA.BIN")
+    if yam is None:
+        return
+    on_disc = {(lba, size) for _, lba, size, _ in iso.listing(image) if size}
+    pairs = struct.unpack(f"<{len(yam) // 4}I", yam)
+    stale = [
+        (pairs[k], pairs[k + 1])
+        for k in range(0, len(pairs) - 1, 2)
+        if pairs[k] and (pairs[k], pairs[k + 1]) not in on_disc
+    ]
+    if stale:
+        raise ValueError(f"d{disc}: YAMADA pairs point off-disc: {stale}")
+    print(f"d{disc}: YAMADA pairs track the directory OK")
+
+
 def check_window(
     got: dict[str, bytes], sac_tree: str, r06g_image: str, disc: str
 ) -> None:
@@ -154,6 +177,7 @@ def verify(image: str, disc: str, datbase: str) -> None:
     check_battle(got, disc)
     check_window(got, f"work/sac_tree_d{disc}", f"work/r06g/R06g-Disc{disc}.bin", disc)
     check_batini(got, disc)
+    check_yamada(image, got, disc)
     check_field(got, f"{datbase}/d{disc}", disc)
 
 

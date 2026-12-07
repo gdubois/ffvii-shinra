@@ -215,3 +215,13 @@
   budgets on disc 3 (ffvii-shinra, 2026-12-06). psxkit `c80c029` reads the contiguous raw span once
   and slices at the 2352-byte stride: the same comparison is 27 s straight from /mnt. When a
   full-image tool "hangs", check the append pattern first - the cost is often memcpy, not I/O.
+- FF7's `INIT/YAMADA.BIN` is a table of (lba, size) pairs the engine resolves by absolute LBA,
+  ignoring the ISO directory for the files named there (BATTLE.X proven by a directory-canary boot,
+  ffvii-shinra 2026-12-07). A repack that moves or resizes a member must rewrite its pair
+  (`psxkit.iso.yamada_sync`, called by `pack`); a stale pair silently loads the vacated slot's old
+  bytes and every image-level gate still passes.
+- A relocated member sitting ~15 sectors from the disc end stalls the engine's load before any code
+  runs; the same bytes mid-disc load fine. Zero-padding the tail with raw bytes does not help - the
+  pad sectors are not valid MODE2. Keep relocated members away from EOF or pad with valid sectors.
+- `emu.py` converts `.psx` screenshots to `.png` only on a clean exit: a run killed by its own
+  timeout leaves `.psx` files behind. Convert them with `emu.to_png(path)` instead of re-running.

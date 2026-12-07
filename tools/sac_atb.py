@@ -104,6 +104,20 @@ if __name__ == "__main__":
         == "85fdff594041c4add58d79d96cc3d54ee7781368"  # CTBplus (docs/re/atb.md D13)
     )
 
+    # RoSoDude's "Alternative Wait" pause gate (atb_alternate.asm, "New code (ATB Global
+    # Pause)"): in Wait mode time stops on ANY open command menu (the add-on's docs: "not
+    # just submenus"). The CTBplus module carries it at offset 0x3868 and the merge below
+    # keeps the module's bytes wherever module and retail differ, so it reaches the image;
+    # pin it so a future merge change that drops the gate fails the build instead of
+    # silently shipping the submenu-only table.
+    ALT_GATE = bytes.fromhex(
+        "0F80033C AA7D6394 02000234 0E006214 00000000 0F80033C 96386384 00000000"
+        " 09006004 21800000 1580023C 8E244294 07006334 04004310 00000000 00000000"
+        " 00000000 01001034 A092020C 00000000 25800202 1080033C D0836394 0F80023C"
+        " E439428C 03006330 2B180300 01004228 02004014 25800302 01001034 21100002"
+        " 1400BF8F 1000B08F 1800BD27 0800E003 00000000".replace(" ", "")
+    )
+
     # retail base = R06g engine 7d9110625aa4
     if not os.path.exists("work/r06g_engine.bin"):
         rb = "work/r06g/R06g-Disc1.bin"
@@ -150,6 +164,9 @@ if __name__ == "__main__":
             ctb[i] if i < POOL and ctb[i] != retail[i] else sac[i]
             for i in range(ENGINE)
         )
+        assert (
+            merged[0x3868 : 0x3868 + len(ALT_GATE)] == ALT_GATE
+        ), f"d{disc}: the add-on pause gate did not survive the merge"
         mod_out = codecs.write_container(merged, 0x741D8, level=9)
         print(
             f"d{disc}: merged module {len(mod_out)} B, engine sha1 "

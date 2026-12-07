@@ -713,3 +713,51 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
   latency-bound on drvfs: ~9 min per delta, six would outrun any budget (an earlier run died after
   two). Replaced with a 16 MiB-block compare (`same_bytes`): the whole round-trip is 3 m 0 s and all
   six deltas round-trip ok; `--github v1.4.0` 0 mismatches against the published tag.
+
+## CTB Wait: the merged module never ran, and the fix is blocked (2026-12-07)
+
+The user's playtest said Wait "does not feel fully implemented" (menu open, time still flows). The
+code-level audit (138 patch sites present) could not explain that, so this was answered at runtime
+with `tools/skill.py` emu runs of the opening-battle route plus `work/qa_ctbwait/probe6.lua`, which
+logs the gate table at 0xA3888 every frame from 16000 on. Eight boot variants (`work/qa_fixv*`):
+
+| variant | YAMADA battle pair | member at pair lba | dir record | outcome |
+| --- | --- | --- | --- | --- |
+| canary | old (17586) | tree @315788 | canary @315788 | sac gate in RAM: the directory is not the load path |
+| V1 | 315788 | tree | 315788 | stall before the table appears; VRAM garbage at 17900 |
+| V2 | 315788 | zlib-sac | 315788 | same stall: content-independent |
+| V5 | 315788 | tree + 512 raw-zero pad sectors | 315788 | same stall: the pad sectors are not valid MODE2 |
+| V4b | 270000 | tree | 270000 | tree gate loads at F17876, then black screen, emulator blocked (27 s CPU in 330 s) |
+| V6 | 280000 | tree | 280000 | same: load, then black stall |
+| V8 | 280000 | SAC's own bytes | 280000 | loads and plays to the end in 59 s: relocation itself is harmless |
+
+Read together:
+
+- The engine resolves BATTLE.X by the (lba, size) pairs in `INIT/YAMADA.BIN`, absolute LBA, ignoring
+  the ISO directory (canary row). Every image we ship still carries the pre-pack pair
+  (17586, 123541) while the directory moved the member to 315788: **the merged CTB module has never
+  been executed by any image we shipped**, which is exactly the user's symptom. The same staleness
+  hits `INIT/WINDOW.BIN` (613, 12842) and `INIT/KERNEL.BIN` (620, 21457): the three stale pairs are
+  exactly the three members the pack moved or resized.
+- A member at the disc tail (315788, ~15 sectors from EOF) stalls the load before the table appears;
+  the same bytes mid-disc load fine. Raw-zero padding does not help (V5): the pad sectors are not
+  valid MODE2, so a read-ahead crossing the file end still dies. A valid-sector margin past the last
+  member is untested but is the only consistent reading of V1/V2/V5 vs V4b/V6/V8.
+- When the tree module does load, the game black-stalls at the first battle. V8 proves the placement
+  is innocent, so **the merged module's code is broken on the SAC base** - and it never mattered
+  before because nothing ever executed it. The 371-byte merge-reference risk (status.md) is a
+  candidate cause; unproven.
+- Consequence for the release: syncing the pairs is necessary but not sufficient - syncing BATTLE
+  today would turn "Wait absent" into "battle stalls". The module merge needs re-derivation against
+  the SAC base (the 371-byte sites plus whatever the black stall points at) before any image is
+  rebuilt with synced pairs.
+
+Tooling that landed with this finding (no image rebuilt):
+
+- `psxkit.iso.yamada_sync(outpath, base_binpath)` rewrites the pairs to track the directory;
+  `iso.pack` calls it, so a repack can no longer leave a stale pointer. Tests:
+  `test_yamada_sync_repoints_a_relocated_member`, `test_pack_syncs_yamada_after_a_resize`.
+- `tools/verify_final.py` gained `check_yamada`: every nonzero pair must match a directory member.
+  Demonstrated both ways on disc 1: the shipped v1.4.0 image raises with exactly the three stale
+  pairs; a copy run through `yamada_sync` passes. The published v1.4.0 images therefore fail this
+  gate by design until the module fix lands and they are rebuilt.
