@@ -4,7 +4,8 @@ The user applies the SAC v1.0.5 patch (romhacking.net hack 9352) to their own re
 then this delta on top of the result. `--delta` names the output stem.
 
 usage: python3 -X utf8 tools/release_patch.py <base-dir> <our-images-dir> <out-dir> [stem]
-Writes one `.xdelta` per disc plus SHA256SUMS for the assets.
+Writes one `.xdelta` per disc and merges its hashes into SHA256SUMS, keeping earlier runs' entries
+so a single file can cover both patch sets.
 """
 
 import glob
@@ -48,6 +49,16 @@ if __name__ == "__main__":
         print(f"d{disc}: {os.path.getsize(delta):,} B delta  {base} -> {ours[0]}")
         sums.append((sha256(delta), os.path.basename(delta)))
         sums.append((sha256(ours[0]), os.path.basename(ours[0])))
-    with open(os.path.join(out_dir, "SHA256SUMS"), "w") as f:
-        f.write("".join(f"{digest}  {name}\n" for digest, name in sums))
-    print(f"{os.path.join(out_dir, 'SHA256SUMS')}: {len(sums)} entries")
+    sums_path = os.path.join(out_dir, "SHA256SUMS")
+    merged: dict[str, str] = {}
+    if os.path.exists(sums_path):
+        with open(sums_path, encoding="utf-8") as f:
+            for line in f:
+                digest, _, name = line.strip().partition("  ")
+                if name:
+                    merged[name] = digest
+    for digest, name in sums:
+        merged[name] = digest
+    with open(sums_path, "w", encoding="utf-8") as f:
+        f.write("".join(f"{merged[n]}  {n}\n" for n in sorted(merged)))
+    print(f"{sums_path}: {len(merged)} entries")

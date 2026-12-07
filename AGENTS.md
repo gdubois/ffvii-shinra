@@ -10,7 +10,7 @@ Build a disc set (both sets, same commands, different `--out`/stem - see README
 
 ```
 python3 -X utf8 tools/prepare_inputs.py                    # your inputs -> work/sac, work/r06g
-DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/colorfix_r07_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07   # set B; set A: --dat work/colorfix_dats, no --members, --out archeology_ctb_chicago_color
 for N in 1 2 3; do python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc $N].bin" work/r07_dumps; done   # expect 1680/1680
 python3 -X utf8 tools/verify_final.py && python3 -X utf8 tools/verify_field_text.py
 tools/fixedc archeology_ctb_chicago_color_r07/*.bin        # normalize EDC before hashing

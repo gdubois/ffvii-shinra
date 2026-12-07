@@ -11,7 +11,6 @@ before every publish, and again after publishing.
 """
 
 import argparse
-import filecmp
 import glob
 import hashlib
 import os
@@ -58,6 +57,16 @@ def claimed(docs, needle, what, bad):
     if not any(present(text, needle) for _path, text in docs):
         bad.append(f"{what}: {needle} is not in README.md or dist/release_notes.md")
 
+
+def same_bytes(a: str, b: str, block: int = 1 << 24) -> bool:
+    """Byte equality with big reads: filecmp's small chunks are latency-bound on drvfs."""
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            ca, cb = fa.read(block), fb.read(block)
+            if ca != cb:
+                return False
+            if not ca:
+                return True
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
@@ -107,7 +116,7 @@ def main(argv=None):
             try:
                 subprocess.run([XDELTA3, "-f", "-d", "-s", base[0], path, tmp],
                                check=True, capture_output=True)
-                if filecmp.cmp(ours[0], tmp, shallow=False):
+                if same_bytes(ours[0], tmp):
                     print(f"d{disc} {stem}: round-trips ok")
                 else:
                     bad.append(f"{path}: does not reproduce {ours[0]}")

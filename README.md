@@ -149,16 +149,14 @@ python3 -X utf8 tools/prepare_inputs.py        # retail + SAC, retail + Beacause
 PYTHONPATH=psxkit python3 -m psxkit unpack "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/color_tree_dN
 tools/ff7tools/untrans "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/sac_dumps_dN
 tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 min per disc
-python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/color_dumps_dN field
-tools/ff7tools/trans work/color_dumps_dN work/color_tree_dN             # only FIELD output is kept
-# copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/color_dats/dN/
-# Field wording, one pass per disc (SAC ships the same field wording on every disc, and its per-disc
-# FIELD .DATs differ only in the non-text parts, so the disc-1 drafted table applies to all three):
-# The Reunion field text with drafted shorter wording for the refusals, field windows allowed to grow
-# 32 px; the changed FIELD .DATs are folded into work/color_dats/dN by the script.
-bash tools/field_wording.sh 1
-bash tools/field_wording.sh 2
-bash tools/field_wording.sh 3
+python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/colorfix_dumps_dN field
+tools/ff7tools/trans work/colorfix_dumps_dN work/colorfix_tree_dN        # whole tree; only FIELD is reused
+# copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/colorfix_dats/dN/
+# Set A pool - colored SAC wording, no R07 wording or kernel:
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/colorfix_dats --out archeology_ctb_chicago_color
+# Set B's wording pass (The Reunion text plus drafted refusals, windows +32 px) re-runs on the
+# colored dumps and folds over a copy of the set-A pool: tools/build_setB_colorfix.sh, run once
+# the R07 kernel member below exists. It ends with the set-B release build itself.
 # R07 kernel wording - one member, identical on all three discs (INIT/KERNEL.BIN is the same
 # file on each SAC disc), so it is built once from the disc-1 dumps. `trans` wants the complete
 # dump set and a complete unpacked tree; the tree is only a vehicle here - the kernel is what gets
@@ -171,7 +169,7 @@ mkdir -p work/r07_ov/INIT && cp work/color_tree_d1/INIT/KERNEL.BIN work/r07_ov/I
 # tree copy. A stale one (here: 22,323 B, sha `09c985a9b2dc`) puts SAC's kernel wording back and the
 # build still "succeeds"; `verify_kernel` after the build is the catch - it prints `N/1680`, and
 # anything but `1680/1680` is a failure to fix, not a report to read past.
-DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/color_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
+bash tools/build_setB_colorfix.sh
 for N in 1 2 3; do python3 -X utf8 tools/verify_kernel.py archeology_ctb_chicago_color_r07/*"[Disc $N].bin" work/r07_dumps; done   # every kernel entry, from each image
 python3 -X utf8 tools/verify_final.py           # asserts every shipped file, from the image
 python3 -X utf8 tools/verify_field_text.py      # every field map, decoded back out of each image

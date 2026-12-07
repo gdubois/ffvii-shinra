@@ -693,3 +693,23 @@ u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 - Proof: `img_diff` on the disc-3 pair straight from `/mnt/d`: >1 h (three budgets) -> 27.4 s, same
   diff set (4 non-FIELD members + FIELD only, 2904 identical). pytest 135 + ruff green after the
   change; parent bumps the submodule pointer with this entry.
+
+## Tool improvements: macro gate, merged sums, set-B script in the repo (2026-12-07)
+
+- `verify_field_text` now compares the color macros per map as a multiset (Counter equality), on top
+  of the word-token compare: v1.3.1 shipped white speaker names *past* this gate because it stripped
+  macros before comparing. Measured before enabling: 0 mismatches across all 1,446 v1.4.0 maps, so
+  the gate arms clean; a lost or swapped color now fails it even when every word survives.
+- `release_patch` merges SHA256SUMS across runs instead of overwriting: one file can cover both
+  patch sets (set A deltas previously had no checksum-file entry at all).
+- `tools/build_setB_colorfix.sh`: promoted from gitignored `work/` into the repo so the set-B chain
+  is reproducible from a fresh clone; the hardcoded absolute `cd` became the script's own repo root.
+- README reproduce block and the AGENTS.md build line now describe the v1.4.0 chain (colorfix pools,
+  set-A build line, set B via the promoted script); the old `color_dats` + `field_wording.sh` flow
+  described a set no release uses any more.
+- No further gate-performance work: after the read_extent fix a full `verify_final` set-A run is
+  25 s (it was ~45 min before), `verify_field_text` ~3 min, `check_release` ~35 s.
+- `check_release --roundtrip` compared 700 MB pairs with `filecmp.cmp`, whose small chunks are
+  latency-bound on drvfs: ~9 min per delta, six would outrun any budget (an earlier run died after
+  two). Replaced with a 16 MiB-block compare (`same_bytes`): the whole round-trip is 3 m 0 s and all
+  six deltas round-trip ok; `--github v1.4.0` 0 mismatches against the published tag.

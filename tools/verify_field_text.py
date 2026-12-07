@@ -7,7 +7,9 @@ encoding step kept the wording, catching a codec loss that byte equality alone c
 kernel incident in docs/status.md was caught the same way).
 
 The image dump comes from ff7tools/untrans, the fed dump from tools/r07_field.py --write. They
-break lines at control codes differently, so color macros are stripped and whitespace ignored.
+break lines at control codes differently, so the wording is compared as word tokens with macros and
+quotes stripped; the color macros themselves are compared as a per-map multiset, so a lost or
+swapped color fails here even when every word survives (v1.3.1 shipped white names past this gate).
 """
 
 import glob
@@ -16,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 
 MAC = re.compile(r"\{[^}]*\}")
 RELDIR = "archeology_ctb_chicago_color_r07"
@@ -28,6 +31,12 @@ def text(path):
     with open(path, encoding="utf-8", errors="replace") as handle:
         raw = handle.read()
     return re.sub(r"[“”]", " ", MAC.sub(" ", raw)).split()
+
+
+def macros(path):
+    # The color macros are the part the word tokens throw away; compare them as a multiset.
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return Counter(MAC.findall(handle.read()))
 
 
 def main():
@@ -46,11 +55,15 @@ def main():
         }
         missing = sorted(set(fed) - set(img))
         differ = sorted(k for k in set(img) & set(fed) if text(img[k]) != text(fed[k]))
+        colormism = sorted(
+            k for k in set(img) & set(fed) if macros(img[k]) != macros(fed[k])
+        )
         print(
             f"disc {disc}: {len(fed)} fed maps, {len(missing)} missing from the image, "
-            f"{len(differ)} texts differ ({differ[:4]})"
+            f"{len(differ)} texts differ ({differ[:4]}), {len(colormism)} color mismatches "
+            f"({colormism[:4]})"
         )
-        bad = bad or missing or differ
+        bad = bad or missing or differ or colormism
     print("FIELD TEXT GATE", "FAILED" if bad else "ok")
     return 1 if bad else 0
 
