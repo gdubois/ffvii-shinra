@@ -1003,3 +1003,28 @@ Tooling that landed with this finding (no image rebuilt):
   (now raises; verify_final re-run: ALL VERIFIED), superseded markers on the wrong-offset
   probes and field_wording.sh, and probe_merge.py's waitfix rule no longer needs the
   retired CTBplus inputs.
+
+## Audit: what retiring CTBplus dropped besides ATB behaviour (2026-12-08)
+- The user asked whether CTBplus's non-ATB bugfixes were integrated. Its only documented
+  non-ATB content is the DMB damage-cap family (this log, "Damage cap" section): the BATTLE.X
+  half (`ori` 32000 at 0xc03c, feeding RAM 0x800f5e74) plus the "ATB tables 0x2221/0x2222" note
+  (bytes 0x2218-0x2228 are identical across SAC/CTBplus/R06g - not a differentiator), and the
+  BATINI.X half (the two-instruction per-entity limit store at 0x1994/0x1998). The battle-log
+  pool rewrite it also carried was a regression (it reverted SAC's translated names); retiring
+  the module with it was a gain, not a loss.
+- Shipped state, re-derived from the bytes: every image carries the BATINI half (`verify_final`).
+  BATTLE.X is SAC + the 0x1b4 word only, so 0xc03c stays SAC's 9999 - direct word compare:
+  SAC 0x270f (9999), CTBplus 0x7d00 (32000), R06g/retail 0xfde8 (65000).
+- The missing half is a non-binding default, not the cap itself: retail/R06g runs 65000 at
+  0xc03c yet retails cap at 9999, so the per-entity BATINI limit (the slot the cap QA calls "the
+  per-entity limit BATINI stores", RAM 0x800f5e76; read at 0x09e10/0x0a3f0/0xc024) is the
+  effective limit, and the 0xc03c default (RAM 0x800f5e74; read at 0x09e1c/0xc030) never binds
+  while BATINI stores one. Matches the build-time conclusion ("the only USA-side work left is
+  the 4-byte BATINI edit") and the cap-8 causal QA (the engine tracks the BATINI value: 8 vs
+  32000 in RAM).
+- Residual, unchanged since the cap QA: no in-game hit above 9999 was ever observed, so 5-digit
+  damage rendering is verified statically only (USA retail already carries 5-digit display
+  constants at 5 of SymphoniC's 6 `lbu` sites). A playtest landing a >9999 hit, or a
+  forced-damage QA image, would close it empirically.
+- No code change: adding the BATTLE.X default word "just in case" would break the documented
+  "SAC + exactly the 0x1b4 word" invariant for a value the evidence says never binds.

@@ -45,6 +45,11 @@ commands and the two expected-output tables: README "Release". Each `.cue` names
 - On-screen QA of the disc 2 and disc 3 field wording and of the Wait fix in their battles:
   needs a save state or memory card from the user's playthrough; proven only at the image level
   (`verify_field_text`, `verify_final` - all three discs carry the same engine word).
+- The 5-digit damage rendering was never observed on screen: the cap's BATINI half is proven in
+  all six images and in RAM (cap-8 QA), but no QA or playtest hit exceeded 9999, so the >9999
+  display path is verified statically only (history, 2026-12-08 audit - retiring CTBplus kept the
+  binding half and dropped only a non-binding default). A playtest landing a >9999 hit, or a
+  forced-damage QA image, would close it.
 
 ## Where the detail lives
 
