@@ -787,3 +787,6 @@ Tooling that landed with this finding (no image rebuilt):
   the extracted `tools/pcsx/squashfs-root/usr/bin/pcsx-redux`; probes run on an idle CPU (a
   concurrent rebuild chain starved the first probe to ~55 fps and its wall timeout fired
   mid-battle).
+- The rebuilt images live in `work/rebuilt_v15_hold/` as stall evidence; the canonical directories
+  were restored from the published deltas and match the README tables sha1-for-sha1. After
+  publishing, `check_release --roundtrip` and `--github v1.5.0`: 6 images, 6 deltas, 0 mismatches.
