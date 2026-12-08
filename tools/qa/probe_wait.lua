@@ -32,7 +32,6 @@ L.on_frame(L.safe(function(n)
   for i = 0, 7 do t[#t + 1] = string.format("%08x", w[167458 + i]) end
   local tbl = table.concat(t)
   local h = ffi.cast("uint16_t*", mem)
-  local w2 = ffi.cast("uint32_t*", mem)
   local mb = h[0xF3896 / 2]      -- menu word, guest 0x800F3896 (was 0x1C4B: dropped 0xF0000)
   local mode = h[0xF7DAA / 2]    -- ATB mode, guest 0x800F7DAA
   local pause = h[0xF7DE8 / 2]   -- gate hold flag, guest 0x800F7DE8 (bit0: 1 = clock frozen)

@@ -1,6 +1,6 @@
 # status - ffvii-shinra (current, 2026-12-08)
 
-**v1.5.0: the CTB Wait fix shipped.** Root cause found by RE + headless QA: SAC's native
+**v1.5.0: the CTB Wait fix shipped; the user's playtest (2026-12-08, SAC set) confirms Wait holds in real play.** Root cause found by RE + headless QA: SAC's native
 Wait-mode pause is a 28-entry jump table at BATTLE.X file 0x1B0 (guest 0x800A01B0), and entry 1
 (the main command menu) shipped pointing at the no-pause stub - that is the bug the 2026-12-07
 playtest hit (time flowed with the main menu open; submenus paused because they carry pause ids).
@@ -45,8 +45,6 @@ commands and the two expected-output tables: README "Release". Each `.cue` names
 - On-screen QA of the disc 2 and disc 3 field wording and of the Wait fix in their battles:
   needs a save state or memory card from the user's playthrough; proven only at the image level
   (`verify_field_text`, `verify_final` - all three discs carry the same engine word).
-- The user's own playtest of v1.5.0: the fix is proven headlessly on disc 1; "wait feels right
-  in real play" is the user's verdict to give.
 
 ## Where the detail lives
 

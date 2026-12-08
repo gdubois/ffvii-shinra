@@ -116,7 +116,7 @@ def check_yamada(image: str, got: dict[str, bytes], disc: str) -> None:
     """
     yam = got.get("INIT/YAMADA.BIN")
     if yam is None:
-        return
+        raise ValueError(f"d{disc}: INIT/YAMADA.BIN missing - the pair gate cannot run")
     on_disc = {(lba, size) for _, lba, size, _ in iso.listing(image) if size}
     pairs = struct.unpack(f"<{len(yam) // 4}I", yam)
     stale = [

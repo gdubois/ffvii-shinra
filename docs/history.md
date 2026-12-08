@@ -993,3 +993,13 @@ Tooling that landed with this finding (no image rebuilt):
   content, upstream in SAC, not something our build introduces. All three SAC bases carry the
   same buggy word 0x800a38b0 at 0x1b4 and the fix is the same one word on each, so every image
   is "its own SAC + 0x1b4" and verify_final prints exactly that offset per disc.
+- User playtest (2026-12-08, SAC set, disc 1): the Wait fix holds in real play - the pending
+  on-screen verdict on the fix is received (disc 1; discs 2/3 remain image-level only).
+- Published v1.5.0 (tag + release on the renumber commit; the v1.7.0 release/tag deleted at
+  the user's request); `check_release --github v1.5.0`: 0 mismatches. Post-publish two-axis
+  review (since v1.4.0) found and fixed: the repro gap (fixedc now covers set A in README
+  and AGENTS.md), a work/ citation in sac_atb.py, missing flow_check docstrings, an unclosed
+  handle in build_setB_colorfix.sh, check_yamada passing silently on a missing YAMADA.BIN
+  (now raises; verify_final re-run: ALL VERIFIED), superseded markers on the wrong-offset
+  probes and field_wording.sh, and probe_merge.py's waitfix rule no longer needs the
+  retired CTBplus inputs.

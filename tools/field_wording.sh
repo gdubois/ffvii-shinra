@@ -1,4 +1,8 @@
 #!/bin/bash
+# SUPERSEDED - do not run against the current tree: it folds changed FIELD .DATs into
+# work/color_dats, the v1.3.1 baseline docs/status.md declares reference-only, and running
+# it corrupts that baseline. The current wording build is tools/build_setB_colorfix.sh.
+# Kept as the record of the v1.3.x wording pass (docs/history.md).
 # Field wording pass, one disc: The Reunion 0.7.5 field text plus the drafted shorter wording for the
 # rows that did not fit (docs/draft-brief.md), with field windows allowed to grow 32 px.
 #   usage: bash tools/field_wording.sh DISC [DRAFT.tsv ...]      DISC = 1|2|3

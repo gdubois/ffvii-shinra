@@ -25,19 +25,23 @@ from PIL import Image
 
 
 def shots(directory: str) -> list[Path]:
+    """Battle shots in directory (f<frame>.png), sorted by frame number."""
     return sorted(Path(directory).glob("f[0-9]*.png"))
 
 
 def md5(path: Path, band: tuple[int, int, int, int] | None = None) -> str:
+    """MD5 of the shot, or of its --band crop when band is given."""
     data = path.read_bytes()
     if band is not None:
         with Image.open(path) as im:
             data = im.crop(band).tobytes()
     return hashlib.md5(data).hexdigest()
 
+
 def verdict(
     paths: list[Path], band: tuple[int, int, int, int] | None = None
 ) -> list[tuple[str, str, str]]:
+    """Pairwise FLOW/PAUSED verdicts over consecutive shots."""
     hashes = [(p.name, md5(p, band)) for p in paths]
     return [
         (a, b, "FLOW" if ha != hb else "PAUSED")
@@ -54,6 +58,7 @@ def _parse(spec: str) -> set[int]:
 
 
 def main() -> int:
+    """CLI: verdict over DIR; exit 0 when every --expect-* pair matches."""
     directory: str | None = None
     exp_paused = exp_flow = set()
     band: tuple[int, int, int, int] | None = None

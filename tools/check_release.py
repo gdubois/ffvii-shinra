@@ -68,6 +68,7 @@ def same_bytes(a: str, b: str, block: int = 1 << 24) -> bool:
             if not ca:
                 return True
 
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--roundtrip", action="store_true",

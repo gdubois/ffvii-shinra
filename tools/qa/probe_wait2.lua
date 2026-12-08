@@ -1,6 +1,9 @@
 -- probe_wait2.lua: ground truth for the SAC wait gate.
 -- Dumps RAM in three states (field, battle with command menu open, submenu open)
 -- and logs the menu halfword / mode / pause flag / animation timer every 60 frames.
+-- SUPERSEDED by probe_wait.lua: 0x3ED5/0x1C4B below are the pre-RE wrong offsets
+-- (mode is guest 0x800F7DAA, menu 0x800F3896); kept only as the record of the
+-- false verdicts they produced. Do not use for QA.
 local ffi = require("ffi")
 local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
 local w = ffi.cast("uint32_t*", mem)

@@ -30,13 +30,14 @@ for d in 1 2 3; do
   echo "== disc $d: fold DATs that differ from the set-A pool"
   python3 - "work/field_tree_d$d/FIELD" "work/colorfix_r07_dats/d$d" <<'EOF'
 import os, shutil, sys
+from pathlib import Path
 tree, pool = sys.argv[1], sys.argv[2]
 n = 0
 for fn in sorted(os.listdir(tree)):
     if not fn.upper().endswith(".DAT"):
         continue
     p = os.path.join(pool, fn)
-    if os.path.exists(p) and open(p, "rb").read() == open(os.path.join(tree, fn), "rb").read():
+    if os.path.exists(p) and Path(p).read_bytes() == Path(tree, fn).read_bytes():
         continue
     shutil.copyfile(os.path.join(tree, fn), p)
     n += 1

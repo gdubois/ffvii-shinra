@@ -1,6 +1,8 @@
 """QA: pack disc 1 with a candidate BATTLE.X engine rule, for menu-hold QA.
 
-rule = current | mirror | codeonly | hooks | fullmod | waitfix (docs/history.md CTB sections)
+rule = current | mirror | codeonly | hooks | fullmod | waitfix (docs/history.md CTB sections);
+waitfix - the shipped rule - reads only work/sac_tree_d1, the merge-era rules also need the
+retired work/atb_module/BATTLE.X and work/r06g_engine.bin (no longer repo inputs)
 Writes work/<out>.bin + .cue; run it with the skill's scripts/emu.py and
 tools/qa/route_menu_hold.txt + tools/qa/probe_wait.lua.
 """
@@ -23,11 +25,14 @@ def rb(path: str) -> bytes:
         return f.read()
 
 
-ctb = gzip.decompress(rb(os.path.join(ROOT, "work/atb_module/BATTLE.X"))[8:])
-retail = rb(os.path.join(ROOT, "work/r06g_engine.bin"))
 sac = gzip.decompress(rb(os.path.join(ROOT, "work/sac_tree_d1/BATTLE/BATTLE.X"))[8:])
 POOL, ENGINE = 0x532F4, 342188
-assert len(ctb) == len(retail) == len(sac) == ENGINE
+if rule != "waitfix":
+    # The retired CTBplus module (work/atb_module) is no longer a repo input; only
+    # the merge-era rules read it. waitfix - the shipped rule - needs only SAC.
+    ctb = gzip.decompress(rb(os.path.join(ROOT, "work/atb_module/BATTLE.X"))[8:])
+    retail = rb(os.path.join(ROOT, "work/r06g_engine.bin"))
+    assert len(ctb) == len(retail) == len(sac) == ENGINE
 
 if rule == "current":
     merged = bytes(

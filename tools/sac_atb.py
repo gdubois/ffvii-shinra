@@ -125,7 +125,7 @@ if __name__ == "__main__":
                 f"merged font sha1 {hashlib.sha1(font).hexdigest()[:12]}"
             )
 
-        # CTB Wait fix (work/ctb-wait-findings.md; verified menu-hold in work/qa_wf1):
+        # CTB Wait fix (record: docs/history.md, v1.5.0 section):
         # SAC's native Wait-mode jump table at 0x1B0 routes the main command menu (id 1)
         # to the no-pause stub 0x800a38b0 while every submenu routes to the pause stub;
         # retarget entry 1 to 0x800a38ac so Wait freezes the battle clock on ANY open
