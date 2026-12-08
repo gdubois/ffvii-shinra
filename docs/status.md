@@ -13,6 +13,16 @@ The earlier tooling-only releases that briefly carried the numbers v1.5.0 and v1
 sets rebuilt, gates green, menu-hold QA run on the shipped disc-1 images. Hashes, sizes, apply
 commands and the two expected-output tables: README "Release". Each `.cue` names its own `.bin`.
 
+Scope note (2026-12-08, user question): v1.5.0 carries SAC's native ATB + the one-word Wait-mode
+fix + the BATINI damage cap - **not** RoSoDude's "Comprehensive ATB Enhancement" module changes
+(the animation-start/full-ATB pause rule, Haste 1.5x, battle-speed timer scaling, the
+"CTB Wait Addon"). That module was merged in v1.0.0-v1.3.x but is unusable on SAC's battle assets:
+it black-stalls at the first battle load when loaded, and in v1.4.0 it never loaded at all (stale
+pair) - so its behaviour was never active in any shipped release; every playtest saw SAC native.
+That is why v1.5.0 retired the merge and fixed SAC's own Wait routing instead. Selectively
+porting individual hunks (e.g. the Haste multiplier, timer tables) is a separate RE+QA project;
+the whole-module route is proven dead on SAC's battle assets.
+
 ## Gates that stay green
 
 - After any image build, in this order: `tools/verify_kernel.py` per disc (must print `1680/1680`),
