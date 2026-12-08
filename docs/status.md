@@ -1,6 +1,6 @@
 # status - ffvii-shinra (current, 2026-12-08)
 
-**v1.7.0: the CTB Wait fix shipped.** Root cause found by RE + headless QA: SAC's native
+**v1.5.0: the CTB Wait fix shipped.** Root cause found by RE + headless QA: SAC's native
 Wait-mode pause is a 28-entry jump table at BATTLE.X file 0x1B0 (guest 0x800A01B0), and entry 1
 (the main command menu) shipped pointing at the no-pause stub - that is the bug the 2026-12-07
 playtest hit (time flowed with the main menu open; submenus paused because they carry pause ids).
@@ -8,7 +8,8 @@ The fix retargets that one word to the pause stub 0x800A38AC; `tools/verify_fina
 image and prints the engine diff. The CTBplus whole-module merge is retired (it black-stalls at
 the first battle load on SAC's battle assets and never loaded in the shipped images, so the
 playtest saw SAC native behaviour); `tools/sac_atb.py` now patches SAC's own engine in place.
-v1.5.0 and v1.6.0 stay withdrawn (they shipped no fix; their commits stay in history). Both patch
+The earlier tooling-only releases that briefly carried the numbers v1.5.0 and v1.6.0 stay withdrawn
+(they shipped no fix; their commits stay in history); v1.5.0 is reused for this fix release. Both
 sets rebuilt, gates green, menu-hold QA run on the shipped disc-1 images. Hashes, sizes, apply
 commands and the two expected-output tables: README "Release". Each `.cue` names its own `.bin`.
 
@@ -44,14 +45,14 @@ commands and the two expected-output tables: README "Release". Each `.cue` names
 - On-screen QA of the disc 2 and disc 3 field wording and of the Wait fix in their battles:
   needs a save state or memory card from the user's playthrough; proven only at the image level
   (`verify_field_text`, `verify_final` - all three discs carry the same engine word).
-- The user's own playtest of v1.7.0: the fix is proven headlessly on disc 1; "wait feels right
+- The user's own playtest of v1.5.0: the fix is proven headlessly on disc 1; "wait feels right
   in real play" is the user's verdict to give.
 
 ## Where the detail lives
 
 `docs/history.md` - the whole phase log: the Chicago font swap, the R06g color port, the damage-cap
 BATINI port, `psxkit` as its own submodule, the kernel wording pass, the field wording pass and its
-window growth, the drafting queue, both earlier releases, the color-coverage fix, and the v1.7.0
+window growth, the drafting queue, both earlier releases, the color-coverage fix, and the v1.5.0
 CTB Wait section (root cause, wrong turns kept, verification chain).
 `work/color-audit.md` - the color audit: findings F1-F10, the fix, the rebuild gates.
 `docs/skill-gotchas.md` - the PS1/ff7tools/emulator traps worth remembering.

@@ -944,7 +944,7 @@ Tooling that landed with this finding (no image rebuilt):
   clock and the waitfix targeted the wrong menu id; if they still flow, the gate is not the pause
   mechanism on this layout and the real one must be found by RE.
 
-## v1.7.0: the CTB Wait fix - root cause, verification, integration (2026-12-08, late)
+## v1.5.0: the CTB Wait fix - root cause, verification, integration (2026-12-08, late; v1.5.0 reuses the number of a withdrawn tooling-only release)
 - The user's playtest (2026-12-07): ATB mode = Wait, but the main command menu left the battle
   clock running (enemies kept acting); submenus paused. Root cause found in RE, and it is not in
   the CTBplus module: SAC's native Wait-mode pause is a 28-entry jump table at BATTLE.X file

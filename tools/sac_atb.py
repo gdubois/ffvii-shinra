@@ -6,7 +6,7 @@ images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
 Engine change (342188 B): that disc's SAC engine plus ONE retargeted word - SAC's native
 Wait-mode jump table (0x1B0) sends the main command menu (id 1) to the no-pause stub;
 entry 1 points at the pause stub 0x800a38ac instead, so Wait mode freezes the battle
-clock on any open menu, the way submenus already do (docs/history.md, v1.7.0 section:
+clock on any open menu, the way submenus already do (docs/history.md, v1.5.0 section:
 gateforce control + menu-hold verification). The CTBplus module is deliberately NOT grafted:
 it black-stalls at the first battle load on SAC's battle assets and never loaded in
 the shipped images, so players saw SAC native behaviour (history 2026-12-08).

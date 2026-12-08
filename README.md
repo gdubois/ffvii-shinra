@@ -17,11 +17,12 @@ by the user to their own legally obtained SAC v1.0.5 images.
 
 Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (both sets). **Set B** (the
 `-r07-` files) is the full build: set A's stack plus the R07 kernel and field wording. **Set A**
-keeps SAC's own wording. v1.7.0 rebuilds both sets with the CTB Wait fix: in Wait mode the battle
+keeps SAC's own wording. v1.5.0 rebuilds both sets with the CTB Wait fix: in Wait mode the battle
 clock now freezes while any menu is open. Before, only the submenus paused - the main command menu
 (Attack/Magic/...) left the clock running and enemies kept acting (user playtest 2026-12-07; root
-cause and proof: history, 2026-12-08). v1.5.0 and v1.6.0 were tooling-only releases, withdrawn on
-2026-12-08 (tags and releases deleted); v1.7.0 is what they were building toward. The fix is one
+cause and proof: history, 2026-12-08). Two tooling-only releases briefly carried the numbers
+v1.5.0 and v1.6.0 and were withdrawn on 2026-12-08 (tags and releases deleted); v1.5.0 is reused
+for the fix release they were building toward. The fix is one
 word in place in the battle engine; the disc names changed, so sizes and sha1s differ from v1.4.0
 - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
@@ -56,7 +57,7 @@ patched disc against the expected `.bin` sha1:
 | 2 | 728,122,752 | `de4f7ab9c49dc3ae054670aa99fec1a8cd9c8065` |
 | 3 | 656,365,584 | `d0b874188b3b0298193ffec5c49744dffb28c3ad` |
 
-Set A's expected output (v1.7.0: the Wait fix in place; re-verified: applying those three deltas
+Set A's expected output (v1.5.0: the Wait fix in place; re-verified: applying those three deltas
 reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
