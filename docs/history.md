@@ -986,3 +986,10 @@ Tooling that landed with this finding (no image rebuilt):
  clean (`work/qa_relb1`, `work/qa_rela1`): all 11 shot pairs PAUSED across f19200-f25800 while the
  probe reads `menu=0001 mode=0002` - command menu open, Wait mode - on every logged frame, and
  smoke ok. The fix is proven in the shipped bytes, not only the test build.
+- Why the shipped engine sha1s split d1/d2 from d3: the SAC bases themselves differ there.
+  d1/d2 carry a byte-identical SAC engine (92970ea71a6b); d3's SAC engine (857e3d1c31d0) is
+  the same 342,188 B but differs in 75 bytes in two regions (0x48d78-0x48df5, 0x4f5a8-0x4f5ae):
+  d3 fills a small battle-data table (offset/size records) that d1/d2 leave zeroed - disc-3
+  content, upstream in SAC, not something our build introduces. All three SAC bases carry the
+  same buggy word 0x800a38b0 at 0x1b4 and the fix is the same one word on each, so every image
+  is "its own SAC + 0x1b4" and verify_final prints exactly that offset per disc.
