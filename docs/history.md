@@ -854,3 +854,135 @@ Tooling that landed with this finding (no image rebuilt):
 - Gap found on the way: `docs/re/atb.md` is referenced by `tools/sac_atb.py`, `tools/retail_ctb.py`
   and `tools/dmgcap.py` but is not in the repository; the sha1 pins and rule names inside those
   tools are the surviving documentation.
+
+## The wait gate is dead code; the confound was the mode byte (2026-12-08, later)
+- The harness boots with no memory card, so the ATB mode halfword at 0x800F7DAA stays 0x0000:
+  every hold verdict before this day ran outside Wait mode. `tools/qa/probe_wait.lua` now forces
+  mode=2 every frame after F6000; the logs show the stick (`mode=0002` for the whole battle).
+- With Wait forced, `codeonly` (engine `8513431952cf`, gate present at 0x3868) still flows through
+  the whole 6000-frame menu-open hold (`work/qa_w_code`), same ambient chunk set as the vanilla
+  control (`work/qa_w_base`): the gate does not fire even in Wait. The earlier "inert" verdict was
+  right, for a stronger reason than suspected.
+- Caller scan, whole disc tree (`work/sac_tree_d1`): no `j`/`jal` word targeting [0x3800,0x3900),
+  no absolute word 0x800A3868, no `ori reg,reg,0x3868` in sac, retail or the module itself. The
+  pause-check subroutine is unreachable dead code on every engine, SAC layout included.
+- The 21 code sites reading the menu halfword at 0x800F3896 (`lh` imm 0x3896, 0x3880..0x41108) all
+  see 0x8d09 in field and battle alike: 0x3896 is not the live menu-state address on this layout.
+  The live submenu-pause mechanism reads something else; RE of that mechanism is the open task.
+- Withdrawn releases: the user deleted the v1.5.0 and v1.6.0 tags and releases on 2026-12-08 -
+  they shipped no fix. The published assets remain v1.4.0.
+
+## The gate is called; the "dead code" verdict was an endianness artifact (2026-12-08, later)
+- Every `.X` member on these discs is a gzip container (`[8:]` gunzips to the 342,188 B engine),
+  and the engine's code words are **little-endian** in both file and RAM (PS1 native). Big-endian
+  tools silently produce garbage here: capstone needs `CS_MODE_LITTLE_ENDIAN`, and any word scan
+  must unpack `<I`. The 2026-12-08 "the pause-check subroutine is unreachable dead code" verdict
+  came from a big-endian scan and is withdrawn.
+- Little-endian-aware caller scan (`j`/`jal` words into [0x3828,0x3900)): offset 0x3948 holds
+  `jal 0x800A3828` in sac, retail, the CTBplus module and the merged engine alike (plus a JAL into
+  0x38FC at 0x39418). The gate function runs; it is not dead.
+- Caller (0x38FC): sets bit0 of the halfword at 0x800F7DE8, calls the gate, branches to the hold
+  path at 0x800A3BE8 when the gate returns nonzero.
+- The gate (module bytes at 0x3868, which the merge writes over SAC/retail-identical native code):
+  returns 1 when mode@0x800F7DAA == 2 and the menu halfword@0x800F3896 >= 0 and not
+  (submenu@0x8015248E == menu|7), or through its timer term (`0x800F39E4`, `0x801083D0&3`).
+  The native code it replaced: mode==2 and menu < 28 -> jump table at 0x800A01B0[menu], 28 entries
+  pointing at 0x38AC or 0x38B0 (sac == retail there, byte for byte).
+- `work/qa_w2d` state labels were wrong and its log columns read the wrong offsets: f021000 is the
+  menu **closed** (menu halfword 1) and f024000 the **main menu open** (0); the old probe forced
+  Wait at 0x80003ED5 instead of 0x800F7DAA, so its `mode=0002` column was its own write. The
+  menu halfword at 0x800F3896 is a live runtime variable (1 closed / 0 main-menu-open in those
+  dumps), so the earlier "0x8d09 everywhere" reading was also offset confusion.
+- Merged-engine reconstruction verified: the shipped image's engine == SAC bytes with the module
+  delta below POOL 0x532F4 applied (sha1 85f6ed0886b6), loaded at 0x800A0000. The qa_w2d RAM copy
+  differs from it in ~1.8 KB whose bytes equal SAC's, i.e. that run executed a gate-free build;
+  verdicts drawn from qa_w2d say nothing about the shipped image.
+
+## Correction: w39 did not reproduce the bug; the menu was closed the whole window (2026-12-08, evening)
+- The earlier same-day note ("w39 reproduced: time flows with the menu open") was wrong. The menu
+  halfword at 0x800F3896 reads 1 = closed and 0 = main menu open (confirmed by `work/qa_w32`, which
+  logs 3896=1 at f22000 then 3896=0 at f27300). w39 logged `menu=1` for its entire f20000-f26000
+  window, so the menu was CLOSED the whole time; "chunks 02/03 changing" was the battle clock
+  running with no menu open, which is correct native behaviour, not the defect. The route's menu
+  input (the `12 cross` hold) lands at ~f26880, after w39's sampling window ended. w39 proves
+  nothing about the menu-open pause.
+- What w32 does show (the one run that sampled across the menu opening): 3896 goes 1 (closed) ->
+  0 (main menu open, f27300) -> 65535 (f27900) -> 1 (f28400). So 0x3896 is a live menu-state word
+  on this layout, and the "constant 0x8d09 / dead address" readings were probes that never reached
+  battle or read the wrong offset.
+- `work/qa_w40` (the `current`/merged image, sha1 85f6ed0886b6, carrying the module's gate bytes at
+  0x3868): black-stalls at the first battle load on the QA emulator - zero frames logged. The merged
+  image cannot be verified here; matches the `fullmod` stall, so the cause is the module on SAC's
+  battle assets, not the merge.
+- Gate code comparison (little-endian, capstone): SAC and R06g retail carry byte-identical native
+  gate code at 0x3868 (mode==2 and menu<28 -> jump table 0x800A01B0[menu]); the CTBplus module
+  rewrites it from 0x3888 (bltz + the 0x8015248E submenu check -> return 1 on any open menu). The
+  merge delivers the module's gate bytes into the image (current[0x3888] == ctb[0x3888], !=
+  sac[0x3888]), so production carries the "pause on any menu" gate - but it stalls before it runs.
+- Next: `work/qa_w43` samples chunks AND the menu word every 15 frames across f25000-f31500 on the
+  waitfix image, to capture the menu-open period and see whether the battle clock freezes while
+  3896==0. That is the actual reproduction test.
+
+## w43: the clock never freezes in any menu state; native pause-table mapped (2026-12-08, late)
+- `work/qa_w43` (waitfix image, chunks + menu word every 15 frames across f25000-f31500) captured
+  the menu-open period for the first time: menu goes 1 -> 0 at f27180, 0 -> 65535 at f27795,
+  65535 -> 1 at f28305. Across the whole run, 433 of 434 samples show chunks 01/02/03 changing
+  (the one empty sample is the first, with no previous). The battle clock never freezes - not while
+  the menu is open (menu=0), not in the 65535 state, not when closed. So on the waitfix image the
+  table retarget produces no observable pause in any menu state.
+- Native Wait-mode jump table at 0x800A01B0 (28 entries, little-endian), target 0x800A38AC = the
+  pause stub (`ori $s0,1` then OR the summon result), 0x800A38B0 = the no-pause stub (`jal` the
+  summon check, $s0 stays 0). PAUSE ids: 0, 4, 5, 6, 7, 8, 24, 26, 27. No-pause ids: 1, 2, 3,
+  9-23, 25. The user's report (main menu flows, target-select submenu pauses) matches: the main
+  command menu is a no-pause id (waitfix assumed 1) and target-select is a PAUSE id.
+- Tension to resolve: menu=0 is itself a PAUSE id, yet w43's clock flowed during menu=0. Either the
+  gate is not consulted on this layout, the gate's return value does not stop the clock, or the
+  chunk-01/02/03 hash is not a clean battle-clock signal (it may include always-animating state).
+- Decisive test running: `work/probe_gateforce.bin` patches the gate so that whenever mode==2 it
+  jumps straight to the pause stub (0x387C := `j 0x800A38AC`, engine sha1 3267b5451920). `work/
+  qa_w44` runs the same hold-open probe on it. If the chunks freeze, the gate does control the
+  clock and the waitfix targeted the wrong menu id; if they still flow, the gate is not the pause
+  mechanism on this layout and the real one must be found by RE.
+
+## v1.7.0: the CTB Wait fix - root cause, verification, integration (2026-12-08, late)
+- The user's playtest (2026-12-07): ATB mode = Wait, but the main command menu left the battle
+  clock running (enemies kept acting); submenus paused. Root cause found in RE, and it is not in
+  the CTBplus module: SAC's native Wait-mode pause is a 28-entry jump table at BATTLE.X file
+  0x1B0 (guest 0x800A01B0), consulted only when ATB mode@0x800F7DAA==2 and menu-index<28.
+  Entry -> 0x800A38AC = pause stub (`ori $s0,1`); entry -> 0x800A38B0 = no-pause stub. The main
+  command menu is menu-index 1, which SAC points at the no-pause stub - that is the bug.
+  Submenus carry pause ids, which is why target-select already paused (user-confirmed).
+- Evidence (headless, shot-based, `tools/qa/`): the gateforce control (gate patched to jump
+  straight to the pause stub whenever mode==2; `work/qa_gf1`) holds the clock 123/123 PAUSED with
+  the menu open and a byte-identical window across f26000->f31000 - the native pause mechanism
+  works, the routing was missing. The vanilla SAC control (`work/qa_van1`): 153/153 FLOW, HP
+  269->92 across the menu-open window - the bug reproduces. The fix (`work/qa_wf1`, probe
+  `tools/qa/probe_wait.lua`, route `tools/qa/route_menu_hold.txt`): menu-open hold f19000->f26000
+  with the HP-digit band static (0 px across the window, probe `pause=0001`, the gauge's own
+  label reads WAIT); the menu-closed stretch flows (label TIME); resume-on-close releases the
+  latch (f26640) and re-latches on reopen (f27120).
+- Wrong turns, kept so they are not retried: (1) a `menupause` rule keyed off 0x800F3894 - that
+  word is not a clean menu-open indicator (the run `work/qa_mp1` diverged and froze in a
+  non-menu state); (2) the w43 "clock never freezes" reading - its chunk band included the
+  blinking LIMIT gauge and the menu cursor (false FLOW on a frozen clock) and its menu-halfword
+  polarity was inverted; the corrected probe reads 0x800F3896 as 1 = menu open, 0/FFFF = closed.
+  `tools/qa/flow_check.py` takes the HP-digit band `--band 112,174,180,194` for exactly this
+  reason, and `--expect-paused/--expect-flow` turn the verdict into a gate.
+- The CTBplus whole-module merge is retired: it black-stalls at the first battle load on SAC's
+  battle assets (the `fullmod`/`current` lineage, `work/qa_w40`), and in the shipped v1.4.0
+  images it never loaded at all (stale pair), so the playtest saw SAC native behaviour. The fix
+  is one word in SAC's own engine: Wait-mode table entry 1 (file 0x1B4) 0x800A38B0 -> 0x800A38AC,
+  asserted before writing. All three discs carry the same no-pause word at 0x1B4; disc 3's engine
+  otherwise differs from discs 1/2 upstream in SAC itself (SAC engine sha1 857e3d1c31d0 vs
+  92970ea71a6b, container 129,678 B vs 129,603 B).
+- Integration: `tools/sac_atb.py` patches the engine in place - the module merge, the
+  `work/atb_module` input and the ALT_GATE asserts are gone; release stems renamed
+  "... + CTB Wait fix + ..." so the disc names state the fix. `tools/verify_final.py` proves the
+  on-disc engine equals SAC + the retarget and prints the diff offsets. `tools/qa/flow_check.py`
+  (+ `tools/tests/test_flow_check.py`) is the tested verdict tool; `tools/qa/` keeps the probes
+  and routes the RE used. Old-stem images are deleted from the output folders so the `*[Disc N]`
+  globs match exactly one image per disc again.
+- Shipped-image QA (both sets, disc 1, on the fixedc'd release images): the menu-hold route runs
+ clean (`work/qa_relb1`, `work/qa_rela1`): all 11 shot pairs PAUSED across f19200-f25800 while the
+ probe reads `menu=0001 mode=0002` - command menu open, Wait mode - on every logged frame, and
+ smoke ok. The fix is proven in the shipped bytes, not only the test build.

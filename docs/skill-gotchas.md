@@ -258,3 +258,27 @@
   load on this emulator with the probe log frozen at ~F18000-F18060 and the run hitting its wall
   timeout (exit 124); the vanilla SAC base completes the same route. A frozen probe log at that
   frame is the stall signature, not a slow load.
+- `emu.py --emu` must be an absolute path (`realpath`): the emulator is spawned with a different
+  cwd, so a relative `--emu` dies with `FileNotFoundError` before the run starts, after the disc
+  has already been packed.
+- PS1 engine code on these discs is little-endian in file and RAM. Big-endian disassembly or
+  word scans of BATTLE.X produce plausible garbage (a `jal` that "doesn't exist", instructions
+  that decode to nonsense). capstone: `CS_MODE_LITTLE_ENDIAN`; word scans: `struct.unpack("<I",…)`.
+- On this WSL box the PCSX-Redux AppImage cannot be FUSE-mounted and `emu.py`'s tools/ lookup
+  wants `pcsx-redux.exe`; launch the extracted copy with an absolute path:
+  `--emu "$(realpath tools/pcsx/squashfs-root/usr/bin/pcsx-redux)"`.
+
+## CTB Wait: the pause is one jump-table word, and bands lie (2026-12-08)
+- SAC's Wait-mode pause is a 28-entry jump table at BATTLE.X file 0x1B0 (guest 0x800A01B0),
+  consulted when ATB mode@0x800F7DAA==2. Entry 1 (the main command menu) shipped pointing at the
+  no-pause stub 0x800A38B0, so Wait "does nothing" on the main menu while submenus pause. The fix
+  retargets that one word to the pause stub 0x800A38AC; `tools/verify_final.py` pins it per image.
+  Do not graft whole third-party battle engines (CTBplus) onto SAC's assets: they black-stall at
+  the first battle load (history, 2026-12-08).
+- `flow_check` bands: the LIMIT gauge (x~280-310, y~176-181) blinks whenever Limit is ready and
+  the command-menu cursor blinks too - a naive status-window band reports false FLOW on a frozen
+  clock. Use the HP-digit band `112,174,180,194`, or compare the window start-vs-end.
+- The menu halfword 0x800F3896 reads 1 with the command menu open and 0/FFFF closed (corrected
+  probe). An earlier probe reading it inverted sent the w43 analysis chasing a non-bug.
+- `work/` is gitignored: a finding that must survive the clone lives in `docs/history.md`, not in
+  a `work/*.md` - and nothing tracked may reference a `work/` path as its record.

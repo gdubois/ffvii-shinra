@@ -1,13 +1,15 @@
 r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own bytes.
 
 Per disc, reading only the OUTPUT image (never a cached layout):
-1. `BATTLE/BATTLE.X` inflates to the merged engine = the disc's SAC engine with CTB
-   Wait Plus's bytes wherever CTB differs from retail below the battle string pool
-   (`POOL`), SAC's pool kept whole - so CTB is provably applied without reverting SAC's
-   battle text.
+1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus exactly one retargeted
+   word: the native Wait-mode jump table entry 1 (0x1B4, the main command menu) points
+   at the pause stub 0x800a38ac instead of the no-pause stub 0x800a38b0, so Wait
+   freezes the battle clock on any open menu (the CTB Wait fix; root cause, evidence and
+   verification: docs/history.md, 2026-12-08 entries).
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
-3. Every colored `FIELD/*.DAT` under `work/color_dats/d<N>` occurs byte-identical.
+3. Every colored `FIELD/*.DAT` under the set's pool (`DATBASE`, default
+   `work/colorfix_r07_dats`) occurs byte-identical.
 4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
    to 32000 (4 bytes; see tools/dmgcap.py).
 
@@ -18,7 +20,6 @@ usage: python3 -X utf8 tools/verify_final.py
 """
 
 import glob
-import gzip
 import hashlib
 import os
 import re
@@ -32,7 +33,6 @@ import winfont
 
 from psxkit import codecs, iso
 
-POOL = 0x532F4
 ENGINE = 342188
 IMAGEDIR = "archeology_ctb_chicago_color_r07"
 CAP = 32000  # damage limit baked into BATINI.X (tools/dmgcap.py)
@@ -54,11 +54,14 @@ def inflate(blob: bytes) -> bytes:
     return data
 
 
-def merge(sac: bytes, ctb: bytes, retail: bytes) -> bytes:
-    """SAC engine with CTB's bytes wherever CTB differs from retail below POOL."""
-    return bytes(
-        ctb[i] if i < POOL and ctb[i] != retail[i] else sac[i] for i in range(len(sac))
-    )
+def waitfix(sac: bytes) -> bytes:
+    """SAC engine + the CTB Wait menu-hold fix: Wait-mode jump-table entry 1 (the main
+    command menu, 0x1B4) retargeted from the no-pause stub to the pause stub."""
+    out = bytearray(sac)
+    if out[0x1B4:0x1B8] != (0x800A38B0).to_bytes(4, "little"):
+        raise ValueError("Wait-mode table entry 1 is not the no-pause stub 0x800a38b0")
+    out[0x1B4:0x1B8] = (0x800A38AC).to_bytes(4, "little")
+    return bytes(out)
 
 
 def image_files(image: str) -> dict[str, bytes]:
@@ -83,18 +86,16 @@ def check_cue(image: str) -> None:
 
 
 def check_battle(got: dict[str, bytes], disc: str) -> None:
-    """The on-disc battle module must equal the documented SAC+CTB merge."""
+    """The on-disc engine must be SAC's plus exactly the Wait menu-hold retarget."""
     sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
-    ctb = gzip.decompress(read_bytes("work/atb_module/BATTLE.X")[8:])
-    retail = read_bytes("work/r06g_engine.bin")
     engine = inflate(got["BATTLE/BATTLE.X"])
-    if engine != merge(sac, ctb, retail):
-        raise ValueError(f"d{disc}: BATTLE.X is not the SAC+CTB merge")
-    hunks = sum(1 for i in range(POOL) if ctb[i] != retail[i])
+    if engine != waitfix(sac):
+        raise ValueError(f"d{disc}: BATTLE.X is not SAC + the Wait menu-hold fix")
+    diff = [hex(i) for i in range(len(sac)) if sac[i] != engine[i]]
     print(
-        f"d{disc}: BATTLE.X CTB merge OK (engine "
+        f"d{disc}: BATTLE.X Wait fix OK (engine "
         f"{hashlib.sha1(engine).hexdigest()[:12]}, SAC "
-        f"{hashlib.sha1(sac).hexdigest()[:12]}, {hunks} CTB bytes applied)"
+        f"{hashlib.sha1(sac).hexdigest()[:12]}, differs from SAC at {diff})"
     )
 
 

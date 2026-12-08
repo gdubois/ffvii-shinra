@@ -36,20 +36,21 @@ def test_inflate_rejects_a_bad_container() -> None:
         V.inflate(bad)
 
 
-def test_merge_takes_ctb_only_below_the_string_pool() -> None:
+def test_waitfix_retargets_only_table_entry_one() -> None:
     sac = bytearray(V.ENGINE)
-    ctb = bytearray(V.ENGINE)
-    retail = bytearray(V.ENGINE)
-    sac[0x1000] = 3  # CTB differs from retail here -> CTB byte wins
-    ctb[0x1000] = 5
-    sac[0x2000] = 3  # CTB matches retail -> SAC byte kept
-    ctb[0x2000] = 0
-    sac[V.POOL + 0x10] = 7  # in the string pool -> SAC kept even if CTB differs
-    ctb[V.POOL + 0x10] = 9
-    out = V.merge(bytes(sac), bytes(ctb), bytes(retail))
-    assert out[0x1000] == 5
-    assert out[0x2000] == 3
-    assert out[V.POOL + 0x10] == 7
+    sac[0x1B4:0x1B8] = (0x800A38B0).to_bytes(4, "little")  # the no-pause stub
+    sac[0x1000] = 3  # everything else must survive untouched
+    out = V.waitfix(bytes(sac))
+    assert out[0x1B4:0x1B8] == (0x800A38AC).to_bytes(4, "little")  # the pause stub
+    assert out[:0x1B4] == bytes(sac)[:0x1B4]
+    assert out[0x1B8:] == bytes(sac)[0x1B8:]
+    assert out[0x1000] == 3
+
+
+def test_waitfix_rejects_a_moved_table() -> None:
+    sac = bytearray(V.ENGINE)  # entry 1 left zeroed: the table moved
+    with pytest.raises(ValueError):
+        V.waitfix(bytes(sac))
 
 
 def test_check_cue_requires_the_real_name(tmp_path) -> None:

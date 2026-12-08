@@ -1,12 +1,15 @@
-r"""Build a merged BATTLE.X (Shinra Archaeology Cut battle retranslation + CTB Wait Plus
-ATB mod) and insert it into the SAC disc images -> archeology_ctb/.
+r"""Build the CTB Wait-fixed BATTLE.X (Shinra Archaeology Cut battle retranslation + the
+one-word Wait menu-hold fix) and insert it into the SAC disc images -> archeology_ctb/.
 
-SAC and the CTB mod BOTH rewrite BATTLE.X. PPFs are retail-absolute offsets and must
-never touch repacked images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
-Merge rule (engine, 342188 B): base = that disc's SAC engine; take CTB-module bytes
-wherever CTB differs from retail/R06g below the battle string pool (0x532F4) - that is
-all ATB code hunks + timer tables; keep SAC's pool region wholesale (its battle-text
-rewrites; CTB rearranged the same pool with retail-era wording, mixing them corrupts text).
+SAC rewrites BATTLE.X. PPFs are retail-absolute offsets and must never touch repacked
+images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
+Engine change (342188 B): that disc's SAC engine plus ONE retargeted word - SAC's native
+Wait-mode jump table (0x1B0) sends the main command menu (id 1) to the no-pause stub;
+entry 1 points at the pause stub 0x800a38ac instead, so Wait mode freezes the battle
+clock on any open menu, the way submenus already do (docs/history.md, v1.7.0 section:
+gateforce control + menu-hold verification). The CTBplus module is deliberately NOT grafted:
+it black-stalls at the first battle load on SAC's battle assets and never loaded in
+the shipped images, so players saw SAC native behaviour (history 2026-12-08).
 QA: boot + scripted first battle before handing over.
 `--font`: additionally merge the R06g "Chicago" font, read out of work/r06g/R06g-DiscN.bin
 (built by tools/prepare_inputs.py), into INIT/WINDOW.BIN.
@@ -25,7 +28,6 @@ import winfont
 
 from psxkit import codecs, iso
 
-POOL = 0x532F4
 ENGINE = 342188
 OUTDIR = "archeology_ctb"
 FONT = "--font" in sys.argv
@@ -55,12 +57,6 @@ def write_bytes(path: str, data: bytes) -> None:
     """Write `data` to `path`."""
     with open(path, "wb") as f:
         f.write(data)
-
-
-def digest(path: str) -> str:
-    """SHA-1 hex of a file's bytes."""
-    with open(path, "rb") as f:
-        return hashlib.sha1(f.read()).hexdigest()
 
 
 def collect_members(srcdir: str, overlay: str) -> dict[str, bytes]:
@@ -98,39 +94,6 @@ def collect_members(srcdir: str, overlay: str) -> dict[str, bytes]:
 
 
 if __name__ == "__main__":
-    ctb = gzip.decompress(read_bytes("work/atb_module/BATTLE.X")[8:])
-    assert (
-        digest("work/atb_module/BATTLE.X")
-        == "85fdff594041c4add58d79d96cc3d54ee7781368"  # CTBplus (docs/re/atb.md D13)
-    )
-
-    # RoSoDude's "Alternative Wait" pause gate (atb_alternate.asm, "New code (ATB Global
-    # Pause)"): in Wait mode time stops on ANY open command menu (the add-on's docs: "not
-    # just submenus"). The CTBplus module carries it at offset 0x3868 and the merge below
-    # keeps the module's bytes wherever module and retail differ, so it reaches the image;
-    # pin it so a future merge change that drops the gate fails the build instead of
-    # silently shipping the submenu-only table.
-    ALT_GATE = bytes.fromhex(
-        "0F80033C AA7D6394 02000234 0E006214 00000000 0F80033C 96386384 00000000"
-        " 09006004 21800000 1580023C 8E244294 07006334 04004310 00000000 00000000"
-        " 00000000 01001034 A092020C 00000000 25800202 1080033C D0836394 0F80023C"
-        " E439428C 03006330 2B180300 01004228 02004014 25800302 01001034 21100002"
-        " 1400BF8F 1000B08F 1800BD27 0800E003 00000000".replace(" ", "")
-    )
-
-    # retail base = R06g engine 7d9110625aa4
-    if not os.path.exists("work/r06g_engine.bin"):
-        rb = "work/r06g/R06g-Disc1.bin"
-        for p, lba, size, _ in iso.listing(rb):
-            if p.endswith("BATTLE/BATTLE.X"):
-                with open(rb, "rb") as f:
-                    module = iso.read_file(f, lba, size)
-                write_bytes("work/r06g_engine.bin", codecs.gunzip_member(module[8:]))
-                break
-    retail = read_bytes("work/r06g_engine.bin")
-    assert hashlib.sha1(retail).hexdigest().startswith("7d9110625aa4")
-    assert len(ctb) == len(retail) == ENGINE
-
     os.makedirs(OUTDIR, exist_ok=True)
     # the input dir has been caught with stray tmp copies before: only "*Disc *" is a disc
     for binpath in sorted(glob.glob(os.path.join(SACDIR, "*Disc *.bin"))):
@@ -146,6 +109,7 @@ if __name__ == "__main__":
             print(f"d{disc}: {iso.unpack(binpath, tree)} files")
         sac = gzip.decompress(read_bytes(os.path.join(tree, "BATTLE", "BATTLE.X"))[8:])
         print(f"d{disc}: SAC engine sha1 {hashlib.sha1(sac).hexdigest()[:12]}")
+        assert len(sac) == ENGINE, f"d{disc}: SAC engine size {len(sac)} != {ENGINE}"
         if FONT:
             rb = f"work/r06g/R06g-Disc{disc}.bin"
             r06g_window = winfont.read_window(rb)
@@ -161,17 +125,22 @@ if __name__ == "__main__":
                 f"merged font sha1 {hashlib.sha1(font).hexdigest()[:12]}"
             )
 
-        merged = bytes(
-            ctb[i] if i < POOL and ctb[i] != retail[i] else sac[i]
-            for i in range(ENGINE)
-        )
+        # CTB Wait fix (work/ctb-wait-findings.md; verified menu-hold in work/qa_wf1):
+        # SAC's native Wait-mode jump table at 0x1B0 routes the main command menu (id 1)
+        # to the no-pause stub 0x800a38b0 while every submenu routes to the pause stub;
+        # retarget entry 1 to 0x800a38ac so Wait freezes the battle clock on ANY open
+        # menu. One word, gated by SAC's own mode==2 check. The CTBplus module is
+        # deliberately NOT grafted: it black-stalls at the first battle load on SAC's
+        # battle assets and never loaded in the shipped images (history 2026-12-08).
+        merged = bytearray(sac)
         assert (
-            merged[0x3868 : 0x3868 + len(ALT_GATE)] == ALT_GATE
-        ), f"d{disc}: the add-on pause gate did not survive the merge"
-        mod_out = codecs.write_container(merged, 0x741D8, level=9)
+            merged[0x1B4:0x1B8] == (0x800A38B0).to_bytes(4, "little")
+        ), f"d{disc}: Wait table entry 1 is not the no-pause stub 0x800a38b0"
+        merged[0x1B4:0x1B8] = (0x800A38AC).to_bytes(4, "little")
+        mod_out = codecs.write_container(bytes(merged), 0x741D8, level=9)
         print(
-            f"d{disc}: merged module {len(mod_out)} B, engine sha1 "
-            f"{hashlib.sha1(merged).hexdigest()[:12]}"
+            f"d{disc}: BATTLE.X {len(mod_out)} B, engine sha1 "
+            f"{hashlib.sha1(bytes(merged)).hexdigest()[:12]}"
         )
 
         overlay = f"work/{os.path.basename(SACDIR)}_atb_tree_d{disc}"
@@ -198,7 +167,7 @@ if __name__ == "__main__":
 
         # release name is fixed and self-describing, independent of how the base image is named
         stem = (
-            "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01"
+            "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix"
             + (" + Chicago font" if FONT else "")
             + (" + R06g text colors" if DATDIR else "")
             + (" + R07 kernel wording" if MEMBERDIR else "")

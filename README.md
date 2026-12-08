@@ -1,12 +1,13 @@
-# FF7 Shinra Archaeology Cut + CTB Wait Plus + Chicago font + R06g text colors + R07 kernel wording
+# FF7 Shinra Archaeology Cut + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording
 
 Build/integration tools and notes for a PlayStation 7 *Final Fantasy VII* mod stack:
 
-**Shinra Archaeology Cut v1.0.5** (battle/text retranslation) **+ Comprehensive ATB
-Enhancement v1.01 "CTBplus"** (RoSoDude - ATB rework with the CTB Wait addon) **+ the R06g
-"Chicago" UI font** **+ R06g's text colors ported onto SAC's wording** **+ The Reunion 0.7.5 (R07)
-kernel wording for the menu/item/materia text** **+ the ARMs Damage Limit Break (per-hit damage
-9999 -> 32000).**
+**Shinra Archaeology Cut v1.0.5** (battle/text retranslation) **+ a CTB Wait mode that actually
+waits** (SAC's native Wait now freezes the battle clock while any menu is open - one retargeted
+word in the battle engine; the CTBplus module merge that earlier releases carried is retired,
+history 2026-12-08) **+ the R06g "Chicago" UI font** **+ R06g's text colors ported onto SAC's
+wording** **+ The Reunion 0.7.5 (R07) kernel wording for the menu/item/materia text** **+ the
+ARMs Damage Limit Break (per-hit damage 9999 -> 32000).**
 
 No copyrighted material is committed or published here: no disc images, no `.cue`, no
 archives, no game screenshots. The GitHub release carries **xdelta patches only**, applied
@@ -14,17 +15,15 @@ by the user to their own legally obtained SAC v1.0.5 images.
 
 ## Release
 
-Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (set B). **Set B** (the
+Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (both sets). **Set B** (the
 `-r07-` files) is the full build: set A's stack plus the R07 kernel and field wording. **Set A**
-keeps SAC's own wording. v1.4.0 rebuilds both sets on a second color-port pass (more of R06g's
-colors reach the screen), so set A is no longer byte-identical to v1.2.0.
-
-v1.5.0 ships no new assets - the deltas, sizes and hashes below are exactly v1.4.0's. v1.5.0 is a
-repository release: disc-pack correctness and QA-harness fixes. v1.6.0 ships no new assets either:
-the CTB Wait Plus module stays unloaded in the shipped image and this release adds the menu-hold
-QA harness (`tools/qa/`) plus the on-screen verdict on every candidate engine rule - merged and
-fullmod black-stall at the first battle on the QA emulator, codeonly plays but its pause gate
-never fires on the SAC layout (history, 2026-12-08).
+keeps SAC's own wording. v1.7.0 rebuilds both sets with the CTB Wait fix: in Wait mode the battle
+clock now freezes while any menu is open. Before, only the submenus paused - the main command menu
+(Attack/Magic/...) left the clock running and enemies kept acting (user playtest 2026-12-07; root
+cause and proof: history, 2026-12-08). v1.5.0 and v1.6.0 were tooling-only releases, withdrawn on
+2026-12-08 (tags and releases deleted); v1.7.0 is what they were building toward. The fix is one
+word in place in the battle engine; the disc names changed, so sizes and sha1s differ from v1.4.0
+- the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -42,7 +41,7 @@ Apply with [xdelta3](https://github.com/jmacd/xdelta):
 ```
 xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
         sac-ctb-chicago-color-r07-disc1.xdelta \
-       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
+       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
 ```
 
 For set A, swap in `sac-ctb-chicago-color-disc1.xdelta` and drop `R07 kernel wording + ` from the
@@ -53,18 +52,18 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,883,904 | `c8a5c2f85e0aed2ae1000a9b80fadaa908a2de4f` |
-| 2 | 728,106,288 | `d065edc6b17256b868256d9ab3406ca8254b5267` |
-| 3 | 656,349,120 | `34a081c1ae1f1e1973866a722419fad375619b4d` |
+| 1 | 742,900,368 | `33f66845e59b20e0458875c12bde5593e026dcd5` |
+| 2 | 728,122,752 | `de4f7ab9c49dc3ae054670aa99fec1a8cd9c8065` |
+| 3 | 656,365,584 | `d0b874188b3b0298193ffec5c49744dffb28c3ad` |
 
-Set A's expected output (v1.4.0: same sizes as v1.2.0, new colors; re-verified: applying those
-three deltas reproduces these images byte-for-byte):
+Set A's expected output (v1.7.0: the Wait fix in place; re-verified: applying those three deltas
+reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,919,184 | `8a4596e32ce7954ae31601d90fe29a24328be814` |
-| 2 | 728,141,568 | `ae197465279f0ac92477e887df984eed808f85d1` |
-| 3 | 656,384,400 | `d164b5ef9d9b1cc6d0fdfa342029d2cbe75f8176` |
+| 1 | 742,923,888 | `6ebb8f04adbcbcf304462071294c618a0245635a` |
+| 2 | 728,146,272 | `b60258bc80b2e0d91c5ce9b845f0558f7673da43` |
+| 3 | 656,389,104 | `bb4e0613831e8314995606c45f2968c1e86268fa` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
@@ -72,8 +71,8 @@ each carries its own FIELD members, with the same per-disc result: 476 maps rewo
 strings replaced (620 already matched), 2,385 of them with drafted shorter wording, 41 accepted
 only because a field window may grow by up to 32 px, and 6,969 color macros (`{BLUE}item{WHITE}`,
 `{YELLOW}name{WHITE}`) carried across onto the new wording. SAC ships the same field wording on every
-disc, which is why one drafted table covers all three. The set-B `.bin` byte sizes are 15 sectors
-smaller than set A's because that is what the current pack writes; the sha1 values are the check.
+disc, which is why one drafted table covers all three. The set-B `.bin` byte sizes are 10 sectors
+smaller than set A's on every disc - what the current pack writes; the sha1 values are the check.
 `tools/fixedc` has normalized the four error-detection sectors per disc that the hack-9352 base
 carries, so these hashes are what a user who patches their own retail disc should see.
 
@@ -87,19 +86,24 @@ wording is proven at the image level instead: `tools/verify_field_text.py` decod
 out of each finished image and they match the wording the build was fed. The v1.3.0 comparison still
 holds for disc 1: against a same-session control run of the v1.2.0 disc, frames are pixel-identical
 except inside the text boxes, and from the first battle on the runs land at different
-beats, because a reworded dialog box stays up a different number of frames (`docs/status.md`).
+beats, because a reworded dialog box stays up a different number of frames (`docs/status.md`). The
+CTB Wait fix has its own on-screen gate: the menu-hold route (`tools/qa/route_menu_hold.txt`)
+opens the command menu in the first battle and holds it while `tools/qa/flow_check.py` hashes the
+HP-digit band (`--band 112,174,180,194`) across the hold - PAUSED on the shipped disc, FLOW on a
+vanilla control (the detector sees the clock run).
 
 ## What the patch rewrites
 
 478 records per disc, everything else byte-identical to SAC v1.0.5:
 
-- `BATTLE/BATTLE.X` - the author's `CTB Wait modules/CTBplus/BATTLE.X` merged into the
-  disc's own SAC engine (CTB's bytes everywhere CTB differs from retail below the battle
-  string pool `0x532F4`, SAC's string pool kept whole so SAC's battle wording survives).
-  The mod's PPFs are retail-absolute and are never applied to repacked images.
-  CTBplus is a "Plus" build, so its engine bytes also carry the `BATTLE.X` half of the ARMs
-  Damage Limit Break; the matching `BATINI.X` half is not redistributed by the mod.
-- `BATTLE/BATINI.X` - 4 bytes: that other half, ported here (`tools/dmgcap.py`) - the
+- `BATTLE/BATTLE.X` - the disc's own SAC engine plus exactly one retargeted word: the native
+  Wait-mode jump table entry 1 (the main command menu) pointed SAC at the no-pause stub
+  (0x800a38b0); it now points at the pause stub (0x800a38ac), so Wait freezes the battle clock
+  on any open menu - the CTB Wait fix (`tools/sac_atb.py`; `tools/verify_final.py` proves the
+  word in every shipped image). The CTBplus whole-module merge earlier releases carried is
+  retired: it black-stalled on SAC's battle assets and, in the shipped images, never loaded at
+  all (history, 2026-12-08).
+- `BATTLE/BATINI.X` - 4 bytes (`tools/dmgcap.py`): the ARMs Damage Limit Break value - the
   per-entity damage limit `ori $v0,$zero,9999` -> `32000`, same two offsets on every disc.
   USA retail already prints 5-digit damage numbers, so the raised cap displays cleanly.
 - `INIT/WINDOW.BIN` - member-level merge: R06g's font texture + per-char metrics, SAC's
@@ -140,7 +144,6 @@ is involved.
 | SAC v1.0.5 patch | [RHD hack 9352](https://www.romhacking.net/hacks/9352/) | `sac_patch/Final Fantasy VII (Shinra Archaeology Cut).zip` | `tools/prepare_inputs.py` applies `Final Fantasy VII (SAC) (Disc N).xdelta` with xdelta3 -> `work/sac/` |
 | Beacause Canon + Chicago (R06g) | [thereunion.live/patch](https://thereunion.live/patch) | `beacause_patch/[R06g] Beacause Canon + Chicago (08-06-2021).7z` | its `CD{N}.xdelta` applied to retail -> `work/r06g/`; the Chicago font source (merged font sha1 `4757dded24f7`) |
 | The Reunion 0.7.5 (R07) PC patch | [thereunion.live/patch](https://thereunion.live/patch) | `R07_5_pc_patch/BASE/New_Translation/text/` | `tools/r07_kernel.py` reads `Kernel2.txt` (one `# section` per PS1 kernel table) as the wording corpus; nothing else from that patch is used |
-| Comprehensive ATB Enhancement v1.01 | the CTB mod thread | `ctb_plus_patch/` | `Source Files/CTB Wait modules/CTBplus/BATTLE.X` (sha1 `85fdff594041...`) copied to `work/atb_module/`; `sac_atb.py` asserts that sha1 |
 | `ff7tools` (ISC, Christian Bauer) | the author's release | `tools/ff7tools/` | `untrans` / `trans`, used by the color port and by the kernel wording pass |
 | `xdelta3` | github.com/jmacd/xdelta (autotools build) or your package manager | on `PATH`, else `tools/xdelta3` | applying the SAC/Beacause deltas, and the release deltas |
 | PCSX-Redux + PS1 BIOS (QA only) | `python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios` | `tools/pcsx/`, `tools/bios/` | scripted route QA (`tools/routes/`) |
@@ -151,8 +154,6 @@ Python: `py7zr` (archive extraction). Checks: `pytest`, `ruff`, `mypy` (search p
 
 ```
 python3 -X utf8 tools/prepare_inputs.py        # retail + SAC, retail + Beacause -> work/{sac,r06g}
-7z e -y -o work/atb_module "ctb_plus_patch/<archive>.zip" \
-   "Source Files/CTB Wait modules/CTBplus/BATTLE.X"
 PYTHONPATH=psxkit python3 -m psxkit unpack "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/color_tree_dN
 tools/ff7tools/untrans "work/sac/Final Fantasy VII (SAC) (Disc N).bin" work/sac_dumps_dN
 tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 min per disc
@@ -185,11 +186,10 @@ python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios  
 python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
 ```
 
-`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`) and asserts the CTB module sha1, the
-merged engine `85f6ed0886b6`, the merged font `4757dded24f7`, and byte equality of `BATTLE.X`,
+`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), asserts the Wait-mode table word is the
+no-pause stub before retargeting it, merges the font, and checks byte equality of `BATTLE.X`,
 `BATINI.X`, `WINDOW.BIN`, every collected `.DAT` and every `--members` file against the finished
-image. `DMGCAP` is the damage limit written into `BATINI.X` (default 32000; `DMGCAP=8` makes the
-causal-test disc from `docs/status.md`).
+image. `DMGCAP` is the damage limit written into `BATINI.X` (default 32000).
 
 Required before hashing or shipping: build `tools/fixedc.c` and run it over the images - the base
 carries 4 bad-EDC sectors per disc, and after the repair the discs hash to the table under
@@ -221,7 +221,6 @@ every push, so the hook is not the only guardrail.
 ## Credits
 
 - Shinra Archaeology Cut v1.0.5 - the SAC team.
-- Comprehensive ATB Enhancement v1.01 + CTB Wait Addon - RoSoDude.
 - Chicago UI font as shipped in the R06g / Beacause Canon patch.
 - The Reunion 0.7.5 - the Reunion team; its PC `Kernel2.txt` is the kernel wording corpus.
 - `ff7tools` - Layte (ff7tools PSX translation toolchain).

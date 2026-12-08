@@ -15,7 +15,7 @@ set -e
 export PYTHONPATH=psxkit
 cd /mnt/d/ai_workbench/translate/ffvii-shinra
 d=$1; shift
-NAME="Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait Plus v1.01 + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)"
+NAME="Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)"
 export REL="archeology_ctb_chicago_color_r07/$NAME[Disc $d].bin"
 export DST="work/rel_field_d$d" TREE="work/field_tree_d$d" CHANGED="work/field_changed_d$d"
 

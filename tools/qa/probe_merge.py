@@ -1,6 +1,6 @@
 """QA: pack disc 1 with a candidate BATTLE.X engine rule, for menu-hold QA.
 
-rule = current | mirror | codeonly | hooks | fullmod (docs/history.md CTB sections)
+rule = current | mirror | codeonly | hooks | fullmod | waitfix (docs/history.md CTB sections)
 Writes work/<out>.bin + .cue; run it with the skill's scripts/emu.py and
 tools/qa/route_menu_hold.txt + tools/qa/probe_wait.lua.
 """
@@ -54,6 +54,15 @@ elif rule == "hooks":
             s <= i < s + l for s, l in skip
         ):
             merged_b[i] = ctb[i]
+    merged = bytes(merged_b)
+elif rule == "waitfix":
+    # sac base, no module: SAC's own Wait-mode jump table (0x1B0) sends the
+    # main command menu (id 1) to the no-pause stub; retarget id 1 to the
+    # native pause stub 0x800a38ac so Wait pauses on any open menu, the way
+    # the submenus already do. One word, Wait-mode gated by the native check.
+    merged_b = bytearray(sac)
+    assert merged_b[0x1B4:0x1B8] == (0x800A38B0).to_bytes(4, "little"), "table moved"
+    merged_b[0x1B4:0x1B8] = (0x800A38AC).to_bytes(4, "little")
     merged = bytes(merged_b)
 elif rule == "fullmod":
     # the author's module as-is, self-consistent mod layout; cost = SAC's
