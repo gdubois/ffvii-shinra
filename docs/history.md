@@ -790,3 +790,67 @@ Tooling that landed with this finding (no image rebuilt):
 - The rebuilt images live in `work/rebuilt_v15_hold/` as stall evidence; the canonical directories
   were restored from the published deltas and match the README tables sha1-for-sha1. After
   publishing, `check_release --roundtrip` and `--github v1.5.0`: 6 images, 6 deltas, 0 mismatches.
+
+## Re-deriving the CTB merge against SAC (2026-12-08)
+- Scattered-hunk classification (mod vs retail, below the pool, outside the mod block
+  0x3000-0x3A00 and the three relocated table regions): 592 hunks / 992 B. Half are no-ops -
+  sac already carries the mod's bytes there (0x0da28-0x0dab2, 0x09334, 0x22f3c/4c, 0x432xx,
+  0x531xx strings). The rest split into layout tables (0x47d50-0x48d70: 16-bit code-offset
+  table with sac = retail-0xb and mod = retail+0x70; plus 0x13d50, 0x1b81c/0x1b86c and the
+  mod-filled slots 0x48d78-0x48df5, 0x4f5a8) and six semantic candidates (0x028cc, 0x0c03c,
+  0x0ea04/0x0ea14/0x0ea1a, 0x22fa4).
+- Why `hooks` stalled: it stamped exactly those scattered pointer hunks with mod-layout values
+  on top of sac's table layout (the three skipped regions were not the stall).
+- Why a per-site rebase is infeasible: the sac-vs-mod shift is not uniform - sac = mod-0x7B does
+  not hold at the 0x47d50 table targets - so mod-layout offsets cannot be translated by a
+  constant, and the table targets would each need their own fixup.
+- Remaining candidates: `fullmod` (the author's module as-is: self-consistent mod layout;
+  documented cost = SAC's 601-byte battle-log pool reverts to retail-era wording, and SAC's
+  battle bugfix block ~0x414A4 plus the table zeros 0x527D8-0x52970 are lost) vs `codeonly`
+  (plays to the end, but its wait wiring and its cross-block call targets are unproven on the
+  sac layout). `ctbbelow` is out: the mod's string table points at mod-layout pool offsets, so
+  sac's pool above the pool would render garbled.
+- Decisive test: menu-hold route (open the command menu, then 6000 frames with no input) under
+  a RAM chunk-hash probe (24 x 32 KiB chunks, FNV-1a over u32 words, logged every 60 frames):
+  flowing battle time keeps chunks changing, wait-on freezes them while the menu is open.
+  Control = the published v1.4.0 set-A disc 1 on the same route. `fullmod` rule added to
+  `work/probe_merge.py`; probe = `work/probe_wait.lua`, route = `work/route_wait_hold.txt`.
+
+## The CTB wait verdict (2026-12-08)
+- Question from the user playtest (with the in-game ATB mode set to Wait): the command menu open,
+  battle time keeps flowing; only submenus pause. Provenance first: the shipped v1.4.0/v1.5.0
+  images never load the CTB module (stale pair, entry above), so what the playtest saw is SAC
+  native behaviour, not a module regression.
+- Harness, now shipped under `tools/qa/`: `probe_merge.py` (engine rules `current`, `mirror`,
+  `codeonly`, `hooks`, `fullmod`; packs disc 1 into `work/<out>.bin`), `probe_wait.lua` (FNV-1a
+  over u32 words of 24 x 32 KiB RAM chunks plus the gate-table words at 0xA3888, logged every 60
+  frames) and `route_menu_hold.txt` (opening, the `4000 up` and `3000 up` walks, then 6000 frames
+  with no input, then a short tail).
+- Battle-load stall matrix on the QA emulator (extracted PCSX-Redux AppImage on WSL2, canonical
+  route `tools/routes/disc1-opening-battle.txt`): vanilla SAC base completes (54 s, final yes) and
+  renders battle and menu; the merged rebuild (engine `85f6ed0886b6`) black-stalls at the first
+  battle (probe log frozen at F18000, the v15a/b evidence); `fullmod` (the author's module as-is,
+  engine `33be9a93a8a7`) stalls at the same point (log frozen at F18060, 900 s timeout, exit 124);
+  `codeonly` (engine `8513431952cf`, pause gate present at 0x3868) completes (73 s) and renders
+  the battle identically to vanilla.
+- Menu-hold verdict: with the command menu open at battle start, `codeonly` and the vanilla
+  control both flow through the whole 6000-frame hold - codeonly HP 261/302 at f021000, 217/302 at
+  f023000, 173/302 at f025500 with enemy attacks, cursor highlight and LIMIT gauge moving under no
+  input; vanilla takes a Machine Gun Fire at f023000 with the menu open. The pause gate never
+  fires on the sac layout: `codeonly`'s wait wiring is inert, the 2026-12-07 suspicion now proven
+  on screen.
+- Route archaeology, recorded so the next probe does not repeat it: the encounter triggers on the
+  post-walk `3000 up` walk, not on any circle input; the command menu auto-opens at battle start;
+  a hold route that stops after the fourth or fifth post-walk input never reaches the battle at
+  all (every shot is the alley), which initially read as "frozen".
+- Chunk hashes alone do not decide freeze: the same ambient chunk set ({01,09,0a,0c,0e,0f,12,13})
+  changes during title, field and frozen-or-flowing battle alike; the shots (HP, cursor, enemy
+  poses) are the verdict.
+- Decision: v1.6.0 ships no image. A CTB Wait image needs either (a) a user playtest of a
+  module-loaded candidate on hardware the battle-load stall does not hit - if it stalls there too,
+  `merged` and `fullmod` are dead on every machine - or (b) RE that wires the pause gate into the
+  sac layout (call sites are scattered hunks; a per-site rebase is infeasible, entry above). The
+  shipped images stay at the module-unloaded v1.5.0 state.
+- Gap found on the way: `docs/re/atb.md` is referenced by `tools/sac_atb.py`, `tools/retail_ctb.py`
+  and `tools/dmgcap.py` but is not in the repository; the sha1 pins and rule names inside those
+  tools are the surviving documentation.

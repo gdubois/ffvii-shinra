@@ -247,3 +247,14 @@
   Probe on an idle CPU or raise `--timeout` past the frame count at the observed fps. A stalled
   game shows as frames *stopping* (emulator at 0% CPU, no new shots) plus a flat final shot - not
   a busy loop.
+- The opening battle triggers on the post-walk `3000 up` walk, not on circle inputs, and the
+  command menu auto-opens at battle start: a QA route that goes silent too early never reaches the
+  battle (every shot is the pre-battle alley), which reads exactly like a freeze. Confirm the
+  battle rendered (HP plate, menu) before reading a hold as a verdict.
+- RAM chunk hashes do not discriminate freeze: the same ambient chunk set changes during title,
+  field walk and battle alike. Judge freeze from the shots (HP, cursor, enemy poses across the
+  hold), hashes only as corroboration.
+- A module-loaded engine (merged or the author's module as-is) black-stalls at the first battle
+  load on this emulator with the probe log frozen at ~F18000-F18060 and the run hitting its wall
+  timeout (exit 124); the vanilla SAC base completes the same route. A frozen probe log at that
+  frame is the stall signature, not a slow load.

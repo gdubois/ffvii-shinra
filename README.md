@@ -20,10 +20,11 @@ keeps SAC's own wording. v1.4.0 rebuilds both sets on a second color-port pass (
 colors reach the screen), so set A is no longer byte-identical to v1.2.0.
 
 v1.5.0 ships no new assets - the deltas, sizes and hashes below are exactly v1.4.0's. v1.5.0 is a
-repository release: disc-pack correctness and QA-harness fixes. The CTB Wait Plus module stays
-unloaded in the shipped image until its merge is re-derived against the SAC base (history,
-2026-12-08): a rebuilt image with the directory pairs fixed passed every image gate but stalls at
-the first battle in PCSX-Redux.
+repository release: disc-pack correctness and QA-harness fixes. v1.6.0 ships no new assets either:
+the CTB Wait Plus module stays unloaded in the shipped image and this release adds the menu-hold
+QA harness (`tools/qa/`) plus the on-screen verdict on every candidate engine rule - merged and
+fullmod black-stall at the first battle on the QA emulator, codeonly plays but its pause gate
+never fires on the SAC layout (history, 2026-12-08).
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
