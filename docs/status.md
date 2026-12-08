@@ -1,14 +1,15 @@
-# status - ffvii-shinra (current, 2026-12-07)
+# status - ffvii-shinra (current, 2026-12-08)
 
-Released **v1.4.0** (`gdubois/ffvii-shinra`, tag `v1.4.0`): the color-coverage fix. `tools/colorport.py`
-gained a second pairing pass (cross-map action labels, lone color codes by content), which lifted
-disc-1 colored speaker labels from 5,554 to 6,007 first lines and cut plain white names from 374 to
-32 - the 32 are faithful to R06g, not misses (`work/color-audit.md` F5/F9). Both patch sets were
-rebuilt on the fixed colors: set A (`archeology_ctb_chicago_color/`) now carries them with SAC's own
-wording - it is no longer byte-identical to v1.2.0 - and set B
-(`archeology_ctb_chicago_color_r07/`) adds the R07 kernel and field wording on top, with 6,969 color
-macros carried onto the replacement wording. Hashes, sizes, apply commands and the two expected-output
-tables: README "Release". Each `.cue` names its own `.bin`.
+Released **v1.5.0** (`gdubois/ffvii-shinra`, tag `v1.5.0`): a tooling and documentation release -
+no new assets; the deltas, sizes and hashes under README "Release" remain those of v1.4.0. What
+lands: `psxkit.iso.pack` patches the directory records the PVD-rooted walk reaches (not stale
+duplicates), keeps a same-size rewrite on its own extent, and syncs `INIT/YAMADA.BIN` pairs;
+`verify_final` gates those pairs; the field-text gate compares color macros per map; `sac_atb`
+reads only `*Disc *.bin` inputs. The rebuilt images (fixed pack) passed every image gate, but the
+QA probe shows the merged CTB module still black-stalls the engine at the first battle on the SAC
+base (history 2026-12-08), so no CTB image ships until the merge is re-derived against SAC.
+Hashes, sizes, apply commands and the two expected-output tables: README "Release". Each `.cue`
+names its own `.bin`.
 
 ## Gates that stay green
 
@@ -40,10 +41,12 @@ tables: README "Release". Each `.cue` names its own `.bin`.
   not from stills - `INIT/YAMADA.BIN` holds (lba, size) pairs the engine resolves by absolute LBA,
   ignoring the ISO directory, and every shipped image still carries the pre-pack BATTLE.X pair, so
   the merged CTB module has never executed (history 2026-12-07, boot table). When forced to load
-  mid-disc it black-stalls at the first battle: the merge itself is broken on the SAC base. Fixing
-  the pairs alone would trade a wrong ATB mode for a stalled battle, so no image is rebuilt until
-  the module merge is re-derived against SAC. `psxkit.iso.pack` now syncs the pairs and
-  `verify_final` gates them; the published v1.4.0 images fail that gate by design until the rebuild.
+  mid-disc it black-stalls at the first battle: the merge itself is broken on the SAC base. The
+  2026-12-08 rebuild on the fixed pack passed every image gate, and its QA probe reproduced the
+  stall - the merged gate table loads at F17839, then a flat black frame and frames stop advancing
+  (`work/qa_v15b`) - confirming the merge as the cause; the rebuilt images are not released.
+  `psxkit.iso.pack` syncs the pairs and `verify_final` gates them; the published v1.4.0 images fail
+  that gate by design until a working CTB image lands.
 - Merge-reference risk (found 2026-12-07): 371 bytes below the string pool where the CTBplus
   module and the R06g engine agree against both `rom/` and SAC (e.g. `0x22E88`, `0x414A4`,
   `0x527D8`). `tools/sac_atb.py` merges against R06g as "retail", so those shared data edits stay

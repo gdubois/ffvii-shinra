@@ -225,3 +225,25 @@
   pad sectors are not valid MODE2. Keep relocated members away from EOF or pad with valid sectors.
 - `emu.py` converts `.psx` screenshots to `.png` only on a clean exit: a run killed by its own
   timeout leaves `.psx` files behind. Convert them with `emu.to_png(path)` instead of re-running.
+- `references/platform-ps1.md` §ISO9660: SAC images carry stale duplicate directory sectors the
+  PVD-rooted walk never reaches (disc 1: BATTLE.X has a record in the live tail tree, BATTLE
+  extent lba 316102, and a second copy mid-disc at sector 17577 that no walk touches). `unpack`'s
+  layout.json recorded the stale copy, so `pack` patched a record the game never reads: new bytes
+  placed, directory still pointing at the old slot, and the image-level gates read the same stale
+  record as the layout instead of the walk. Patch dir records by the offsets `listing`'s PVD-rooted
+  walk reaches, never by layout offsets (`psxkit.iso.pack`'s `live` map, 2026-12-08); regression:
+  `test_pack_patches_the_walk_record_not_a_stale_duplicate`.
+- A packed disc has no free run at all (ffvii-shinra disc 1: largest free run 2 sectors), so
+  `pack`'s in-slot check must count the file's own old extent as free - the rewrite starts over it.
+  Counting it as an obstacle sends every same-size rewrite through the relocate path, which on a
+  run-less disc evicts dir extents to steal space: WINDOW.BIN (7 sectors) took 7 of the 71-sector
+  run FIELD/'s extent freed, leaving 53 for the 64-sector yamada-resolved BATTLE.X and a build
+  raise (2026-12-08). `psxkit.iso.pack`'s `slot_room` `own` argument; regression:
+  `test_pack_keeps_same_size_rewrites_off_the_free_runs`.
+- The PCSX-Redux AppImage needs FUSE, which this WSL2 box lacks: it exits 127 with an extraction
+  hint. QA runs use the extracted copy `tools/pcsx/squashfs-root/usr/bin/pcsx-redux`.
+- A QA probe shares the box with the build: run beside a rebuild chain the opening-battle probe
+  crawled at ~55 fps (idle: ~330 fps) and its wall timeout fired mid-battle, looking like a stall.
+  Probe on an idle CPU or raise `--timeout` past the frame count at the observed fps. A stalled
+  game shows as frames *stopping* (emulator at 0% CPU, no new shots) plus a flat final shot - not
+  a busy loop.

@@ -761,3 +761,29 @@ Tooling that landed with this finding (no image rebuilt):
   Demonstrated both ways on disc 1: the shipped v1.4.0 image raises with exactly the three stale
   pairs; a copy run through `yamada_sync` passes. The published v1.4.0 images therefore fail this
   gate by design until the module fix lands and they are rebuilt.
+## v1.5.0: the pack fix is right; the rebuilt images still stall on the merged module (2026-12-08)
+- Tooling landed: `psxkit.iso.pack` patches the directory records the PVD-rooted walk reaches (the
+  `live` map, regression `test_pack_patches_the_walk_record_not_a_stale_duplicate`), counts a
+  same-size rewrite's own old extent as free (`slot_room`'s `own`,
+  `test_pack_keeps_same_size_rewrites_off_the_free_runs`) and keeps the YAMADA pairs tracking the
+  directory (`10c416f`). `tools/sac_atb.py` reads only `*Disc *.bin` inputs - stray tmp copies in
+  the input dir had broken a build. `verify_final` gates the yamada pairs; the field-text gate
+  compares color macros per map.
+- Both sets rebuilt on the fixed pack; every image gate green: `verify_kernel` 1680/1680 x3,
+  `verify_final` ALL VERIFIED (yamada gate included - the one v1.4.0 fails by design), FIELD TEXT
+  GATE ok, `fixedc` 4 sectors per disc.
+- QA verdict (`work/qa_v15a`, `work/qa_v15b`; opening-battle route, probe6 gate hook, shots every
+  500 frames): on both sets' disc 1 the merged module's gate table loads at F17839 - then the
+  screen goes one flat colour and the emulator stops advancing frames at all (set B: >5 min at 0%
+  CPU; f016000-f017500 are dialog and walking, f018000 black). The V8 control (relocated SAC
+  bytes) plays to the end in 59 s on the same harness. The stall is therefore in the merged
+  module's bytes on the SAC base - not the placement, not the pairs, not the headers. The
+  2026-12-07 conclusion stands, now with a reproducible signature.
+- Decision: the rebuilt images are not released. `dist/` keeps the v1.4.0 deltas; v1.5.0 is a
+  tooling and documentation release. No CTB Wait image ships until the merge is re-derived
+  against SAC; until then the shipped images keep the merged module unloaded (stale pair), which
+  is wrong but playable.
+- Harness notes: the PCSX-Redux AppImage needs FUSE and exits 127 on WSL without it - QA runs use
+  the extracted `tools/pcsx/squashfs-root/usr/bin/pcsx-redux`; probes run on an idle CPU (a
+  concurrent rebuild chain starved the first probe to ~55 fps and its wall timeout fired
+  mid-battle).

@@ -18,6 +18,12 @@ Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (set B)
 `-r07-` files) is the full build: set A's stack plus the R07 kernel and field wording. **Set A**
 keeps SAC's own wording. v1.4.0 rebuilds both sets on a second color-port pass (more of R06g's
 colors reach the screen), so set A is no longer byte-identical to v1.2.0.
+
+v1.5.0 ships no new assets - the deltas, sizes and hashes below are exactly v1.4.0's. v1.5.0 is a
+repository release: disc-pack correctness and QA-harness fixes. The CTB Wait Plus module stays
+unloaded in the shipped image until its merge is re-derived against the SAC base (history,
+2026-12-08): a rebuilt image with the directory pairs fixed passed every image gate but stalls at
+the first battle in PCSX-Redux.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 

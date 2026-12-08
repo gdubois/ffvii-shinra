@@ -132,7 +132,8 @@ if __name__ == "__main__":
     assert len(ctb) == len(retail) == ENGINE
 
     os.makedirs(OUTDIR, exist_ok=True)
-    for binpath in sorted(glob.glob(os.path.join(SACDIR, "*.bin"))):
+    # the input dir has been caught with stray tmp copies before: only "*Disc *" is a disc
+    for binpath in sorted(glob.glob(os.path.join(SACDIR, "*Disc *.bin"))):
         disc = binpath.split("Disc ")[1][0]
         dats = (
             sorted(glob.glob(os.path.join(DATDIR, f"d{disc}", "*.DAT")))
