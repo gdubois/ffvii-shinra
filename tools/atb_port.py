@@ -1,4 +1,4 @@
-"""The three engine edits the shipped images carry, over the SAC `BATTLE.X` base.
+"""The four engine edits the shipped images carry, over the SAC `BATTLE.X` base.
 
 `patch_engine` is the single source of truth shared by the build (`tools/sac_atb.py`) and
 the image gate (`tools/verify_final.py`), so the two can never drift. Each edit asserts the
@@ -18,26 +18,32 @@ instead of silently mis-patching.
    three settings). Source: the mod's ATB_enhanced.asm, "Scale Death Sentence/Slow-numb with
    Battle Speed, nerf Haste"; module work/atb_module/BATTLE.X (CTBplus, sha1 85fdff594041).
 
-3. Wait-by-default: both mode gates (0x32CC, 0x3870). SAC gates its Wait behavior on the
-   battle ATB mode word (0x800F7DAA) being exactly 2 (Wait); a new game leaves it unset (0),
-   so the player has to pick Wait by hand. Two retail tests change:
-   - 0x3870, the menu-hold pause's gate: `bne mode, 2` becomes `andi mode, 1` + `bnez`, so
-     the pause fires for every EVEN mode - unset AND Wait - while Recommended/Active (odd)
-     still skip.
-   - 0x32CC, the animation-pause check's gate: SAC's native "ATB animation pause check"
-     (the module asm's name for the function) opens with `beqz mode, skip`; nopped, unset
-     mode runs SAC's own native rule exactly like every other mode does.
-   A new game then behaves as Wait end to end; the config word and the Options -> ATB mode
-   toggle are untouched (Recommended still skips both gates). (docs/history.md, v1.6.1.)
+3. Menu-hold mode gate (0x3870). SAC gates its menu-hold pause on the battle ATB mode word
+   (0x800F7DAA) being exactly 2 (Wait). The retail test `bne mode, 2` becomes `andi mode, 1` +
+   `bnez`, so the pause fires for every EVEN mode while Recommended/Active (odd) still skip.
+   This widens the gate but does not deliver Wait-by-default: a new game's mode is 1
+   (Recommended, the boot exe's config default), odd, so it skips this gate. The Wait-by-default
+   is the boot exe's - `tools/cfgwait.py` (v1.6.1) flips the config default 0x41 -> 0x81 so a
+   new game's mode is 2 from the first battle. Config word and Options -> ATB mode toggle
+   untouched. (docs/status.md.)
 
-The module's pause-rule hunks (the rewrites inside 0x32C0 / 0x3868) are deliberately NOT
-ported: they are the stall-adjacent mod block whose wait wiring is inert on SAC's layout.
-Edits 1 and 3 give the menu-hold pause and the Wait default with SAC's own native rules
-instead - edit 3 flips the mode gates inside those two functions but keeps their bodies.
-The whole-module merge stays retired (black-stalls at the first battle load on SAC's battle
-assets, docs/history.md 2026-12-08). The module's layout tables (0x47D50+) and the
-unresolved semantic candidates (0x28CC, 0x22FA4) are likewise left out; see
-work/atb_triage.py for the full retail/SAC/module hunk classification.
+4. Limits/counters pause the clock (0x32C0). SAC's native "ATB animation pause check" queues
+   a pause only for normal attacks (type 6); limits (type 5) and counters fall through and
+   never stop the clock - the "limits and counters keep running for minutes" complaint. This
+   ports the CTB Wait Plus module's rewrite of the function, the module's own bytes from
+   work/atb_module/BATTLE.X: type 6 queues as before, type 5 (a limit) queues, and any other
+   type (a counter) queues unless a pause is already active - it reads the pause-state word
+   0x800F39E0 first. The module keeps the function's `beqz mode, skip` opening gate; here it
+   is nopped so the queuing runs for every mode, which is what makes Wait the default end to
+   end and subsumes the old standalone 0x32CC gate nop. (docs/history.md.)
+
+The module's second pause hunk - inside the menu-hold function 0x3868, at 0x3888..0x38A4 - is
+deliberately NOT ported: edits 1 and 3 already give the menu-hold pause with SAC's native
+rules, and that is the behavior the user-validated build carries. The whole-module merge stays
+retired (black-stalls at the first battle load on SAC's battle assets, docs/history.md
+2026-12-08). The module's layout tables (0x47D50+) and the unresolved semantic candidates
+(0x28CC, 0x22FA4) are likewise left out; see work/atb_triage.py for the full retail/SAC/module
+hunk classification.
 """
 
 ENGINE = 342188  # BATTLE.X member size, all discs
@@ -54,28 +60,45 @@ TIMER_RETAIL = bytes.fromhex("22001334409012000001223203004010440013344090120088
 TIMER_CT = bytes.fromhex("43981200409012000001223203004010439812002190530243981200")
 
 
-# Edit 3 - Wait-by-default gate: the menu-hold pause's mode test, at 0x3870/0x3874.
+# Edit 3 - menu-hold mode gate: the menu-hold pause's mode test, at 0x3870/0x3874.
 # SAC ships `ori $v0, $zero, 2` + `bne $v1, $v0, 0x800a38b0`: the pause fires only when the
-# battle ATB mode word is exactly 2 (Wait). A new game has the word unset (0), so the player
-# must pick Wait by hand. Patched to `andi $v0, $v1, 1` + `bne $v0, $zero, 0x800a38b0`: the
-# pause fires for every EVEN mode - unset 0 and Wait 2 - while Recommended 1 / Active 3 (odd)
-# still skip. A new game then defaults to Wait; the config and the Options toggle are untouched.
+# battle ATB mode word is exactly 2 (Wait). Patched to `andi $v0, $v1, 1` + `bne $v0, $zero,
+# 0x800a38b0`: the pause fires for every EVEN mode while Recommended 1 / Active 3 (odd) still
+# skip. This widens the gate but does not deliver Wait-by-default: a new game's mode is 1
+# (Recommended, the boot exe's config default), odd, so it skips this gate; the Wait default is
+# `tools/cfgwait.py` flipping the exe's config default 0x41 -> 0x81 (v1.6.1). Config/toggle
+# untouched.
 GATE_OFFSET = 0x3870
 GATE_RETAIL = bytes.fromhex("020002340e006214")
 GATE_DEFAULT = bytes.fromhex("010062300e004014")
 
-# Edit 3, second site - the animation-pause check's mode gate at 0x32CC. SAC's native
-# "ATB animation pause check" opens `lhu mode` + `beqz $v0, 0x800a3344` (skip the check
-# when the mode word is unset); nopped, unset mode runs the check exactly like
-# Recommended/Wait/Active do. Same-size rewrite; the nopped branch's delay slot
-# (`sw $ra, 0x10($sp)`) still executes, so the frame save is intact.
-ANIM_OFFSET = 0x32CC
-ANIM_RETAIL = bytes.fromhex("1d004010")  # beqz $v0, +0x74 -> function epilogue
-ANIM_NOP = bytes.fromhex("00000000")
+# Edit 4 - limits/counters pause the clock: the CTB Wait Plus pause-rule hunk, a whole-function
+# rewrite of the "ATB animation pause check" at 0x32C0 (148 bytes). SAC ships the retail body,
+# which queues a pause only for normal attacks (type 6). The replacement is the module's own
+# bytes (work/atb_module/BATTLE.X): type 6 queues as before, type 5 (limit) queues, and any
+# other type (counter) queues unless a pause is already active (it reads 0x800F39E0 first).
+# The module's `beqz mode, skip` opening gate at 0x32CC is nopped in PAUSE_CT so the queuing
+# runs for every mode - the Wait-by-default for this function, subsuming the old standalone
+# 0x32CC gate nop. The nopped gate's delay slot (`sw $ra, 0x10($sp)`) still executes.
+PAUSE_OFFSET = 0x32C0
+PAUSE_LEN = 0x94
+PAUSE_RETAIL = bytes.fromhex(
+    "0f80023caa7d4294e8ffbd271d0040101000bfaf12008010060002340f80033cba7d6394000000001600621400000000"
+    "0f80033c9a6b63900f80023ca16b4290000000000200621001000734030007342120000021280000cf8c020807000634"
+    "fe8d020cffff04240600401021200000212800000700063421380000959c020c000000001000bf8f1800bd270800e003"
+    "00000000"
+)
+PAUSE_CT = bytes.fromhex(
+    "0f80013caa7d2594e8ffbd27000000001000bfaf19008010ba7d23940600023408006210050002340200621402000434"
+    "09008510e039228c00000000010042300a0040149a6b2390a16b22900000000002006210010007340300073421200000"
+    "21280000959c020c070006341000bf8f1800bd270800e00300000000fe8d020cffff0424f9ff401000000000c78c0208"
+    "21380000"
+)
 
 
 def patch_engine(sac: bytes) -> bytes:
-    """SAC engine -> the shipped engine: the Wait fix, the timer/Haste hunk, the Wait gates.
+    """SAC engine -> the shipped engine: the Wait fix, the timer/Haste hunk, the
+    Wait-by-default gate, and the limits/counters pause hunk.
 
     Raises:
         ValueError: if any edit site is not at the expected retail bytes.
@@ -101,11 +124,11 @@ def patch_engine(sac: bytes) -> bytes:
             f"found {out[GATE_OFFSET : GATE_OFFSET + len(GATE_RETAIL)].hex()})"
         )
     out[GATE_OFFSET : GATE_OFFSET + len(GATE_DEFAULT)] = GATE_DEFAULT
-    if out[ANIM_OFFSET : ANIM_OFFSET + len(ANIM_RETAIL)] != ANIM_RETAIL:
+    if out[PAUSE_OFFSET : PAUSE_OFFSET + PAUSE_LEN] != PAUSE_RETAIL:
         raise ValueError(
-            f"animation-pause mode gate at {ANIM_OFFSET:#x} is not the retail beqz skip "
-            f"(expected {ANIM_RETAIL.hex()}, "
-            f"found {out[ANIM_OFFSET : ANIM_OFFSET + len(ANIM_RETAIL)].hex()})"
+            f"pause-check function at {PAUSE_OFFSET:#x} is not the retail bytes "
+            f"(expected {PAUSE_RETAIL.hex()}, "
+            f"found {out[PAUSE_OFFSET : PAUSE_OFFSET + PAUSE_LEN].hex()})"
         )
-    out[ANIM_OFFSET : ANIM_OFFSET + len(ANIM_NOP)] = ANIM_NOP
+    out[PAUSE_OFFSET : PAUSE_OFFSET + PAUSE_LEN] = PAUSE_CT
     return bytes(out)

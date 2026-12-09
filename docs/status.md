@@ -1,50 +1,52 @@
 # status - ffvii-shinra (current, 2026-12-09)
 
-**v1.6.1: new games start on Wait by default.** The ATB mode is bits 6-7 of the config word
-0x8009D7BE; a new game's value comes from the boot exe's config-default writer (`ori
-$v0, $zero, 0x41` = Recommended at 0x8002629C, stored at 0x800262B4 - caught by a RAM write
-watchpoint on a headless new game, frame 4502). `tools/cfgwait.py` flips that immediate to 0x81 =
-Wait in every image's boot exe (SCUS_941.NN, one per disc; both edit sites assert the retail
-bytes), and `verify_final` pins it from every shipped image. Options -> ATB mode still toggles -
-the toggle writes the config word itself - and existing saves keep their value. No on-disc gate
-could deliver this: a new game's mode never reaches an even value for the widened gates to see.
-Proven with no force and no options change: headless boot -> first battle reads mode 2 at
-0x800F7DAA and the menu-hold pause holds across the whole hold (`work/qa_cfgwait_a`,
-`flow_check` PAUSED on the hold pairs, FLOW after the route closes the menu). Riding on it, the
-full v1.6.0 stack:
-the timer/Haste hunk on top of the v1.5.0 CTB Wait fix, which the user's 2026-12-08 playtest
-confirmed holds in real play. The user asked to port as much
-of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as lands cleanly on SAC. Triage
-(`work/atb_triage.py`) found exactly one cleanly-portable hunk: the timer/Haste hunk at BATTLE.X
-0xEA04 - self-contained register arithmetic that reads only the status word and the global Battle
-Speed modifier ($0x800F7DA6, read by the unchanged `lhu` at 0xE9F8), no layout tables or pointers.
-It gives Haste a 1.5x (not 2x) timer speedup and scales the Death Sentence / Slow-numb timers with
-Battle Speed (4x / 1.34x / 0.79x on the three settings). `tools/atb_port.py` `patch_engine` is the
-single source of truth for both engine edits (the 0x1B4 Wait fix + this hunk), shared by the build
-(`sac_atb.py`) and the gate (`verify_final.py`); each edit asserts the SAC base is at retail bytes
-before writing, so a drifted base fails the build instead of mis-patching. The module's pause-rule
-hunks, layout tables and unresolved candidates stay out by design (reasons in docs/history.md,
-2026-12-09); the whole-module merge stays retired (it black-stalls on SAC's battle assets). Both
-sets rebuilt, all gates green, all six deltas round-trip byte-for-byte. Disc names and image sizes
-are unchanged from v1.5.0 - the hunk is an in-place 28-byte rewrite - so only the sha1s and delta
-hashes move. v1.6.0 reuses the number of the withdrawn tooling-only release, as v1.5.0 was reused
-for the Wait fix. Hashes, sizes, apply commands and the two expected-output tables: README
-"Release". Each `.cue` names its own `.bin`.
+**v1.6.2: limits and counters pause the clock.** SAC's native "ATB animation pause check" queued a
+pause only for normal attacks (move type 6), so limit breaks (type 5) and counters left the battle
+clock running through their animations - the "limits and counters keep running for minutes"
+complaint, the last player-visible piece of CTB Wait Plus. `tools/atb_port.py` edit 4 replaces the
+whole function at BATTLE.X 0x32C0 (148 bytes) with the CTB Wait Plus module's own rewrite (source
+`work/atb_module/BATTLE.X`, sha1 85fdff594041 - the same provenance as the timer hunk): a limit
+queues a pause, a counter queues unless one is already pending (it reads the pause-state word
+0x800F39E0 first), and the function's opening mode gate is nopped inside the port so the queuing
+runs for every mode - subsuming v1.6.1's standalone 0x32CC gate nop. Unit-tested (all four
+edits and per-site drift rejection) and pinned byte-for-byte in all six images by `verify_final`.
+The forced-limit QA (`work/qa_limitforce`, runs 1-12 + the sacbase control) shows the LIMIT row and
+submenu appearing on the patched build AND on SAC v1.0.5, with the missing limit cinematic a
+forced-state artifact present on vanilla too - ship gate PASS, no regression; positive on-screen
+confirmation of the pause still needs a user save state at a legitimate limit point. Riding on it,
+the full stack: **v1.6.1's Wait-by-default** (a new game starts on Wait: `tools/cfgwait.py` flips
+the boot exe's config-default immediate 0x41 -> 0x81, so the mode word is 2 from the first battle;
+Options -> ATB mode still toggles, existing saves untouched - proven headless, `work/qa_cfgwait_a`),
+**v1.6.0's timer/Haste rebalance** (Haste speeds status timers 1.5x not 2x, Death Sentence /
+Slow-numb tick with Battle Speed - 4x / 1.34x / 0.79x on the three settings; Haste 1.5x confirmed
+empirically, `work/qa_timerrate`), and **v1.5.0's CTB Wait fix** (in Wait mode the clock stops
+while any menu is open, including the main command menu - user playtest 2026-12-08). The user asked
+to port as much of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as lands cleanly on
+SAC; triage (`work/atb_triage.py`) classifies every hunk. `tools/atb_port.py` `patch_engine` is
+the single source of truth for all four engine edits (0x1B4 Wait retarget, 0xEA04 timer/Haste
+hunk, 0x3870 menu-hold gate, 0x32C0 pause rewrite), shared by the build (`sac_atb.py`) and the
+gate (`verify_final.py`); each edit asserts the SAC base is at retail bytes before writing, so a
+drifted base fails the build instead of mis-patching. Both sets rebuilt, all gates green, all six
+deltas round-trip byte-for-byte. Disc names and image sizes are unchanged from v1.5.0 - the edits
+are in-place - so only the sha1s and delta hashes move. Hashes, sizes, apply commands and the two
+expected-output tables: README "Release". Each `.cue` names its own `.bin`.
 
-Scope note (updated 2026-12-09 for v1.6.1): the images carry SAC's native ATB + the one-word
-Wait-mode fix + Wait-by-default (boot exe) + the timer/Haste hunk + the BATINI damage cap. They
-still do NOT carry the rest of
-RoSoDude's module - the animation-start/full-ATB pause rule, the "CTB Wait Addon", the layout
-tables - because that block black-stalls at the first battle load on SAC's battle assets and never
-loaded in any shipped release; the cleanly-portable timer/Haste arithmetic is in, the stall-adjacent
-pause machinery is out by design.
+Scope note (updated 2026-12-09 for v1.6.2): the images carry SAC's native ATB + the one-word
+Wait-mode fix + Wait-by-default (boot exe) + the timer/Haste hunk + the limits/counters pause
+rewrite + the BATINI damage cap. They still do NOT carry the rest of RoSoDude's module - the
+menu-hold "pause on any menu" hunk (0x3868/0x3888), the "CTB Wait Addon", the layout tables -
+because that block black-stalls at the first battle load on SAC's battle assets and never loaded
+in any shipped release; the cleanly-portable arithmetic (timer/Haste) and the self-contained
+pause-check rewrite (0x32C0) are in, the stall-adjacent menu-hold machinery is out by design
+(edits 1+3 give that behavior with SAC's own native rules instead).
 
 ## Gates that stay green
 
 - After any image build, in this order: `tools/verify_kernel.py` per disc (must print `1680/1680`),
   `tools/verify_final.py [IMAGEDIR] [DATBASE]` (defaults: set B and `work/colorfix_r07_dats`; set A:
-  `archeology_ctb_chicago_color work/colorfix_dats`; also pins both engine edits (the 0x1B4 Wait
-  retarget + the 0xEA04 timer/Haste hunk) and the boot exe's Wait default),
+  `archeology_ctb_chicago_color work/colorfix_dats`; also pins all four engine edits (the 0x1B4
+  Wait retarget, the 0xEA04 timer/Haste hunk, the 0x3870 menu-hold gate, the 0x32C0
+  limits/counters pause rewrite) and the boot exe's Wait default),
   `tools/verify_field_text.py`, `tools/fixedc`,
   then `tools/release_patch.py` and `tools/check_release.py --roundtrip`. The README tables are the
   published claim; `check_release` re-derives every one of those numbers from the files.
@@ -97,8 +99,8 @@ pause machinery is out by design.
   the harness cannot win a race against, so only the default (SPD=91) was live on-screen. Closing
   the fast/slow rows needs the config->SPD map (a 4-byte watchpoint on 0x800F7DA4 + a config
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
-- Queued improvements (user-approved 2026-12-09, order #2 then #1 then #3; levers agreed,
-  approach and reasons-against in the session log):
+- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2, order #2 then #3; levers
+  agreed, approach and reasons-against in the session log):
   - **#2 Start-skip for limits/summons (in progress).** Press Start mid-animation of a limit
     break or a summon and jump the animation's step counter to its damage-apply step: the damage
     event fires, the number shows, the animation unwinds. Lever = the per-scene animation step
@@ -145,16 +147,14 @@ pause machinery is out by design.
     entity words 0x800965F8 (flags) and 0x80096604 (0xE1-tagged pointer). So #2's hook targets the
     boot exe, the stall is at 0x80044AC0's caller, and the damage-apply step is in the battle
     logic. VERIFICATION BLOCKER: the opening-battle route reaches no limit break or summon, so no
-    limit/summon animation exists to skip or observe - #2 needs a user save state or a
-    forced-limit/summon QA image to close (same class of blocker as the disc-2/3 wording).
-  - **#1 Limits/counters pause the clock.** The CTB Wait Plus remainder: SAC's native rule
-    queues an animation pause for normal attacks only, so limit/counter animations run with the
-    clock flowing and enemies bank ATB through them. Re-implement the module's 0x32C0
-    queue-rule extension on SAC's own sites: widen the native queue condition near 0x800A32CC to
-    admit limit/counter move types, and refresh a pending pause when one starts (holds until the
-    animation-end handler clears it). The module's bytes do not port (layout tables are a
-    conflict class; the 0x3888 any-menu gate black-stalls). The module's any-menu rule and layout
-    tables stay out - superseded by the 0x1B4 menu-id retarget.
+    limit/summon animation exists to skip or observe. The forced-limit workaround is now also
+    ruled out for cinematics (`work/qa_limitforce`): byte-forced limit state shows the LIMIT row +
+    submenu on vanilla SAC too, but confirming never starts the animation - the executor reads
+    beyond the party struct. #2 needs a user save state at a legitimate limit point.
+  - **#1 Limits/counters pause the clock - SHIPPED in v1.6.2** (the 0x32C0 function rewrite, the
+    module's own bytes; see the top of this file and docs/history.md). What stays unverified: the
+    positive on-screen pause, blocked by the same save-state limit as #2 - a forced limit cannot
+    start its cinematic on any image, vanilla included (`work/qa_limitforce` sacbase control).
   - **#3 Compressed dead time (bounded, opt-in).** While idle (no animation active, no menu open,
     no queued pause from #1), scale the ATB fill / status-timer increments by a bounded K (~4-8,
     or only while every gauge is far from full); animation step stays x1 so actions play
@@ -173,8 +173,9 @@ pause machinery is out by design.
 BATINI port, `psxkit` as its own submodule, the kernel wording pass, the field wording pass and its
 window growth, the drafting queue, both earlier releases, the color-coverage fix, the v1.5.0 CTB
 Wait section (root cause, wrong turns kept, verification chain), the v1.6.0 ATB port (what ports
-of the module, what stays out and why, the verification chain) and the v1.6.1 Wait-by-default
-(mechanism trace, consumer-side flip, exe patch, no-force QA).
+of the module, what stays out and why, the verification chain), the v1.6.1 Wait-by-default
+(mechanism trace, consumer-side flip, exe patch, no-force QA) and the v1.6.2 limits/counters
+pause (the 0x32C0 port, the forced-limit QA ship gate).
 `work/color-audit.md` - the color audit: findings F1-F10, the fix, the rebuild gates.
 `docs/skill-gotchas.md` - the PS1/ff7tools/emulator traps worth remembering.
 `docs/draft-brief.md` - the drafter's brief.

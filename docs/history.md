@@ -1308,3 +1308,47 @@ retire the >9999 display-path open item. It could not, and the blocker is now pi
   a late-game limit break) retires it honestly.
 - The cap's BATINI half is unaffected and still proven in all six images and in RAM (cap-8 QA);
   only the >9999 *display* path remains verified statically.
+
+## v1.6.2: limits and counters pause the clock - the CTB Wait Plus pause check ports (2026-12-09)
+
+- The complaint this closes is the CTB Wait Plus remainder (open item #1): SAC's native "ATB
+  animation pause check" queues a pause only for normal attacks (move type 6), so limit breaks
+  (type 5) and counters fall through and the battle clock keeps running through their animations -
+  "limits and counters keep running for minutes." The menu-hold pause (v1.5.0) and the Wait
+  default (v1.6.1) do not cover it: the animation plays with the menu closed.
+- Fix - `tools/atb_port.py` edit 4: the whole function at 0x32C0 (148 bytes; PAUSE_OFFSET /
+  PAUSE_LEN / PAUSE_RETAIL / PAUSE_CT) is replaced by the module's own rewrite, taken from
+  `work/atb_module/BATTLE.X` (CTBplus, sha1 85fdff594041) - the same provenance as the timer hunk.
+  Semantics: type 6 queues as before; type 5 (a limit) queues; any other type (a counter) queues
+  unless a pause is already active - it reads the pause-state word 0x800F39E0 first. The module's
+  opening `beqz mode, skip` gate (0x32CC) is nopped inside the ported bytes, so the queuing runs
+  for every mode: this subsumes v1.6.1's standalone 0x32CC gate nop, and edit 3 narrows to the
+  0x3870 menu-hold gate alone.
+- Why this hunk ports cleanly where the module merge black-stalled: same class as the timer hunk -
+  a self-contained function rewrite with no layout tables and no pointers into SAC's battle
+  layout. The module's second pause hunk (menu-hold function 0x3868, the 0x3888..0x38A4 "pause on
+  any menu" rewrite), the layout tables (0x47D50+) and the unresolved candidates (0x28CC, 0x22FA4)
+  stay out: edits 1+3 already give the menu-hold pause with SAC's own native rules, the behavior
+  the user's 2026-12-08 playtest validated.
+- The shipped engine is now SAC + four edits: 0x1B4 (Wait retarget), 0xEA04 (timer/Haste hunk),
+  0x3870 (menu-hold even-mode gate), 0x32C0 (limits/counters pause rewrite). `patch_engine` stays
+  the single source of truth and `verify_final` pins the byte-equal engine in all six images.
+- Verification: `test_atb_port` covers all four edits plus per-site drift rejection (suite: 153
+  passed, ruff + mypy clean). Set-B `verify_final` ALL VERIFIED (`work/vf_setB.log`; the on-disc
+  engine differs from SAC starting at 0x1b4 and through the 0x32c0 rewrite). Set A and both sets'
+  `check_release --roundtrip`: `work/gates_v162.log`.
+- On-screen: `work/qa_v162_a` - set A disc 1 cold-boots and runs the opening route (New Game ->
+  first dialog -> up to the battle -> menu mashing) to frame 24978, clean. `work/qa_limitforce`
+  (runs 1-12 + the `sacbase/` control): the forced-limit recipe (party-struct level/bar/skills +
+  the entity gauge byte, re-asserted every 30 frames) makes the LIMIT row and the LIMIT LEVEL
+  submenu appear in the command menu - on the patched build AND on SAC v1.0.5 - but confirming a
+  limit there leaves an orphaned submenu window with no cinematic on both images: the executor
+  reads something beyond the party struct (an entity limit flag or a limit-sequence table entry).
+  Ship gate PASS - base and patched behave identically in every traced word and shot, so nothing
+  regressed from edits 3/4. The earlier "executor stall" reading was a misread submenu idle
+  (menu word 0006 = magic submenu, 0005 = item submenu; both wait for input by design). Positive
+  on-screen confirmation that a limit queues a pause still needs a user save state at a
+  legitimate limit point (open).
+- Release: v1.6.2, both sets rebuilt 2026-12-09, deltas + SHA256SUMS regenerated, README and
+  release_notes tables updated. Disc names and image sizes unchanged from v1.5.0 - the rewrite is
+  in-place - so only the sha1s and delta hashes move.

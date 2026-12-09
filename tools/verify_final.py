@@ -79,7 +79,7 @@ def check_cue(image: str) -> None:
 
 
 def check_battle(got: dict[str, bytes], disc: str) -> None:
-    """The on-disc engine must be SAC's plus the three tools/atb_port.py edits."""
+    """The on-disc engine must be SAC's plus the four tools/atb_port.py edits."""
     sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
     engine = inflate(got["BATTLE/BATTLE.X"])
     if engine != atb_port.patch_engine(sac):

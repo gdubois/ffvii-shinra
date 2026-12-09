@@ -3,7 +3,7 @@ one-word Wait menu-hold fix) and insert it into the SAC disc images -> archeolog
 
 SAC rewrites BATTLE.X. PPFs are retail-absolute offsets and must never touch repacked
 images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
-Engine change (342188 B): that disc's SAC engine plus the three tools/atb_port.py edits.
+Engine change (342188 B): that disc's SAC engine plus the four tools/atb_port.py edits.
 The headline: SAC's native Wait-mode jump table (0x1B0) sends the main command menu (id 1)
 to the no-pause stub;
 entry 1 points at the pause stub 0x800a38ac instead, so Wait mode freezes the battle
@@ -128,12 +128,12 @@ if __name__ == "__main__":
                 f"merged font sha1 {hashlib.sha1(font).hexdigest()[:12]}"
             )
 
-        # The shipped engine = SAC + the three edits in tools/atb_port.py: the CTB Wait
-        # menu-hold fix at 0x1B4, the timer/Haste hunk at 0xEA04, the two
-        # Wait-by-default gates at 0x32CC/0x3870 (each asserts retail base). The
-        # CTBplus whole-module merge
-        # stays retired: it black-stalls at the first battle load on SAC's battle assets
-        # and never loaded in the shipped images (history 2026-12-08).
+        # The shipped engine = SAC + the four edits in tools/atb_port.py: the CTB Wait
+        # menu-hold fix at 0x1B4, the timer/Haste hunk at 0xEA04, the Wait-by-default gate
+        # at 0x3870, and the limits/counters pause rewrite at 0x32C0 (each asserts the
+        # retail base). The CTBplus whole-module merge stays retired: it black-stalls at
+        # the first battle load on SAC's battle assets and never loaded in the shipped
+        # images (history 2026-12-08).
         merged = atb_port.patch_engine(sac)
         mod_out = codecs.write_container(merged, 0x741D8, level=9)
         print(

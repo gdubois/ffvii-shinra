@@ -28,8 +28,10 @@ tick with the Battle Speed setting. Two tooling-only releases briefly carried th
 and v1.6.0 and were withdrawn on 2026-12-08 (tags and releases deleted); v1.5.0 was reused for the
 Wait fix, v1.6.0 for the timer hunk. v1.6.1 adds Wait-by-default for a new game: the boot exe's
 config-default immediate becomes 0x81, so a fresh game starts on Wait; Options -> ATB mode still
-toggles and existing saves are untouched. The disc names and image sizes are unchanged from
-v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
+toggles and existing saves are untouched. v1.6.2 adds the limits/counters pause (the CTB Wait
+Plus 0x32C0 function rewrite): a limit break or a counter now queues a clock pause too, so they
+no longer leave the battle clock running for minutes. The disc names and image sizes are unchanged
+from v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -58,18 +60,18 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `b773abcd80d024fdc255b224ac010235b6c2aaea` |
-| 2 | 728,122,752 | `a98c08fcf5ff959fab28d6f8ffa0339894f59905` |
-| 3 | 656,365,584 | `9520046303eae51fd11f89b3ec7cf12e4ec51683` |
+| 1 | 742,900,368 | `ce336504474fd499d103c5d9963b5123d9ed90f7` |
+| 2 | 728,122,752 | `602694a02e984e31b6595b67a8fda0997f7c0d36` |
+| 3 | 656,365,584 | `83b633891dd5c87e3d704467a997fe8715b07da0` |
 
-Set A's expected output (v1.6.1: the Wait fix, the timer/Haste hunk and Wait-by-default in place;
-applying those three deltas reproduces these images byte-for-byte):
+Set A's expected output (v1.6.2: the Wait fix, the timer/Haste hunk, Wait-by-default and the
+limits/counters pause in place; applying those three deltas reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `faf9d048d54a5642bff0e5273373ffe4d1027ebd` |
-| 2 | 728,146,272 | `f9d11a741eec4d6cc30b4a67e88a35a2f6d9fcb4` |
-| 3 | 656,389,104 | `a39782fd8777c721cb843793ea29ef7df1715da7` |
+| 1 | 742,923,888 | `37ca9021e7589b66bed6fd897193657964a6d832` |
+| 2 | 728,146,272 | `86d447d534e983e15de4b4367cbc14f8d9cb271e` |
+| 3 | 656,389,104 | `2e94e0e13fef0dcdbff1e987b391983e69275f5c` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
@@ -102,16 +104,22 @@ vanilla control (the detector sees the clock run).
 
 478 records per disc, everything else byte-identical to SAC v1.0.5:
 
-- `BATTLE/BATTLE.X` - the disc's own SAC engine plus two engine edits (`tools/atb_port.py`, the
-  single source shared by the build and the gate; `tools/verify_final.py` proves both in every
+- `BATTLE/BATTLE.X` - the disc's own SAC engine plus four engine edits (`tools/atb_port.py`, the
+  single source shared by the build and the gate; `tools/verify_final.py` proves each in every
   shipped image). (1) The CTB Wait fix: the native Wait-mode jump table entry 1 (the main command
   menu) pointed SAC at the no-pause stub (0x800a38b0); it now points at the pause stub (0x800a38ac),
   so Wait freezes the battle clock on any open menu. (2) The timer/Haste hunk (28 bytes at 0xEA04,
   the one part of RoSoDude's Comprehensive ATB Enhancement that ports cleanly onto SAC): Haste now
   speeds status timers 1.5x instead of 2x, and the Death Sentence / Slow-numb timers tick with the
-  Battle Speed setting. The CTBplus whole-module merge earlier releases carried is retired: it
-  black-stalled on SAC's battle assets and, in the shipped images, never loaded at all (history,
-  2026-12-08).
+  Battle Speed setting. (3) The menu-hold mode gate (0x3870): SAC gated its menu-hold pause on the
+  battle ATB mode word being exactly 2 (Wait); the test now fires for every even mode. The new
+  game's Wait default is the boot exe's, not this gate: a new game's mode is odd (Recommended)
+  until v1.6.1's `tools/cfgwait.py` flips the config default to Wait, so no on-disc gate sees it.
+  (4) The limits/counters pause (0x32C0): SAC queued a clock pause only for normal attacks, so
+  limits and counters left time running for minutes; the function is rewritten with the CTB Wait
+  Plus module's own bytes so a limit or counter pauses the clock too. The CTBplus whole-module
+  merge earlier releases carried is retired: it black-stalled on SAC's battle assets and, in the
+  shipped images, never loaded at all (history, 2026-12-08).
 - `BATTLE/BATINI.X` - 4 bytes (`tools/dmgcap.py`): the ARMs Damage Limit Break value - the
   per-entity damage limit `ori $v0,$zero,9999` -> `32000`, same two offsets on every disc.
   USA retail already prints 5-digit damage numbers, so the raised cap displays cleanly.
@@ -195,8 +203,8 @@ python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios  
 python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
 ```
 
-`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), applies the two engine edits through
-`tools/atb_port.py` (which asserts both edit sites are at the expected SAC retail bytes before
+`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), applies the four engine edits through
+`tools/atb_port.py` (which asserts the edit sites are at the expected SAC retail bytes before
 writing), merges the font, and checks byte equality of `BATTLE.X`, `BATINI.X`, `WINDOW.BIN`, every
 collected `.DAT` and every `--members` file against the finished image. `DMGCAP` is the damage
 limit written into `BATINI.X` (default 32000).

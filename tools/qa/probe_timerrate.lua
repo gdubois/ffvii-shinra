@@ -1,0 +1,222 @@
+-- probe_timerrate.lua -- runtime measurement of the timer/Haste hunk tick rates.
+-- PHASE=A (discovery): watchpoint writers of speed(0x800F7DA6)/mode(0x800F7DAA)/
+--   config(0x8009D7BE); periodic state dumps; per-frame battle-window dumps.
+-- PHASE=B (measurement): per-setting, per-status gauge/triple sampling (filled in
+--   after Phase A reveals the config->speed-modifier mapping).
+--
+-- Anchors (from static analysis of BATTLE.X @ 0x800A0000, work/qa_timerrate/engine_disasm.txt):
+--   status word SW[e]   = word  @ 0x800F83E0 + 104*e   (hunk fn 0x800AE954 reads it)
+--   timer triple T[e]   = hw    @ 0x800F5BB8 + 68*e  (+0 $s2 scaled speed, +2 delta, +0xA $s3)
+--   master clock CLK    = hw    @ 0x800F7DB4  (+= [0x800F7DA6] per frame, carry @ 0x2000)
+--   speed modifier SPD  = hw    @ 0x800F7DA6 ; divisor DIV = hw @ 0x800F7DA8
+--   ATB mode MODE       = hw    @ 0x800F7DAA ; turn-side SIDE = hw @ 0x800F499C
+--   turn clock TC       = word  @ 0x800F49A0 + 40*SIDE
+--   gauge A GA[e]       = word  @ 0x800F49A8 + 40*SIDE + 4*e  (+= T0[e] per frame)
+--   gauge B GB[e]       = word  @ 0x800F49F8 + 40*SIDE + 4*e  (+= TA[e] per frame)
+--   config word CFG     = hw    @ 0x8009D7BE  (bits 6-7 ATB mode; bits 2-3 candidate Battle Speed)
+
+local ffi = require("ffi")
+local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
+local hw = ffi.cast("uint16_t*", mem)
+local w = ffi.cast("uint32_t*", mem)
+
+local function rd16(a) return hw[math.floor((a - 0x80000000) / 2)] end
+local function rd32(a) return w[math.floor((a - 0x80000000) / 4)] end
+local function wr16(a, v) hw[math.floor((a - 0x80000000) / 2)] = v end
+
+local PHASE = PHASE or "A"
+
+if PHASE == "A" then
+  local hits = { [0x800F7DA6] = 0, [0x800F7DAA] = 0, [0x8009D7BE] = 0 }
+  local names = { [0x800F7DA6] = "SPD", [0x800F7DAA] = "MODE", [0x8009D7BE] = "CFG" }
+  for _, a in ipairs({ 0x800F7DA6, 0x800F7DAA, 0x8009D7BE }) do
+    L.on_write(a, a + 1, function(addr, width, cause)
+      if hits[a] >= 300 then return end
+      hits[a] = hits[a] + 1
+      if hits[a] <= 40 or hits[a] % 50 == 0 then
+        L.log(string.format("W %s addr=%08X val=%04X pc=%08X f=%d w=%s a=%s",
+          names[a], a, rd16(a), L.pc(), L.frame, tostring(width), tostring(addr)))
+      end
+    end)
+  end
+
+  local battleF = nil
+  local lastClk = nil
+  L.on_frame(L.safe(function(n)
+    -- compact global state every 120 frames
+    if n % 120 == 0 then
+      L.log(string.format("S f=%d SPD=%04X DIV=%04X MODE=%04X CLK=%04X TCK=%04X SIDE=%d",
+        n, rd16(0x800F7DA6), rd16(0x800F7DA8), rd16(0x800F7DAA),
+        rd16(0x800F7DB4), rd16(0x800F7DB0), rd16(0x800F499C)))
+    end
+    -- battle-start marker: triple/status word activity or clock movement
+    if not battleF then
+      local t = rd32(0x800F5BB8 + 68 * 3)
+      local c = rd16(0x800F7DB4)
+      local moved = lastClk and c ~= lastClk
+      lastClk = c
+      if t ~= 0 or (c ~= 0 and moved) then
+        battleF = n
+        L.log(string.format("BATTLE? f=%d T0[3]=%08X CLK=%04X", n, t, c))
+      end
+    end
+    -- per-frame dumps in the battle window (once detected, 300 frames)
+    if battleF and n >= battleF and n < battleF + 300 and n % 10 == 0 then
+      local parts = {}
+      for e = 0, 9 do
+        parts[#parts + 1] = string.format("e%d:SW=%08X,MB=%02X,T=%04X/%04X/%04X,GA=%X,GB=%X",
+          e, rd32(0x800F83E0 + 104 * e), mem[0x800F83F4 + 104 * e - 0x80000000],
+          rd16(0x800F5BB8 + 68 * e), rd16(0x800F5BBA + 68 * e), rd16(0x800F5BC2 + 68 * e),
+          rd32(0x800F49A8 + 40 * rd16(0x800F499C) + 4 * e),
+          rd32(0x800F49F8 + 40 * rd16(0x800F499C) + 4 * e))
+      end
+      L.log(string.format("B f=%d CLK=%04X TC=%08X %s", n, rd16(0x800F7DB4),
+        rd32(0x800F49A0 + 40 * rd16(0x800F499C)), table.concat(parts, " ")))
+    end
+    -- full first-enemy record dump near the end (identify HP/MP fields)
+    if n == 24000 then
+      local parts = {}
+      for i = 0, 25 do
+        parts[#parts + 1] = string.format("%08X", rd32(0x800F83E0 + 104 * 3 + 4 * i))
+      end
+      L.log("REC3 " .. table.concat(parts, " "))
+    end
+  end))
+end
+
+-- ---------------------------------------------------------------------------
+-- PHASE=B (measurement). Drives the opening battle's status timer and measures
+-- ticks-per-frame vs the Battle Speed modifier (SPD 0x800F7DA6) and Haste.
+--
+-- Mechanism (static, work/qa_timerrate/engine_disasm.txt + tools/atb_port.py):
+--   hunk fn 0x800AE954 (BATTLE.X 0xE954, guest 0x800AE954) runs per entity/frame:
+--     $s1 = SW[e] = word @ 0x800F83E0 + 104*e        (status word)
+--     $s2 = SPD  = hw   @ 0x800F7DA6                 (Battle Speed modifier)
+--     patched block 0xEA04..0xEA1C (tools/atb_port.py TIMER_CT):
+--       no Haste : $s3 = SPD>>1      $s2 = SPD*2
+--       Haste    : $s3 = SPD*1.5     $s2 = SPD*3      (retail: $s3 const 0x22/0x88, $s2 SPD*2/SPD*4)
+--     stored per entity at triple T[e] = 0x800F5BB8 + 68*e:
+--       T+0x0 = $s2 (hw)   T+0x2 = $v1 (hw)   T+0xA = $s3 (hw)
+--   The accumulator (0x800B01B0) adds SPD to the turn clock word @ 0x800F49A0+4*SIDE
+--   and T+0 to the per-entity ATB gauge each frame.
+--   Retail DS/Slow-numb timer rate = $s3 const 34; the patch makes it SPD>>1, so the
+--   Battle-Speed ratios are (SPD>>1)/34 -> claim 4x/1.34x/0.79x => SPD {272,91,54}.
+--
+-- This phase: detect battle (MODE 2/3), dump context + entity records, then sweep SPD
+-- and toggle the Haste bit (SW 0x100) on one enemy, sampling T+0/T+0xA and the records.
+-- ---------------------------------------------------------------------------
+if PHASE == "B" then
+  local CFG, SPDB, SPD, DIV = 0x8009D7BE, 0x80062C00, 0x800F7DA6, 0x800F7DA8
+  local MODE, CLK, SIDE = 0x800F7DAA, 0x800F7DB4, 0x800F499C
+  local TRI, SWB = 0x800F5BB8, 0x800F83E0
+  local function wr32(a, v) w[math.floor((a - 0x80000000) / 4)] = v end
+
+  -- catch the battle-init writer of the Battle Speed modifier (pre-measurement only,
+  -- so the per-frame SPD re-asserts below do not flood the log)
+  local measStart = 1 << 30
+  local spdHits = 0
+  L.on_write(SPD, SPD + 1, function()
+    if L.frame < measStart and spdHits < 80 then
+      spdHits = spdHits + 1
+      L.log(string.format("SPDW val=%04X pc=%08X f=%d", rd16(SPD), L.pc(), L.frame))
+    end
+  end)
+
+  local phase, mcount, discN = "wait", 0, 0
+  local enemy, origSPD = 0, 0
+  local seqStep, seqEnd, endRun, curSPD = 0, 0, 0, 0
+  -- measurement steps: {label, frames, spdTarget}. SPD is re-asserted every frame;
+  -- the Haste bit is forced/cleared by label in the sample loop.
+  local steps
+  local function buildSteps()
+    local o = origSPD
+    steps = {
+      { "base",      150, o },
+      { "spd_2x",    130, o * 2 },
+      { "spd_4x",    130, o * 4 },
+      { "spd_rest",   60, o },
+      { "haste",     150, o },
+      { "haste_off",  80, o },
+      { "spd_half",  120, math.floor(o / 2) },
+      { "spd_3x",    120, o * 3 },
+      { "spd_s54",   120, 54 },
+      { "spd_s272",  120, 272 },
+    }
+  end
+
+  L.on_frame(L.safe(function(n)
+    local m = rd16(MODE)
+    if phase == "wait" then
+      if m == 2 or m == 3 then mcount = mcount + 1 else mcount = 0 end
+      if mcount >= 5 then
+        phase = "discover"; discN = n; origSPD = rd16(SPD)
+        L.log(string.format("BATTLE f=%d MODE=%d SPD=%04X DIV=%04X CFG=%04X SPDB=%02X/%04X/%04X CLK=%04X SIDE=%d origSPD=%04X",
+          n, m, rd16(SPD), rd16(DIV), rd16(CFG), mem[SPDB - 0x80000000],
+          rd16(SPDB + 4), rd16(SPDB + 6), rd16(CLK), rd16(SIDE), origSPD))
+        for e = 0, 9 do
+          local parts = {}
+          for i = 0, 25 do parts[#parts + 1] = string.format("%08X", rd32(SWB + 104 * e + 4 * i)) end
+          L.log(string.format("REC e%d %s", e, table.concat(parts, " ")))
+        end
+      end
+      return
+    end
+    if phase == "discover" then
+      if n - discN <= 130 then
+        local parts = {}
+        for e = 0, 9 do
+          parts[#parts + 1] = string.format("e%d:SW=%08X,T0=%04X,T2=%04X,TA=%04X",
+            e, rd32(SWB + 104 * e), rd16(TRI + 68 * e), rd16(TRI + 68 * e + 2), rd16(TRI + 68 * e + 0xA))
+        end
+        L.log(string.format("D f=%d SPD=%04X DIV=%04X CLK=%04X SIDE=%d TC=%08X %s",
+          n, rd16(SPD), rd16(DIV), rd16(CLK), rd16(SIDE),
+          rd32(0x800F49A0 + 4 * rd16(SIDE)), table.concat(parts, " ")))
+        if n - discN == 130 then
+          local best, bi = -1, 0
+          for e = 0, 9 do local t = rd16(TRI + 68 * e); if t > best then best, bi = t, e end end
+          enemy = bi; phase = "measure"; seqStep = 1; buildSteps(); seqEnd = n + steps[1][2]
+          measStart = n; curSPD = steps[1][3]; wr16(SPD, curSPD)
+          L.log(string.format("MEASURE start f=%d enemy=e%d origSPD=%04X steps=%d", n, enemy, origSPD, #steps))
+        end
+        return
+      end
+    end
+    if phase == "measure" then
+      -- battle-ended guard: if MODE leaves {2,3} for 60 frames, stop (data stale)
+      if m == 2 or m == 3 then endRun = 0 else endRun = endRun + 1 end
+      if endRun > 60 then
+        L.log(string.format("ENDED f=%d MODE=%d (battle over mid-sequence at step %d)", n, m, seqStep))
+        phase = "done"; return
+      end
+      if n >= seqEnd then
+        seqStep = seqStep + 1
+        if seqStep > #steps then
+          L.log(string.format("DONE f=%d", n)); phase = "done"; return
+        end
+        local st = steps[seqStep]
+        curSPD = st[3]; wr16(SPD, curSPD)
+        seqEnd = n + st[2]
+        L.log(string.format("STEP %s f=%d SPD=%04X SW[e%d]=%08X", st[1], n, rd16(SPD), enemy, rd32(SWB + 104 * enemy)))
+      end
+      -- per-frame sample: enemy triple + GA/GB gauges + master clock + record words 0..15
+      local lbl = steps[seqStep][1]
+      local eb = SWB + 104 * enemy
+      -- force the target SPD every frame (game may rewrite it); keep the Haste bit
+      -- forced/cleared for the whole haste window (game may rewrite SW)
+      wr16(SPD, curSPD)
+      if lbl == "haste" then wr32(eb, rd32(eb) | 0x100)
+      elseif lbl == "haste_off" then wr32(eb, rd32(eb) & ~0x100) end
+      local parts = {}
+      for i = 0, 15 do parts[#parts + 1] = string.format("%08X", rd32(eb + 4 * i)) end
+      L.log(string.format(("M %s f=%d SPD=%04X DIV=%04X SIDE=%d CLK=%04X TCK=%04X TC=%08X " ..
+        "T0=%04X T2=%04X TA=%04X GA0=%08X GA1=%08X GB0=%08X GB1=%08X SW=%08X REC %s"),
+        steps[seqStep][1], n, rd16(SPD), rd16(DIV), rd16(SIDE),
+        rd16(0x800F7DB4), rd16(0x800F7DB0), rd32(0x800F49A0 + 4 * rd16(SIDE)),
+        rd16(TRI + 68 * enemy), rd16(TRI + 68 * enemy + 2), rd16(TRI + 68 * enemy + 0xA),
+        rd32(0x800F49A8 + 4 * enemy), rd32(0x800F49A8 + 40 + 4 * enemy),
+        rd32(0x800F49F8 + 4 * enemy), rd32(0x800F49F8 + 40 + 4 * enemy),
+        rd32(eb), table.concat(parts, " ")))
+      return
+    end
+  end))
+end
