@@ -290,3 +290,14 @@
   unlinks it on success; a run killed mid-way (timeout) leaves a 728 MB orphan there - delete it
   before rerunning. On this DrvFs box the run itself swings 2x-5x with page-cache state (119 s
   warm, >10 min cold): give it a long timeout, do not read the first slow run as a hang.
+- `--debugger` boot segfaults on this box are INTERMITTENT and are NOT a hook-range alignment
+  bug. probe_skip3 (unaligned 0x800F50B0-0x800F50BC) crashed twice, but run7 (probe_skip6, the
+  ALIGNED 0x800F50B0-0x800F50C0 range run4 handled fine) also segfaulted at boot with an empty
+  log; run4 and run5a (debugger, no hooks / five hooks + on_frame) booted fine. So aligning the
+  range does not fix it - it is a flaky PCSX-Redux boot crash. Practical rule: retry a debugger
+  run 2-3x before believing a segfault, and treat any one successful run's data (run4's writer
+  PCs) as valid. Never conclude "the patch broke boot" from a single crash.
+- A Start press during a battle animation does NOT skip anything in vanilla (or in our images):
+  it stalls the animation driver mid-play - the per-frame battle words freeze in one phase and the
+  battle never resumes (runs 5c/5d, 2026-12-09). Never put `start` in a QA route mid-animation
+  expecting a skip; and never build a skip feature on top of the engine's own Start handling.

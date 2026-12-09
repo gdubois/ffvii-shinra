@@ -1206,3 +1206,39 @@ Tooling that landed with this finding (no image rebuilt):
   animation-pause window between battle init and menu open - the enemies' queued attacks, exactly
   the user's 2026-12-07 description. The earlier `work/qa_v161*` runs predate the exe patch
   (cfg=0041) and are superseded.
+
+## Start-skip #2: the animation driver is boot-exe code, not the kernel (2026-12-09)
+
+Continuing #2 (Start-skip for limits/summons). run4's write-hooks named the per-frame writers of
+the animation cluster (0x800F50B0-C) and the entity words (0x800965F8-0x80096604): PCs
+0x80044AE8/0x80044B58 and 0x80048630/0x800486B8. The status log labelled these "kernel-PC", but
+LE-disassembling the boot exe (SCUS_941.63, PS-X EXE loaded at 0x80010000, text at file offset
+0x800 - the same module and convention tools/cfgwait.py patches) shows they are EXE code:
+
+- 0x80044AC0 is a per-frame animation DISPLAY driver. It takes a destination struct ($s1) and a
+  source animation-definition struct ($s0), calls five helpers (0x80044DC0/E8C/F58/D64/FA0) and
+  stores the results into the destination's +4, +8, +0xC, +0x10, +0x14, +0x18. With the cluster at
+  0x800F50B0-C the destination struct base is 0x800F50AC: cluster word 0x800F50B0 = +4 (the
+  0x80044AE8 `sw $v0, 4($s1)`), 0x800F50C0 = +0x14 (the 0x80044B58 `sw $v0, 0x14($s1)`), and +0x18
+  (0x800F50C4) gets a 0xE6000000 VRAM tag. From 0x80044B64 the body advances per-frame frame/
+  position temporaries on the stack and clamps them against globals 0x80062C04/0x80062C06. This is
+  the sprite/animation frame+position update for one entity - the "oscillation" runs 5c/5d sampled.
+- 0x80048630/0x800486B8 are two read-modify-write stores to the entity words 0x800965F8 (flags:
+  `and`+`or`) and 0x80096604 (a 0xE1......-tagged pointer: `andi 0x7ff` + `or 0xE1......`).
+
+Consequences for #2: the animation driver lives in the boot exe, so the skip hook targets EXE code,
+not BATTLE.X. The Start-stall (runs 5c/5d: a Start press freezes the cluster mid-oscillation) is at
+the driver's CALLER, which stops advancing the source struct; the damage-apply step for a
+limit/summon is in the battle logic, not in this display driver. Next RE step: find the caller of
+0x80044AC0 and the limit/summon damage-apply site.
+
+Two blockers keep #2 from being implemented and verified this session:
+
+1. The --debugger boot segfaults are intermittent, not the alignment bug the log suspected: run7
+   (probe_skip6, the ALIGNED 0x800F50B0-0x800F50C0 range run4 handled) also crashed at boot with an
+   empty log (gotchas, 2026-12-09). The fifth cluster word 0x800F50C0's writer (0x80044B58) is now
+   known statically, so the missing sample is no longer load-bearing.
+2. The opening-battle QA route reaches no limit break or summon, so there is no limit/summon
+   animation to skip or to observe - the same class of blocker as the disc-2/3 field wording (needs
+   a user save state, or a forced-limit/summon QA image, to close). #2 stays a mapped-but-unbuilt
+   lever, not a shippable patch, until one of those exists.

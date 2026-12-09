@@ -84,6 +84,75 @@ pause machinery is out by design.
   unit-tested (`test_atb_port`, both edits + both drift rejections) and the disc-1 image boots and
   runs clean with it. Still unmeasured: the exact on-screen tick rates - a playtest casting Haste
   and a Death Sentence at two Battle Speed settings would close it empirically.
+- Queued improvements (user-approved 2026-12-09, order #2 then #1 then #3; levers agreed,
+  approach and reasons-against in the session log):
+  - **#2 Start-skip for limits/summons (in progress).** Press Start mid-animation of a limit
+    break or a summon and jump the animation's step counter to its damage-apply step: the damage
+    event fires, the number shows, the animation unwinds. Lever = the per-scene animation step
+    counter (NOT the fill accumulator); hook = the per-frame battle update or the animation
+    update routine, gated on the controller word's Start bit. RE targets (located 2026-12-09,
+    discovery log below): the animation DISPLAY driver is boot-exe 0x80044AC0; the Start-stall is
+    at its caller; the damage-apply step per limit/summon is in the battle logic. Fallback if the
+    overlay is step-driven too: speed-up (Kx) instead of jump.
+  - Discovery log (2026-12-09, probes `work/qa_skip/run1..4`, `tools/qa/probe_skip{,2}.lua`):
+    the opening battle runs ~F23xxx-F24835 on the QA route (menu word 0x800F3896 = 0001 while
+    the main menu is open with pause=1; ffff once a command is confirmed; mode word 0x800F7DAA = 2
+    throughout). BATTLE.X primitives mapped by LE disassembly: action queue count 0x800F3944 and
+    tail 0x800F3948 with entries at 0x80163798 + idx*12 (payload bytes +2/+3, next-pointer half at
+    +0xA); per-entity pending-command struct 0x800F4308 + slot*4 + idx*512, 3 bytes, 0xFF = empty,
+    written by 0x800A7254; current-actor register 0x800F39E0 (set/get 0x800A37F8); the Wait-mode
+    pause is the 28-entry jump table on menu word < 0x1C at 0x800A3888 (guest 0x800A01B0 file).
+    A 4-frame Start press leaves NO word in 0x80080000-0x80180000 that toggles with the Start bit
+    (runs 2-3, windowed RAM diff every 4 frames): the engine appears not to cache a pad word in
+    main RAM while the battle menu is closed, so the skip hook cannot read a cached button word -
+    it must either read the pad I/O itself or hook where the engine turns button events into menu
+    words. Run 4 adds write-hooks (pause word, menu word, queue table, two entity clusters) with
+    the writing PC to locate the animation/queue drivers directly: during a closed-menu animation
+    window nobody writes pause (0x800F7DE8), menu or the queue table; the only per-frame writers
+    are boot-exe code (0x80010000; located below) to 0x800F50B0-C (five words) and 0x800965F8-0x80096700.
+    Runs 5c/5d (probe_skip4, S-only, no debugger) sample the 0x800F50B0-C cluster per frame across
+    the opening battle's animation: it oscillates between two states on an 8-frame period while an
+    animation plays (menu word ffff, pause 0), and the control run (no press) lets it run to its
+    natural end (~F24761, zeroed at F24836). A Start press at F24299 FREEZES the cluster mid-
+    oscillation (one phase, constant, menu ffff, pause 0) for the rest of the battle: vanilla has
+    no animation skip, and its Start/menu-request handling STALLS the animation driver instead of
+    completing or jumping it. Consequence for #2: the hook must not reuse the engine's Start path;
+    it needs the animation driver's own step state. BATTLE.X reads the pad from I/O directly
+    (lui 0x1f80 clusters at 0x800B616C-0x800B6920 and 0x800BA370+), matching the no-cached-pad-word
+    finding. The fifth cluster word 0x800F50C0 (writer 0x80044B58) was never sampled live, but its
+    writer is now known statically (below), so the sample is not load-bearing. The --debugger boot
+    segfaults are intermittent, NOT the alignment bug this log suspected: run7 (probe_skip6, the
+    ALIGNED range run4 handled) also crashed at boot (gotchas, 2026-12-09). Located statically
+    (LE disasm of the boot exe SCUS_941.63, PS-X EXE @ 0x80010000, text @ file 0x800 - the module
+    tools/cfgwait.py patches): the cluster writers are EXE code, correcting the "kernel-PC" label
+    above. 0x80044AC0 is the per-frame animation DISPLAY driver: dest struct $s1 = 0x800F50AC
+    (cluster 0x800F50B0-C = its +4..+0x14 fields; +0x18 = a 0xE6000000 VRAM tag), source
+    animation-def struct $s0, helpers 0x80044DC0/E8C/F58/D64/FA0, frame/position temporaries
+    clamped vs globals 0x80062C04/06. 0x80048630/0x800486B8 are read-modify-write stores to the
+    entity words 0x800965F8 (flags) and 0x80096604 (0xE1-tagged pointer). So #2's hook targets the
+    boot exe, the stall is at 0x80044AC0's caller, and the damage-apply step is in the battle
+    logic. VERIFICATION BLOCKER: the opening-battle route reaches no limit break or summon, so no
+    limit/summon animation exists to skip or observe - #2 needs a user save state or a
+    forced-limit/summon QA image to close (same class of blocker as the disc-2/3 wording).
+  - **#1 Limits/counters pause the clock.** The CTB Wait Plus remainder: SAC's native rule
+    queues an animation pause for normal attacks only, so limit/counter animations run with the
+    clock flowing and enemies bank ATB through them. Re-implement the module's 0x32C0
+    queue-rule extension on SAC's own sites: widen the native queue condition near 0x800A32CC to
+    admit limit/counter move types, and refresh a pending pause when one starts (holds until the
+    animation-end handler clears it). The module's bytes do not port (layout tables are a
+    conflict class; the 0x3888 any-menu gate black-stalls). The module's any-menu rule and layout
+    tables stay out - superseded by the 0x1B4 menu-id retarget.
+  - **#3 Compressed dead time (bounded, opt-in).** While idle (no animation active, no menu open,
+    no queued pause from #1), scale the ATB fill / status-timer increments by a bounded K (~4-8,
+    or only while every gauge is far from full); animation step stays x1 so actions play
+    back-to-back at normal speed. The animation clock is the wrong lever: it is idle during dead
+    time, and scaling it speeds playback (#2's lever) or, if one master tick drives both, becomes
+    a battle-speed turbo. RE target: the fill site - increment-based (`gauge += rate`) patches a
+    constant; frame-counter-derived (`gauge = f(frame)`) needs the base offset rescaled - plus a
+    check whether Battle Speed already multiplies it (if yes a coarse native turbo exists and #3's
+    value is idle-gating and K beyond the native ceiling). Unbounded K degenerates to a fixed
+    turn queue (the ATB economy disappears), so K stays bounded and the feature opt-in, default
+    off.
 
 ## Where the detail lives
 
