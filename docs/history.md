@@ -1075,3 +1075,28 @@ Tooling that landed with this finding (no image rebuilt):
   Speed tick rates are register arithmetic read off the unchanged status/speed words, never timed on
   screen. A playtest casting Haste and a Death Sentence at two Battle Speed settings would close it
   empirically.
+
+## Runtime QA harness: the hunk loads, executes and reads the speed modifier (2026-12-09)
+- New harness `tools/qa/hunk_exec.lua`, run via `emu.py --debugger --script` on a set-A disc-1
+  image with `tools/routes/disc1-opening-battle.txt`. It RAM-scans for the 28-byte TIMER_CT block
+  to prove the hunk loads, and sets breakpoints to observe whether its code runs. Two facts make the
+  scan and the addresses deterministic: PS1 engine code on these discs is little-endian in file AND
+  RAM (gotchas 2026-12-08), and BATTLE.X file offset X maps to guest 0x800A0000+X (the Wait-fix
+  jump table, file 0x1B0 = guest 0x800A01B0), so the hunk's runtime address is 0x800AEA04 and the
+  scan matches the shipped bytes as-is.
+- Run (25,200 frames): the hunk **LOADED** at RAM 0x800AEA04 - exactly 0x800A0000+0xEA04; the
+  opening battle was reached, fought and **won** (final frame is the EHP/AP victory screen). But the
+  1-byte read breakpoint on the Battle Speed modifier (0x800F7DA6) never fired across the whole
+  battle - the hunk's unchanged `lhu` at 0xE9F8 was not observed reading it.
+- The speed-modifier address is documented-correct in three places (`atb_port.py`, this log's v1.6.0
+  section, `status.md`), and disassembling the decompressed engine confirms it: `0xE9F4: lui $s2,0x800f`
+  + `0xE9F8: lhu $s2,0x7da6($s2)` reads 0x800F7DA6. So v1's readHits=0 was not a wrong address.
+- v2 (exec bp on the block + a 2-byte read bp logging every reader PC) resolves it: **the hunk IS
+  executing.** The block at 0xEA04 ran 232,960 times, and the hunk's own `lhu` at 0x800AE9F8 read the
+  speed modifier (logged `pc=800AE9F8 width=2 frame=17891`). v1's 1-byte read bp simply never fired on
+  the 2-byte `lhu` access - a PCSX-Redux read-bp width mismatch (see gotchas), not a dead hunk.
+- The disassembly also confirms the arithmetic (`$s2` = speed modifier, `$s1` bit 0x100 = Haste): the
+  normal path is `$s2 <<= 1` (2x), and under Haste `$s2 = $s2 + ($s2>>1)` is applied to the doubled
+  value (3x = **1.5x the normal 2x**) - so Haste is 1.5x, replacing retail's 2x. The hunk is loaded,
+  executing, and correct at the register level; what remains unmeasured is only the on-screen tick
+  rates (status.md Open).

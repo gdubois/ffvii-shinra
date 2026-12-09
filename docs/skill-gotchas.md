@@ -282,3 +282,7 @@
   probe). An earlier probe reading it inverted sent the w43 analysis chasing a non-bug.
 - `work/` is gitignored: a finding that must survive the clone lives in `docs/history.md`, not in
   a `work/*.md` - and nothing tracked may reference a `work/` path as its record.
+- PCSX-Redux read breakpoints fire on access-width match, not overlap: a 1-byte read bp on
+  0x800F7DA6 never fired on the 2-byte `lhu` there (the v1 hunk harness logged `readHits=0`), while the
+  matching 2-byte bp fired on that `lhu` (pc 0x800AE9F8) and on the other battle-speed readers. Match
+  the bp width to the instruction's access (`lhu` = 2 bytes) or a live reader reads as dead.

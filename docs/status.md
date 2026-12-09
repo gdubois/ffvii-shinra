@@ -64,12 +64,13 @@ pause machinery is out by design.
   display path is verified statically only (history, 2026-12-08 audit - retiring CTBplus kept the
   binding half and dropped only a non-binding default). A playtest landing a >9999 hit, or a
   forced-damage QA image, would close it.
-- The timer/Haste hunk's in-game timing is not measured on screen: the hunk is pinned in every image
-  (`verify_final`), unit-tested (`test_atb_port`, both edits + both drift rejections), and the smoke
-  QA confirms the shipped disc-1 image boots and runs clean with it - but the exact 1.5x Haste and
-  the three Battle Speed tick rates are register arithmetic read off the unchanged status/speed
-  words, never timed on screen. A playtest casting Haste and a Death Sentence at two Battle Speed
-  settings would close it empirically.
+- The timer/Haste hunk is proven at runtime: the v2 QA harness (`tools/qa/hunk_exec.lua`) shows it
+  LOADED, its block at 0xEA04 executing 232,960x, and its `lhu` at 0x800AE9F8 reading the Battle
+  Speed modifier (0x800F7DA6) in the opening battle; disassembly confirms the arithmetic (Haste =
+  1.5x the normal rate, replacing retail's 2x). It is pinned in every image (`verify_final`),
+  unit-tested (`test_atb_port`, both edits + both drift rejections) and the disc-1 image boots and
+  runs clean with it. Still unmeasured: the exact on-screen tick rates - a playtest casting Haste
+  and a Death Sentence at two Battle Speed settings would close it empirically.
 
 ## Where the detail lives
 
