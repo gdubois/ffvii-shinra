@@ -72,11 +72,18 @@ pause machinery is out by design.
 - On-screen QA of the disc 2 and disc 3 field wording and of the Wait fix in their battles:
   needs a save state or memory card from the user's playthrough; proven only at the image level
   (`verify_field_text`, `verify_final` - all three discs carry the same engine word).
-- The 5-digit damage rendering was never observed on screen: the cap's BATINI half is proven in
-  all six images and in RAM (cap-8 QA), but no QA or playtest hit exceeded 9999, so the >9999
-  display path is verified statically only (history, 2026-12-08 audit - retiring CTBplus kept the
-  binding half and dropped only a non-binding default). A playtest landing a >9999 hit, or a
-  forced-damage QA image, would close it.
+- The 5-digit damage rendering was never observed on screen, and a dedicated RAM-write QA
+  (2026-12-09, `work/qa_dmgdisplay/NOTES.md`, probe `tools/qa/probe_dmgdisplay.lua`) proved it
+  **cannot be forced via RAM writes**: the damage value is computed in registers from a strength
+  input that was not identified - the attacker source struct is not read at BATINI, the `$a2`
+  battle struct does not scale hits, the only HP-looking halfword (the 0x80151702 mirror) is
+  re-synced every frame, and a full 2 MB diff on the hit frame found nothing else damage-related.
+  The harness's mirror-delta hit detection also never captured a damage number (captures came back
+  blank / pre-hit / menu), so even a normal number has never been seen on screen. Closing it needs
+  an emulator-tracing RE pass on the damage formula (trace the reads from the damage-apply pc, or
+  patch the formula in RAM to force a large output), or a playtest landing a naturally >9999 hit
+  (e.g. a late-game limit break). The cap's BATINI half itself is still proven in all six images
+  and in RAM (cap-8 QA); only the >9999 display path remains static-only.
 - The timer/Haste hunk is proven at runtime: the v2 QA harness (`tools/qa/hunk_exec.lua`) shows it
   LOADED, its block at 0xEA04 executing 232,960x, and its `lhu` at 0x800AE9F8 reading the Battle
   Speed modifier (0x800F7DA6) in the opening battle. It is pinned in every image (`verify_final`),

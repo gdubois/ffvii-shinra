@@ -1276,3 +1276,35 @@ Lua RAM probes on the disc-1 opening battle, no disc rebuild) closes part of the
   locate its countdown word, and sample it per frame at each now-reachable SPD. That is the
   synthetic-RAM-forced path history flags as lower-fidelity; it needs more discovery runs than this
   one budgeted. The Haste 1.5x result stands regardless.
+
+## 5-digit damage QA: RAM writes cannot force a >=10000 hit (2026-12-09)
+
+The background damage-display QA (`work/qa_dmgdisplay/`, probe `tools/qa/probe_dmgdisplay.lua`,
+runs run2-run11 on the disc-1 opening battle) set out to put a >=10000 damage number on screen to
+retire the >9999 display-path open item. It could not, and the blocker is now pinned with evidence:
+
+- The damage value is **computed in registers from a strength input that was not identified**, and
+  it is never persisted to a writable RAM halfword. Every stat-write lever was disproven with run
+  evidence: the enemy HP mirror 0x80151702 is re-synced every frame (a written 60000 snaps back to
+  120); the attacker source struct 0x8009D854-5A is not read at all by BATINI (held src=32767
+  through init, hit was still delta 21, post-init `$a2` held the original 24/17); the `$a2` battle
+  struct 0x800F83E0 does not scale hits (+0x0d/+0x0e/+0x20/+0x22 boosts left the hit at 21; run3's
+  "`$a2` scales every hit" was a false hypothesis); the cap word 0x800F5E76 is never read during
+  battle (width-matched watchpoint, run7); a full 2 MB RAM diff pre-hit vs hit (run11) found the
+  only 120->99 halfword to be the mirror, and the three halfwords that became 21
+  (0x8016F8E6/92E/94A) are per-frame animation churn, with the sync source 0x800E7D08 reading 0 and
+  its region unchanged on the hit frame. So **no RAM write can inject a >=10000 value into the
+  event.**
+- Secondary finding: the harness's mirror-delta hit detection never captured a damage number at
+  all - run2's captures are blank, run3_watch's are pre-hit (the "60000->120" was the probe's own
+  mirror-write being re-synced, not a combat event), run9's show the command menu. The trigger
+  fires on menu-phase / non-visible events, not the visible attack that draws the number, so even a
+  *normal* damage number has never been observed on screen, let alone a 5-digit one.
+- What closing it actually requires is a fresh reverse-engineering pass on BATTLE.X, not a RAM-write
+  task: (a) trace the damage formula's reads from the damage-apply pc / BATINI's decode to find the
+  true strength input and boost *that*, or (b) patch the formula's code in RAM to force a large
+  output. Both need runtime tracing to locate the formula - the static disassembly on hand does not
+  match the runtime damage path. Alternatively a user playtest landing a naturally >9999 hit (e.g.
+  a late-game limit break) retires it honestly.
+- The cap's BATINI half is unaffected and still proven in all six images and in RAM (cap-8 QA);
+  only the >9999 *display* path remains verified statically.
