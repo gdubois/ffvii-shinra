@@ -1,34 +1,38 @@
-# status - ffvii-shinra (current, 2026-12-08)
+# status - ffvii-shinra (current, 2026-12-09)
 
-**v1.5.0: the CTB Wait fix shipped; the user's playtest (2026-12-08, SAC set) confirms Wait holds in real play.** Root cause found by RE + headless QA: SAC's native
-Wait-mode pause is a 28-entry jump table at BATTLE.X file 0x1B0 (guest 0x800A01B0), and entry 1
-(the main command menu) shipped pointing at the no-pause stub - that is the bug the 2026-12-07
-playtest hit (time flowed with the main menu open; submenus paused because they carry pause ids).
-The fix retargets that one word to the pause stub 0x800A38AC; `tools/verify_final.py` pins it per
-image and prints the engine diff. The CTBplus whole-module merge is retired (it black-stalls at
-the first battle load on SAC's battle assets and never loaded in the shipped images, so the
-playtest saw SAC native behaviour); `tools/sac_atb.py` now patches SAC's own engine in place.
-The earlier tooling-only releases that briefly carried the numbers v1.5.0 and v1.6.0 stay withdrawn
-(they shipped no fix; their commits stay in history); v1.5.0 is reused for this fix release. Both
-sets rebuilt, gates green, menu-hold QA run on the shipped disc-1 images. Hashes, sizes, apply
-commands and the two expected-output tables: README "Release". Each `.cue` names its own `.bin`.
+**v1.6.0: the ATB port shipped - the timer/Haste hunk now sits on top of the v1.5.0 CTB Wait fix,
+which the user's 2026-12-08 playtest confirmed holds in real play.** The user asked to port as much
+of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as lands cleanly on SAC. Triage
+(`work/atb_triage.py`) found exactly one cleanly-portable hunk: the timer/Haste hunk at BATTLE.X
+0xEA04 - self-contained register arithmetic that reads only the status word and the global Battle
+Speed modifier ($0x800F7DA6, read by the unchanged `lhu` at 0xE9F8), no layout tables or pointers.
+It gives Haste a 1.5x (not 2x) timer speedup and scales the Death Sentence / Slow-numb timers with
+Battle Speed (4x / 1.34x / 0.79x on the three settings). `tools/atb_port.py` `patch_engine` is the
+single source of truth for both engine edits (the 0x1B4 Wait fix + this hunk), shared by the build
+(`sac_atb.py`) and the gate (`verify_final.py`); each edit asserts the SAC base is at retail bytes
+before writing, so a drifted base fails the build instead of mis-patching. The module's pause-rule
+hunks, layout tables and unresolved candidates stay out by design (reasons in docs/history.md,
+2026-12-09); the whole-module merge stays retired (it black-stalls on SAC's battle assets). Both
+sets rebuilt, all gates green, all six deltas round-trip byte-for-byte. Disc names and image sizes
+are unchanged from v1.5.0 - the hunk is an in-place 28-byte rewrite - so only the sha1s and delta
+hashes move. v1.6.0 reuses the number of the withdrawn tooling-only release, as v1.5.0 was reused
+for the Wait fix. Hashes, sizes, apply commands and the two expected-output tables: README
+"Release". Each `.cue` names its own `.bin`.
 
-Scope note (2026-12-08, user question): v1.5.0 carries SAC's native ATB + the one-word Wait-mode
-fix + the BATINI damage cap - **not** RoSoDude's "Comprehensive ATB Enhancement" module changes
-(the animation-start/full-ATB pause rule, Haste 1.5x, battle-speed timer scaling, the
-"CTB Wait Addon"). That module was merged in v1.0.0-v1.3.x but is unusable on SAC's battle assets:
-it black-stalls at the first battle load when loaded, and in v1.4.0 it never loaded at all (stale
-pair) - so its behaviour was never active in any shipped release; every playtest saw SAC native.
-That is why v1.5.0 retired the merge and fixed SAC's own Wait routing instead. Selectively
-porting individual hunks (e.g. the Haste multiplier, timer tables) is a separate RE+QA project;
-the whole-module route is proven dead on SAC's battle assets.
+Scope note (updated 2026-12-09 for v1.6.0): the images carry SAC's native ATB + the one-word
+Wait-mode fix + the timer/Haste hunk + the BATINI damage cap. They still do NOT carry the rest of
+RoSoDude's module - the animation-start/full-ATB pause rule, the "CTB Wait Addon", the layout
+tables - because that block black-stalls at the first battle load on SAC's battle assets and never
+loaded in any shipped release; the cleanly-portable timer/Haste arithmetic is in, the stall-adjacent
+pause machinery is out by design.
 
 ## Gates that stay green
 
 - After any image build, in this order: `tools/verify_kernel.py` per disc (must print `1680/1680`),
   `tools/verify_final.py [IMAGEDIR] [DATBASE]` (defaults: set B and `work/colorfix_r07_dats`; set A:
-  `archeology_ctb_chicago_color work/colorfix_dats`; also pins the Wait-mode retarget and prints
-  the engine diff offsets), `tools/verify_field_text.py`, `tools/fixedc`,
+  `archeology_ctb_chicago_color work/colorfix_dats`; also pins both engine edits (the 0x1B4 Wait
+  retarget + the 0xEA04 timer/Haste hunk) and prints the engine diff offsets),
+  `tools/verify_field_text.py`, `tools/fixedc`,
   then `tools/release_patch.py` and `tools/check_release.py --roundtrip`. The README tables are the
   published claim; `check_release` re-derives every one of those numbers from the files.
 - On-screen Wait verdicts: `python3 tools/qa/flow_check.py SHOTDIR --band 112,174,180,194`
@@ -60,13 +64,20 @@ the whole-module route is proven dead on SAC's battle assets.
   display path is verified statically only (history, 2026-12-08 audit - retiring CTBplus kept the
   binding half and dropped only a non-binding default). A playtest landing a >9999 hit, or a
   forced-damage QA image, would close it.
+- The timer/Haste hunk's in-game timing is not measured on screen: the hunk is pinned in every image
+  (`verify_final`), unit-tested (`test_atb_port`, both edits + both drift rejections), and the smoke
+  QA confirms the shipped disc-1 image boots and runs clean with it - but the exact 1.5x Haste and
+  the three Battle Speed tick rates are register arithmetic read off the unchanged status/speed
+  words, never timed on screen. A playtest casting Haste and a Death Sentence at two Battle Speed
+  settings would close it empirically.
 
 ## Where the detail lives
 
 `docs/history.md` - the whole phase log: the Chicago font swap, the R06g color port, the damage-cap
 BATINI port, `psxkit` as its own submodule, the kernel wording pass, the field wording pass and its
-window growth, the drafting queue, both earlier releases, the color-coverage fix, and the v1.5.0
-CTB Wait section (root cause, wrong turns kept, verification chain).
+window growth, the drafting queue, both earlier releases, the color-coverage fix, the v1.5.0 CTB
+Wait section (root cause, wrong turns kept, verification chain) and the v1.6.0 ATB port (what ports
+of the module, what stays out and why, the verification chain).
 `work/color-audit.md` - the color audit: findings F1-F10, the fix, the rebuild gates.
 `docs/skill-gotchas.md` - the PS1/ff7tools/emulator traps worth remembering.
 `docs/draft-brief.md` - the drafter's brief.

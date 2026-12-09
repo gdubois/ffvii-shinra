@@ -1,12 +1,14 @@
-# FF7 Shinra Archaeology Cut + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording
+# FF7 Shinra Archaeology Cut + CTB Wait fix + ATB timer rebalance + Chicago font + R06g text colors + R07 kernel wording
 
 Build/integration tools and notes for a PlayStation 7 *Final Fantasy VII* mod stack:
 
 **Shinra Archaeology Cut v1.0.5** (battle/text retranslation) **+ a CTB Wait mode that actually
 waits** (SAC's native Wait now freezes the battle clock while any menu is open - one retargeted
 word in the battle engine; the CTBplus module merge that earlier releases carried is retired,
-history 2026-12-08) **+ the R06g "Chicago" UI font** **+ R06g's text colors ported onto SAC's
-wording** **+ The Reunion 0.7.5 (R07) kernel wording for the menu/item/materia text** **+ the
+history 2026-12-08) **+ Haste retuned to 1.5x and the Death Sentence / Slow-numb timers scaled to
+the Battle Speed setting** (the one part of RoSoDude's Comprehensive ATB Enhancement that ports
+cleanly onto SAC's engine) **+ the R06g "Chicago" UI font** **+ R06g's text colors ported onto
+SAC's wording** **+ The Reunion 0.7.5 (R07) kernel wording for the menu/item/materia text** **+ the
 ARMs Damage Limit Break (per-hit damage 9999 -> 32000).**
 
 No copyrighted material is committed or published here: no disc images, no `.cue`, no
@@ -17,14 +19,16 @@ by the user to their own legally obtained SAC v1.0.5 images.
 
 Assets: two alternative patch sets, three deltas each, plus `SHA256SUMS` (both sets). **Set B** (the
 `-r07-` files) is the full build: set A's stack plus the R07 kernel and field wording. **Set A**
-keeps SAC's own wording. v1.5.0 rebuilds both sets with the CTB Wait fix: in Wait mode the battle
-clock now freezes while any menu is open. Before, only the submenus paused - the main command menu
-(Attack/Magic/...) left the clock running and enemies kept acting (user playtest 2026-12-07; root
-cause and proof: history, 2026-12-08). Two tooling-only releases briefly carried the numbers
-v1.5.0 and v1.6.0 and were withdrawn on 2026-12-08 (tags and releases deleted); v1.5.0 is reused
-for the fix release they were building toward. The fix is one
-word in place in the battle engine; the disc names changed, so sizes and sha1s differ from v1.4.0
-- the tables below are the claim.
+keeps SAC's own wording. v1.6.0 rebuilds both sets with the CTB Wait fix (v1.5.0: in Wait mode the
+battle clock now freezes while any menu is open - before, only the submenus paused, the main
+command menu left the clock running and enemies kept acting; user playtest 2026-12-07, root cause
+and proof: history, 2026-12-08) plus the timer/Haste hunk ported from RoSoDude's Comprehensive
+ATB Enhancement: Haste now speeds status timers 1.5x instead of 2x, and Death Sentence / Slow-numb
+tick with the Battle Speed setting. Two tooling-only releases briefly carried the numbers v1.5.0
+and v1.6.0 and were withdrawn on 2026-12-08 (tags and releases deleted); v1.5.0 was reused for the
+Wait fix and v1.6.0 for this one. Both edits are in place in the battle engine; the disc names and
+image sizes are unchanged from v1.5.0, so only the sha1s and delta hashes move - the tables below
+are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -53,18 +57,18 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `33f66845e59b20e0458875c12bde5593e026dcd5` |
-| 2 | 728,122,752 | `de4f7ab9c49dc3ae054670aa99fec1a8cd9c8065` |
-| 3 | 656,365,584 | `d0b874188b3b0298193ffec5c49744dffb28c3ad` |
+| 1 | 742,900,368 | `5e69acad9472b19b0d6a9f0c90266b69b0551a4a` |
+| 2 | 728,122,752 | `847e546032475422d518e951ee152a0d3e06c6e0` |
+| 3 | 656,365,584 | `26eb92155867b0ea114e63c738acb6301bbac3e9` |
 
-Set A's expected output (v1.5.0: the Wait fix in place; re-verified: applying those three deltas
-reproduces these images byte-for-byte):
+Set A's expected output (v1.6.0: the Wait fix and the timer/Haste hunk in place; re-verified:
+applying those three deltas reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `6ebb8f04adbcbcf304462071294c618a0245635a` |
-| 2 | 728,146,272 | `b60258bc80b2e0d91c5ce9b845f0558f7673da43` |
-| 3 | 656,389,104 | `bb4e0613831e8314995606c45f2968c1e86268fa` |
+| 1 | 742,923,888 | `3dee9de7c9a8ceccdd0100422f705c131a04e3c7` |
+| 2 | 728,146,272 | `ee5d86a26b90fbc255361624fe6f38942679d587` |
+| 3 | 656,389,104 | `84aa21bded1506a8feade8bd1908fb6542a59d31` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
@@ -97,13 +101,16 @@ vanilla control (the detector sees the clock run).
 
 478 records per disc, everything else byte-identical to SAC v1.0.5:
 
-- `BATTLE/BATTLE.X` - the disc's own SAC engine plus exactly one retargeted word: the native
-  Wait-mode jump table entry 1 (the main command menu) pointed SAC at the no-pause stub
-  (0x800a38b0); it now points at the pause stub (0x800a38ac), so Wait freezes the battle clock
-  on any open menu - the CTB Wait fix (`tools/sac_atb.py`; `tools/verify_final.py` proves the
-  word in every shipped image). The CTBplus whole-module merge earlier releases carried is
-  retired: it black-stalled on SAC's battle assets and, in the shipped images, never loaded at
-  all (history, 2026-12-08).
+- `BATTLE/BATTLE.X` - the disc's own SAC engine plus two engine edits (`tools/atb_port.py`, the
+  single source shared by the build and the gate; `tools/verify_final.py` proves both in every
+  shipped image). (1) The CTB Wait fix: the native Wait-mode jump table entry 1 (the main command
+  menu) pointed SAC at the no-pause stub (0x800a38b0); it now points at the pause stub (0x800a38ac),
+  so Wait freezes the battle clock on any open menu. (2) The timer/Haste hunk (28 bytes at 0xEA04,
+  the one part of RoSoDude's Comprehensive ATB Enhancement that ports cleanly onto SAC): Haste now
+  speeds status timers 1.5x instead of 2x, and the Death Sentence / Slow-numb timers tick with the
+  Battle Speed setting. The CTBplus whole-module merge earlier releases carried is retired: it
+  black-stalled on SAC's battle assets and, in the shipped images, never loaded at all (history,
+  2026-12-08).
 - `BATTLE/BATINI.X` - 4 bytes (`tools/dmgcap.py`): the ARMs Damage Limit Break value - the
   per-entity damage limit `ori $v0,$zero,9999` -> `32000`, same two offsets on every disc.
   USA retail already prints 5-digit damage numbers, so the raised cap displays cleanly.
@@ -187,14 +194,15 @@ python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios  
 python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
 ```
 
-`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), asserts the Wait-mode table word is the
-no-pause stub before retargeting it, merges the font, and checks byte equality of `BATTLE.X`,
-`BATINI.X`, `WINDOW.BIN`, every collected `.DAT` and every `--members` file against the finished
-image. `DMGCAP` is the damage limit written into `BATINI.X` (default 32000).
+`sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), applies the two engine edits through
+`tools/atb_port.py` (which asserts both edit sites are at the expected SAC retail bytes before
+writing), merges the font, and checks byte equality of `BATTLE.X`, `BATINI.X`, `WINDOW.BIN`, every
+collected `.DAT` and every `--members` file against the finished image. `DMGCAP` is the damage
+limit written into `BATINI.X` (default 32000).
 
 Required before hashing or shipping: build `tools/fixedc.c` and run it over the images - the base
-carries 4 bad-EDC sectors per disc, and after the repair the discs hash to the table under
-## Release.
+carries 4 bad-EDC sectors per disc, and after the repair the discs hash to the expected-output
+tables under "Release" above.
 
 ## Rebuilding the release patches
 
@@ -227,3 +235,4 @@ every push, so the hook is not the only guardrail.
 - `ff7tools` - Layte (ff7tools PSX translation toolchain).
 - ARMs Damage Limit Break - ARM; Count SymphoniC's PAL Damage Break patch is the reference
   for the minimal `BATINI.X` edit.
+- Comprehensive ATB Enhancement (the ported timer/Haste hunk) - RoSoDude.

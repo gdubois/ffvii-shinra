@@ -23,6 +23,7 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
+import atb_port
 import dmgcap
 import winfont
 
@@ -125,22 +126,16 @@ if __name__ == "__main__":
                 f"merged font sha1 {hashlib.sha1(font).hexdigest()[:12]}"
             )
 
-        # CTB Wait fix (record: docs/history.md, v1.5.0 section):
-        # SAC's native Wait-mode jump table at 0x1B0 routes the main command menu (id 1)
-        # to the no-pause stub 0x800a38b0 while every submenu routes to the pause stub;
-        # retarget entry 1 to 0x800a38ac so Wait freezes the battle clock on ANY open
-        # menu. One word, gated by SAC's own mode==2 check. The CTBplus module is
-        # deliberately NOT grafted: it black-stalls at the first battle load on SAC's
-        # battle assets and never loaded in the shipped images (history 2026-12-08).
-        merged = bytearray(sac)
-        assert (
-            merged[0x1B4:0x1B8] == (0x800A38B0).to_bytes(4, "little")
-        ), f"d{disc}: Wait table entry 1 is not the no-pause stub 0x800a38b0"
-        merged[0x1B4:0x1B8] = (0x800A38AC).to_bytes(4, "little")
-        mod_out = codecs.write_container(bytes(merged), 0x741D8, level=9)
+        # The shipped engine = SAC + the two edits in tools/atb_port.py: the CTB Wait
+        # menu-hold fix at 0x1B4 and the timer/Haste hunk at 0xEA04. Both assert the
+        # SAC base is at retail bytes before writing. The CTBplus whole-module merge
+        # stays retired: it black-stalls at the first battle load on SAC's battle assets
+        # and never loaded in the shipped images (history 2026-12-08).
+        merged = atb_port.patch_engine(sac)
+        mod_out = codecs.write_container(merged, 0x741D8, level=9)
         print(
             f"d{disc}: BATTLE.X {len(mod_out)} B, engine sha1 "
-            f"{hashlib.sha1(bytes(merged)).hexdigest()[:12]}"
+            f"{hashlib.sha1(merged).hexdigest()[:12]}"
         )
 
         overlay = f"work/{os.path.basename(SACDIR)}_atb_tree_d{disc}"

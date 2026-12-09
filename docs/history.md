@@ -1028,3 +1028,50 @@ Tooling that landed with this finding (no image rebuilt):
   forced-damage QA image, would close it empirically.
 - No code change: adding the BATTLE.X default word "just in case" would break the documented
   "SAC + exactly the 0x1b4 word" invariant for a value the evidence says never binds.
+
+## v1.6.0: the ATB port - the timer/Haste hunk (2026-12-09)
+- The user asked to port as much of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as
+  lands cleanly on SAC, concerned the game would not be enjoyable or might break without Haste 1.5x
+  + Battle-Speed timer scaling. Triage `work/atb_triage.py` (local; classifies every module hunk as
+  retail/SAC/module) found exactly one cleanly-portable hunk: the timer/Haste hunk at BATTLE.X
+  0xEA04.
+- The hunk (28 bytes at 0xEA04; the rewritten words sit in the 0xE9F8..0xEA20 block, at
+  0xEA04/14/18/1C) is self-contained register arithmetic that reads only the status word and the
+  global Battle Speed modifier ($0x800F7DA6, loaded by the unchanged `lhu` at 0xE9F8) - no layout
+  tables, no pointers. It gives Haste a 1.5x (not 2x) timer speedup and scales the Death Sentence /
+  Slow-numb timers with Battle Speed (4x / 1.34x / 0.79x on the three settings), aligning them with
+  all other battle timers. Source: the mod's ATB_enhanced.asm, "Scale Death Sentence/Slow-numb with
+  Battle Speed, nerf Haste"; module work/atb_module/BATTLE.X (CTBplus, sha1 85fdff594041).
+- Deliberately NOT ported: the module's pause-rule hunks (0x32C0 / 0x3868) - the stall-adjacent mod
+  block whose wait wiring is inert on SAC's layout, and edit 1 (the 0x1B4 Wait fix) already gives
+  the menu-hold pause this release wants; the layout tables (0x47D50+); the unresolved semantic
+  candidates (0x28CC, 0x22FA4). The whole-module merge stays retired (black-stalls at the first
+  battle load on SAC's battle assets, this log 2026-12-08).
+- `tools/atb_port.py` `patch_engine` is now the single source of truth for BOTH engine edits - the
+  0x1B4 Wait retarget and this hunk - shared by the build (`sac_atb.py`) and the gate
+  (`verify_final.py`), so the two can never drift. Each edit asserts the SAC base is at the expected
+  retail bytes before writing, so a drifted base fails the build instead of mis-patching. Constants:
+  WAIT_ENTRY 0x1B4 (SAC ships the no-pause stub 0x800a38b0; it must become the pause stub
+  0x800a38ac), TIMER_OFFSET 0xEA04, TIMER_RETAIL
+  22001334409012000001223203004010440013344090120088001334, TIMER_CT
+  43981200409012000001223203004010439812002190530243981200.
+- Tests: `tools/tests/test_atb_port.py` covers both edits applying plus both drift rejections (a
+  base drifted off retail raises ValueError instead of mis-patching); `test_verify_final.py` updated
+  alongside, the gate now pins two edits.
+- Rebuild + gates: both sets rebuilt; verify_kernel 1680/1680 per disc, verify_final ALL VERIFIED
+  (now pins both engine edits and prints the engine diff offsets), verify_field_text, fixedc (4
+  bad-EDC sectors per disc), release_patch, check_release --roundtrip - all six deltas round-trip
+  byte-for-byte back to the images. The smoke QA confirms the shipped disc-1 image boots and runs
+  clean with the hunk.
+- Disc names and image sizes are unchanged from v1.5.0 - the hunk is an in-place 28-byte rewrite,
+  not an append - so only the sha1s and delta hashes move. Set A sha1: d1
+  3dee9de7c9a8ceccdd0100422f705c131a04e3c7, d2 ee5d86a26b90fbc255361624fe6f38942679d587, d3
+  84aa21bded1506a8feade8bd1908fb6542a59d31. Set B sha1: d1
+  5e69acad9472b19b0d6a9f0c90266b69b0551a4a, d2 847e546032475422d518e951ee152a0d3e06c6e0, d3
+  26eb92155867b0ea114e63c738acb6301bbac3e9. Delta sha256s and sizes: README "Release".
+- v1.6.0 reuses the number of the withdrawn tooling-only release (which shipped no image, this log
+  2026-12-08), as v1.5.0 was reused for the Wait fix.
+- Open: the hunk's in-game timing is not measured on screen. The 1.5x Haste and the three Battle
+  Speed tick rates are register arithmetic read off the unchanged status/speed words, never timed on
+  screen. A playtest casting Haste and a Death Sentence at two Battle Speed settings would close it
+  empirically.

@@ -1,11 +1,9 @@
 r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own bytes.
 
 Per disc, reading only the OUTPUT image (never a cached layout):
-1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus exactly one retargeted
-   word: the native Wait-mode jump table entry 1 (0x1B4, the main command menu) points
-   at the pause stub 0x800a38ac instead of the no-pause stub 0x800a38b0, so Wait
-   freezes the battle clock on any open menu (the CTB Wait fix; root cause, evidence and
-   verification: docs/history.md, 2026-12-08 entries).
+1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus exactly the two edits in
+   tools/atb_port.py: the Wait-mode jump table entry 1 (0x1B4) retargeted to the pause
+   stub, and the timer/Haste hunk at 0xEA04 (both described in that module).
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
 3. Every colored `FIELD/*.DAT` under the set's pool (`DATBASE`, default
@@ -28,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
+import atb_port
 import dmgcap
 import winfont
 
@@ -54,16 +53,6 @@ def inflate(blob: bytes) -> bytes:
     return data
 
 
-def waitfix(sac: bytes) -> bytes:
-    """SAC engine + the CTB Wait menu-hold fix: Wait-mode jump-table entry 1 (the main
-    command menu, 0x1B4) retargeted from the no-pause stub to the pause stub."""
-    out = bytearray(sac)
-    if out[0x1B4:0x1B8] != (0x800A38B0).to_bytes(4, "little"):
-        raise ValueError("Wait-mode table entry 1 is not the no-pause stub 0x800a38b0")
-    out[0x1B4:0x1B8] = (0x800A38AC).to_bytes(4, "little")
-    return bytes(out)
-
-
 def image_files(image: str) -> dict[str, bytes]:
     """{upper path: bytes} for every file the image's own records point at."""
     out: dict[str, bytes] = {}
@@ -86,14 +75,14 @@ def check_cue(image: str) -> None:
 
 
 def check_battle(got: dict[str, bytes], disc: str) -> None:
-    """The on-disc engine must be SAC's plus exactly the Wait menu-hold retarget."""
+    """The on-disc engine must be SAC's plus the two tools/atb_port.py edits."""
     sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
     engine = inflate(got["BATTLE/BATTLE.X"])
-    if engine != waitfix(sac):
-        raise ValueError(f"d{disc}: BATTLE.X is not SAC + the Wait menu-hold fix")
+    if engine != atb_port.patch_engine(sac):
+        raise ValueError(f"d{disc}: BATTLE.X is not SAC + the atb_port edits")
     diff = [hex(i) for i in range(len(sac)) if sac[i] != engine[i]]
     print(
-        f"d{disc}: BATTLE.X Wait fix OK (engine "
+        f"d{disc}: BATTLE.X engine OK ("
         f"{hashlib.sha1(engine).hexdigest()[:12]}, SAC "
         f"{hashlib.sha1(sac).hexdigest()[:12]}, differs from SAC at {diff})"
     )
