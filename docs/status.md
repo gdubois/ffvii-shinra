@@ -79,11 +79,17 @@ pause machinery is out by design.
   forced-damage QA image, would close it.
 - The timer/Haste hunk is proven at runtime: the v2 QA harness (`tools/qa/hunk_exec.lua`) shows it
   LOADED, its block at 0xEA04 executing 232,960x, and its `lhu` at 0x800AE9F8 reading the Battle
-  Speed modifier (0x800F7DA6) in the opening battle; disassembly confirms the arithmetic (Haste =
-  1.5x the normal rate, replacing retail's 2x). It is pinned in every image (`verify_final`),
+  Speed modifier (0x800F7DA6) in the opening battle. It is pinned in every image (`verify_final`),
   unit-tested (`test_atb_port`, both edits + both drift rejections) and the disc-1 image boots and
-  runs clean with it. Still unmeasured: the exact on-screen tick rates - a playtest casting Haste
-  and a Death Sentence at two Battle Speed settings would close it empirically.
+  runs clean with it. Tick-rate QA (2026-12-09, `work/qa_timerrate/NOTES.md`, probe
+  `tools/qa/probe_timerrate.lua`): **Haste = 1.5x the timer rate is now confirmed empirically** -
+  frame-sampled ATB-gauge increment 182->273 = 1.500x at SPD=91, replacing retail's 2x. The
+  per-Battle-Speed Death Sentence / Slow-numb scaling is confirmed statically (the hunk makes the
+  rate `SPD>>1` vs retail const 34 -> 4.00x / 1.32x / 0.794x at SPD 272/91/54) but NOT yet
+  frame-sampled per setting: the game owns the SPD word 0x800F7DA6 via a 4-byte battle-init write
+  the harness cannot win a race against, so only the default (SPD=91) was live on-screen. Closing
+  the fast/slow rows needs the config->SPD map (a 4-byte watchpoint on 0x800F7DA4 + a config
+  sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
 - Queued improvements (user-approved 2026-12-09, order #2 then #1 then #3; levers agreed,
   approach and reasons-against in the session log):
   - **#2 Start-skip for limits/summons (in progress).** Press Start mid-animation of a limit

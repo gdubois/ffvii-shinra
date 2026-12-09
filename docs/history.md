@@ -1242,3 +1242,37 @@ Two blockers keep #2 from being implemented and verified this session:
    animation to skip or to observe - the same class of blocker as the disc-2/3 field wording (needs
    a user save state, or a forced-limit/summon QA image, to close). #2 stays a mapped-but-unbuilt
    lever, not a shippable patch, until one of those exists.
+
+## Timer/Haste tick-rate QA: Haste 1.5x confirmed empirically (2026-12-09)
+
+The background timer-rate QA (`work/qa_timerrate/`, probe `tools/qa/probe_timerrate.lua`, PCSX-Redux
+Lua RAM probes on the disc-1 opening battle, no disc rebuild) closes part of the status open item
+("the exact on-screen tick rates ... would close it empirically").
+
+- Mechanism decoded from the verified hunk bytes (`TIMER_CT`, file 0xEA04; byte-swap each 4-byte
+  group to MIPS BE). Hunk fn 0x800AE954 reads the per-entity status word (0x800F83E0 + 104*e) and
+  the global Battle Speed modifier SPD = lhu 0x800F7DA6. No Haste: ATB-gauge increment $s2 = 2*SPD,
+  DS/Slow-numb rate $s3 = SPD>>1. Haste (status bit 8): $s2 = 3*SPD, $s3 = 1.5*SPD. Retail's 0xEA04
+  was `ori $s3, $zero, 0x22` (a constant 34); the patch replaces it with SPD>>1, so the
+  Death Sentence / Slow-numb tick becomes proportional to Battle Speed.
+- **Haste = 1.5x the timer rate, confirmed empirically.** Frame-sampled the hunk's per-frame output
+  (triple T+0 = $s2) every frame, enemy e0, SPD=91, Haste bit forced on the status word for a
+  window then cleared: base 182 = 2*91, Haste 273 = 3*91, 273/182 = **1.500 exactly**. T+0xA also
+  moved 91 -> 136 (~1.5*SPD) across the window, consistent with the $s3 Haste path. This replaces
+  retail's 2x at runtime, not just in disassembly.
+- Per-Battle-Speed DS/Slow-numb scaling: **confirmed statically, not yet frame-sampled per
+  setting.** The hunk's rate (SPD>>1) over retail's 34 gives 4.00x / 1.32x / 0.794x at SPD
+  272/91/54 (fastest/default/slowest), matching the module's claimed 4x / 1.34x / 0.79x (the 1.32
+  vs 1.34 is rounding: 45/34 = 1.3235). But the three settings were never exercised on-screen.
+- Blocker: **the game owns the SPD word.** BATTLE.X has no writer for 0x800F7DA6 (all four refs are
+  reads); the writer is in the boot exe and is a 4-byte access at battle init, so a 2-byte write
+  watchpoint never fires on it. PHASE=B re-asserted SPD every frame across {45..364}; the boundary
+  readback shows the poke but the triple stays frozen at the SPD=91 values for every step - the
+  harness loses the race against the game's own write within the frame. Config word at battle start
+  was 0x0081 (bits 6-7 = ATB mode 2/Wait); the candidate Battle-Speed bits were not varied and the
+  config->SPD map was not established (exe disasm misaligned in the relevant regions).
+- To fully close the fast/slow rows: a 4-byte write watchpoint on 0x800F7DA4 during battle + a
+  config-word sweep to pin the config->SPD map, then force a Death Sentence / Slow-numb status bit,
+  locate its countdown word, and sample it per frame at each now-reachable SPD. That is the
+  synthetic-RAM-forced path history flags as lower-fidelity; it needs more discovery runs than this
+  one budgeted. The Haste 1.5x result stands regardless.
