@@ -286,3 +286,7 @@
   0x800F7DA6 never fired on the 2-byte `lhu` there (the v1 hunk harness logged `readHits=0`), while the
   matching 2-byte bp fired on that `lhu` (pc 0x800AE9F8) and on the other battle-speed readers. Match
   the bp width to the instruction's access (`lhu` = 2 bytes) or a live reader reads as dead.
+- `tools/check_release.py --roundtrip` mkstemp's a full-size `.bin` in `work/sac` per delta and
+  unlinks it on success; a run killed mid-way (timeout) leaves a 728 MB orphan there - delete it
+  before rerunning. On this DrvFs box the run itself swings 2x-5x with page-cache state (119 s
+  warm, >10 min cold): give it a long timeout, do not read the first slow run as a hang.

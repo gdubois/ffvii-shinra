@@ -26,9 +26,10 @@ and proof: history, 2026-12-08) plus the timer/Haste hunk ported from RoSoDude's
 ATB Enhancement: Haste now speeds status timers 1.5x instead of 2x, and Death Sentence / Slow-numb
 tick with the Battle Speed setting. Two tooling-only releases briefly carried the numbers v1.5.0
 and v1.6.0 and were withdrawn on 2026-12-08 (tags and releases deleted); v1.5.0 was reused for the
-Wait fix and v1.6.0 for this one. Both edits are in place in the battle engine; the disc names and
-image sizes are unchanged from v1.5.0, so only the sha1s and delta hashes move - the tables below
-are the claim.
+Wait fix, v1.6.0 for the timer hunk. v1.6.1 adds Wait-by-default for a new game: the boot exe's
+config-default immediate becomes 0x81, so a fresh game starts on Wait; Options -> ATB mode still
+toggles and existing saves are untouched. The disc names and image sizes are unchanged from
+v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -57,18 +58,18 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `5e69acad9472b19b0d6a9f0c90266b69b0551a4a` |
-| 2 | 728,122,752 | `847e546032475422d518e951ee152a0d3e06c6e0` |
-| 3 | 656,365,584 | `26eb92155867b0ea114e63c738acb6301bbac3e9` |
+| 1 | 742,900,368 | `b773abcd80d024fdc255b224ac010235b6c2aaea` |
+| 2 | 728,122,752 | `a98c08fcf5ff959fab28d6f8ffa0339894f59905` |
+| 3 | 656,365,584 | `9520046303eae51fd11f89b3ec7cf12e4ec51683` |
 
-Set A's expected output (v1.6.0: the Wait fix and the timer/Haste hunk in place; re-verified:
+Set A's expected output (v1.6.1: the Wait fix, the timer/Haste hunk and Wait-by-default in place;
 applying those three deltas reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `3dee9de7c9a8ceccdd0100422f705c131a04e3c7` |
-| 2 | 728,146,272 | `ee5d86a26b90fbc255361624fe6f38942679d587` |
-| 3 | 656,389,104 | `84aa21bded1506a8feade8bd1908fb6542a59d31` |
+| 1 | 742,923,888 | `faf9d048d54a5642bff0e5273373ffe4d1027ebd` |
+| 2 | 728,146,272 | `f9d11a741eec4d6cc30b4a67e88a35a2f6d9fcb4` |
+| 3 | 656,389,104 | `a39782fd8777c721cb843793ea29ef7df1715da7` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

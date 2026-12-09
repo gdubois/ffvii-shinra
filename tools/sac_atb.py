@@ -3,8 +3,9 @@ one-word Wait menu-hold fix) and insert it into the SAC disc images -> archeolog
 
 SAC rewrites BATTLE.X. PPFs are retail-absolute offsets and must never touch repacked
 images (ffvii docs/re/atb.md); insert is via psxkit.iso pack overlay.
-Engine change (342188 B): that disc's SAC engine plus ONE retargeted word - SAC's native
-Wait-mode jump table (0x1B0) sends the main command menu (id 1) to the no-pause stub;
+Engine change (342188 B): that disc's SAC engine plus the three tools/atb_port.py edits.
+The headline: SAC's native Wait-mode jump table (0x1B0) sends the main command menu (id 1)
+to the no-pause stub;
 entry 1 points at the pause stub 0x800a38ac instead, so Wait mode freezes the battle
 clock on any open menu, the way submenus already do (docs/history.md, v1.5.0 section:
 gateforce control + menu-hold verification). The CTBplus module is deliberately NOT grafted:
@@ -24,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
+import cfgwait
 import dmgcap
 import winfont
 
@@ -126,9 +128,10 @@ if __name__ == "__main__":
                 f"merged font sha1 {hashlib.sha1(font).hexdigest()[:12]}"
             )
 
-        # The shipped engine = SAC + the two edits in tools/atb_port.py: the CTB Wait
-        # menu-hold fix at 0x1B4 and the timer/Haste hunk at 0xEA04. Both assert the
-        # SAC base is at retail bytes before writing. The CTBplus whole-module merge
+        # The shipped engine = SAC + the three edits in tools/atb_port.py: the CTB Wait
+        # menu-hold fix at 0x1B4, the timer/Haste hunk at 0xEA04, the two
+        # Wait-by-default gates at 0x32CC/0x3870 (each asserts retail base). The
+        # CTBplus whole-module merge
         # stays retired: it black-stalls at the first battle load on SAC's battle assets
         # and never loaded in the shipped images (history 2026-12-08).
         merged = atb_port.patch_engine(sac)
@@ -139,6 +142,10 @@ if __name__ == "__main__":
         )
 
         overlay = f"work/{os.path.basename(SACDIR)}_atb_tree_d{disc}"
+        # A prior build that passed --members stages its kernel member here and nothing
+        # removes it, so a later member-less build would silently pack that stale member
+        # (e.g. the R07 kernel) into its image. Stage the overlay fresh every run.
+        shutil.rmtree(overlay, ignore_errors=True)
         os.makedirs(os.path.join(overlay, "BATTLE"), exist_ok=True)
         shutil.copyfile(
             os.path.join(tree, "layout.json"), os.path.join(overlay, "layout.json")
@@ -148,6 +155,10 @@ if __name__ == "__main__":
             read_bytes(os.path.join(tree, "BATTLE", "BATINI.X")), CAP
         )
         write_bytes(os.path.join(overlay, "BATTLE", "BATINI.X"), bat_out)
+        exe_in = cfgwait.find(tree)
+        exe_name = os.path.basename(exe_in)
+        exe_out = cfgwait.patch(read_bytes(exe_in))
+        write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
             os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)
             write_bytes(os.path.join(overlay, "INIT", "WINDOW.BIN"), win_out)
@@ -174,7 +185,12 @@ if __name__ == "__main__":
         print(f"d{disc}: pack rewrote {changed} file(s) -> {outpath}")
 
         # verify against the OUTPUT image's own directory records (pack may relocate)
-        mods = {"BATTLE/BATTLE.X": mod_out, "BATTLE/BATINI.X": bat_out, **members}
+        mods = {
+            "BATTLE/BATTLE.X": mod_out,
+            "BATTLE/BATINI.X": bat_out,
+            exe_name: exe_out,
+            **members,
+        }
         found: dict[str, bytes] = {}
         with open(outpath, "rb") as f:
             for p, lba, size, _ in iso.listing(outpath):
@@ -184,7 +200,10 @@ if __name__ == "__main__":
                     print(f"d{disc}: {key} now lba={lba} size={size}")
         for key, data in mods.items():
             assert found.get(key) == data, f"d{disc}: {key} verify FAILED"
-        print(f"d{disc}: BATTLE.X + BATINI.X verify OK (damage cap {CAP})")
+        print(
+            f"d{disc}: BATTLE.X + BATINI.X + {exe_name} "
+            f"verify OK (damage cap {CAP})"
+        )
         if FONT:
             mem = winfont.members(winfont.read_window(outpath))
             assert winfont.get(mem, winfont.FONT) == font

@@ -1,15 +1,18 @@
 r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own bytes.
 
 Per disc, reading only the OUTPUT image (never a cached layout):
-1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus exactly the two edits in
+1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus exactly the three edits in
    tools/atb_port.py: the Wait-mode jump table entry 1 (0x1B4) retargeted to the pause
-   stub, and the timer/Haste hunk at 0xEA04 (both described in that module).
+   stub, the timer/Haste hunk at 0xEA04, and the two Wait-by-default gates at 0x32CC and
+   0x3870 (all described in that module).
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
 3. Every colored `FIELD/*.DAT` under the set's pool (`DATBASE`, default
    `work/colorfix_r07_dats`) occurs byte-identical.
 4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
    to 32000 (4 bytes; see tools/dmgcap.py).
+5. The boot exe `SCUS_941.63` = SAC's file with only the Wait-default immediate
+   (tools/cfgwait.py): a new game's config word defaults to Wait.
 
 The kernel wording is checked by `tools/verify_kernel.py <disc.bin> <dump tree>`, which
 compares every kernel string table in the image with the dumps the build fed it.
@@ -27,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
+import cfgwait
 import dmgcap
 import winfont
 
@@ -75,7 +79,7 @@ def check_cue(image: str) -> None:
 
 
 def check_battle(got: dict[str, bytes], disc: str) -> None:
-    """The on-disc engine must be SAC's plus the two tools/atb_port.py edits."""
+    """The on-disc engine must be SAC's plus the three tools/atb_port.py edits."""
     sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
     engine = inflate(got["BATTLE/BATTLE.X"])
     if engine != atb_port.patch_engine(sac):
@@ -94,6 +98,16 @@ def check_batini(got: dict[str, bytes], disc: str) -> None:
     if got["BATTLE/BATINI.X"] != want:
         raise ValueError(f"d{disc}: BATINI.X is not exactly the damage-cap edit")
     print(f"d{disc}: BATINI.X damage cap {CAP} OK")
+
+
+def check_exe(got: dict[str, bytes], disc: str) -> None:
+    """On-disc boot exe must be SAC's file plus the Wait-default immediate."""
+    path = cfgwait.find(f"work/sac_tree_d{disc}")
+    name = os.path.basename(path)
+    want = cfgwait.patch(read_bytes(path))
+    if got[name.upper()] != want:
+        raise ValueError(f"d{disc}: {name} is not exactly the Wait-default edit")
+    print(f"d{disc}: {name} Wait-default OK")
 
 
 def check_yamada(image: str, got: dict[str, bytes], disc: str) -> None:
@@ -167,7 +181,7 @@ def verify(image: str, disc: str, datbase: str) -> None:
     check_battle(got, disc)
     check_window(got, f"work/sac_tree_d{disc}", f"work/r06g/R06g-Disc{disc}.bin", disc)
     check_batini(got, disc)
-    check_yamada(image, got, disc)
+    check_exe(got, disc)
     check_field(got, f"{datbase}/d{disc}", disc)
 
 

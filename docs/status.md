@@ -1,7 +1,19 @@
 # status - ffvii-shinra (current, 2026-12-09)
 
-**v1.6.0: the ATB port shipped - the timer/Haste hunk now sits on top of the v1.5.0 CTB Wait fix,
-which the user's 2026-12-08 playtest confirmed holds in real play.** The user asked to port as much
+**v1.6.1: new games start on Wait by default.** The ATB mode is bits 6-7 of the config word
+0x8009D7BE; a new game's value comes from the boot exe's config-default writer (`ori
+$v0, $zero, 0x41` = Recommended at 0x8002629C, stored at 0x800262B4 - caught by a RAM write
+watchpoint on a headless new game, frame 4502). `tools/cfgwait.py` flips that immediate to 0x81 =
+Wait in every image's boot exe (SCUS_941.NN, one per disc; both edit sites assert the retail
+bytes), and `verify_final` pins it from every shipped image. Options -> ATB mode still toggles -
+the toggle writes the config word itself - and existing saves keep their value. No on-disc gate
+could deliver this: a new game's mode never reaches an even value for the widened gates to see.
+Proven with no force and no options change: headless boot -> first battle reads mode 2 at
+0x800F7DAA and the menu-hold pause holds across the whole hold (`work/qa_cfgwait_a`,
+`flow_check` PAUSED on the hold pairs, FLOW after the route closes the menu). Riding on it, the
+full v1.6.0 stack:
+the timer/Haste hunk on top of the v1.5.0 CTB Wait fix, which the user's 2026-12-08 playtest
+confirmed holds in real play. The user asked to port as much
 of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as lands cleanly on SAC. Triage
 (`work/atb_triage.py`) found exactly one cleanly-portable hunk: the timer/Haste hunk at BATTLE.X
 0xEA04 - self-contained register arithmetic that reads only the status word and the global Battle
@@ -19,8 +31,9 @@ hashes move. v1.6.0 reuses the number of the withdrawn tooling-only release, as 
 for the Wait fix. Hashes, sizes, apply commands and the two expected-output tables: README
 "Release". Each `.cue` names its own `.bin`.
 
-Scope note (updated 2026-12-09 for v1.6.0): the images carry SAC's native ATB + the one-word
-Wait-mode fix + the timer/Haste hunk + the BATINI damage cap. They still do NOT carry the rest of
+Scope note (updated 2026-12-09 for v1.6.1): the images carry SAC's native ATB + the one-word
+Wait-mode fix + Wait-by-default (boot exe) + the timer/Haste hunk + the BATINI damage cap. They
+still do NOT carry the rest of
 RoSoDude's module - the animation-start/full-ATB pause rule, the "CTB Wait Addon", the layout
 tables - because that block black-stalls at the first battle load on SAC's battle assets and never
 loaded in any shipped release; the cleanly-portable timer/Haste arithmetic is in, the stall-adjacent
@@ -31,7 +44,7 @@ pause machinery is out by design.
 - After any image build, in this order: `tools/verify_kernel.py` per disc (must print `1680/1680`),
   `tools/verify_final.py [IMAGEDIR] [DATBASE]` (defaults: set B and `work/colorfix_r07_dats`; set A:
   `archeology_ctb_chicago_color work/colorfix_dats`; also pins both engine edits (the 0x1B4 Wait
-  retarget + the 0xEA04 timer/Haste hunk) and prints the engine diff offsets),
+  retarget + the 0xEA04 timer/Haste hunk) and the boot exe's Wait default),
   `tools/verify_field_text.py`, `tools/fixedc`,
   then `tools/release_patch.py` and `tools/check_release.py --roundtrip`. The README tables are the
   published claim; `check_release` re-derives every one of those numbers from the files.
@@ -77,8 +90,9 @@ pause machinery is out by design.
 `docs/history.md` - the whole phase log: the Chicago font swap, the R06g color port, the damage-cap
 BATINI port, `psxkit` as its own submodule, the kernel wording pass, the field wording pass and its
 window growth, the drafting queue, both earlier releases, the color-coverage fix, the v1.5.0 CTB
-Wait section (root cause, wrong turns kept, verification chain) and the v1.6.0 ATB port (what ports
-of the module, what stays out and why, the verification chain).
+Wait section (root cause, wrong turns kept, verification chain), the v1.6.0 ATB port (what ports
+of the module, what stays out and why, the verification chain) and the v1.6.1 Wait-by-default
+(mechanism trace, consumer-side flip, exe patch, no-force QA).
 `work/color-audit.md` - the color audit: findings F1-F10, the fix, the rebuild gates.
 `docs/skill-gotchas.md` - the PS1/ff7tools/emulator traps worth remembering.
 `docs/draft-brief.md` - the drafter's brief.

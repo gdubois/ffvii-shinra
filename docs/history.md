@@ -1111,3 +1111,98 @@ Tooling that landed with this finding (no image rebuilt):
   scale in that fight. Measuring 1.5x Haste or the 4x/1.34x/0.79x Death-Sentence rates needs a
   battle with one of those timers up: a playtest or save state (a synthetic RAM-forced timer would
   work but adds moving parts and lower fidelity). So the tick-rate item stays a playtest gate.
+
+## Shipped engine byte-audited: SAC + exactly 4 hunks (2026-12-09)
+- Diffed the decompressed BATTLE.X of both release sets' Disc 1 images against the SAC reference
+  (`work/sac_tree_d1/BATTLE/BATTLE.X`): identical result in both sets, exactly 4 hunks -
+  0x1B4 (1 B, `b0`->`ac`: gate-table entry 1, no-pause stub 0x800A38B0 -> pause stub 0x800A38AC,
+  the Wait fix) and the timer/Haste block 0xEA04/0xEA14/0xEA1A (15 B, the ported module hunk).
+- The gate at 0x3888 is byte-identical to SAC: the module's "pause on any menu" rewrite is absent
+  from the shipped image, as are the 0x32C0 queue-rule extension and the 0x47D50+ layout tables
+  (conflict class). The "called but inert" verdict belongs to the rejected codeonly candidate,
+  not to the shipped build - the shipped build never carried the module's gate at all.
+- Consequence, for the "are we losing anything without the module's extras" question: the only
+  player-visible delta vs full CTB Wait Plus is that limits and counters do not queue or extend
+  an animation pause (SAC's native rule queues one for normal attacks only). The flee exception
+  is moot (it carves out of the module's any-menu rule, which is absent) and the timer-term
+  refinement is sub-second timing of the pause the shipped set already has. Menu-hold in Wait
+  mode, Haste 1.5x and battle-speed-scaled timers all ship; the user's SAC+CTB playtest passed.
+
+## "Wait by default for a new game" - mechanism traced (2026-12-09, resolved below)
+- The user asked to make Wait mode the default for a new game (patch release 1.7.1).
+- Mechanism (RE of `work/sac_tree_d1/BATTLE/BATINI.X`, loaded at 0x801B0000): every battle,
+  BATINI re-derives the battle ATB mode halfword `0x800F7DAA` from a 2-bit config field at
+  `[0x8009D7BE]` bits 6-7 (`lhu` -> `andi 0xC0` -> `srl 6` -> `sh 0x7DAA`, file 0x1E8-0x1FC).
+  Encoding confirmed from the mod's own asm (`/tmp/atb_enhanced.asm`): `0x800F7DAA` is
+  **0 = unset, 1 = Recommended, 2 = Wait**; only 2 pauses. A brand-new game has the config
+  field = 0, so the mode word is 0 and battles do not Wait - which is why the user had to set
+  it by hand, and why the QA harness (`tools/qa/probe_wait.lua`) force-writes `0xF7DAA=2`.
+- No module writes `[0x8009D7BE]` via an offset store (searched all `.X`); it is zero at boot,
+  so there is no "config default write" to retarget - the default is just unset RAM.
+- A second BATINI site (file 0x2E8) forces mode 0 when bit3 of `[0x800F83D0]` is set; that is
+  pre-existing behaviour and orthogonal to the default.
+- **Blocker for the faithful fix:** "default to Wait but keep Options -> ATB mode working" needs
+  `mode = (mode==0) ? 2 : mode`, i.e. a conditional branch. BATINI's code fills the member to the
+  last byte (0x27B2 of 0x27B4; the 4-byte zero runs are instruction fragments, not a cave) and the
+  derivation site is dense (no nops between `srl` and `sh`). Every existing BATINI/BATTLE.X edit
+  (`dmgcap`, `atb_port`) is an in-place same-size rewrite, so there is no spare room here.
+- Two ways forward, user to pick: (a) keep hunting for a patch point / code cave for the faithful
+  conditional, or (b) force every battle to Wait in place (one-instruction edit) at the cost of
+  the Options -> ATB mode toggle becoming fixed to Wait.
+
+## Wait by default: the consumer-side flip - both mode gates (2026-12-09)
+- Resolution of the (a)/(b) choice above: a third way. No BATINI patch point needed and the
+  Options -> ATB mode toggle keeps working: instead of changing what mode word battles get,
+  change what BATTLE.X does with it. The mode word is read in exactly two places - exhaustive
+  search of the 342,188-byte engine: the only `lhu`s with immediate 0x7DAA are 0x32C4 and
+  0x386C. (A read encoded `lui 0x8010` + `0x7DA6` would also address 0x800F7DAA; all four
+  0x7DA6 immediates in the engine use `lui 0x800F` and read the Battle Speed modifier, not
+  the mode - checked.) Both reads gate a pause path; both gates now treat unset (0) like
+  Wait (2):
+  - 0x3870, the menu-hold pause gate: SAC's `bne mode, 2` (skip unless Wait) becomes
+    `andi mode, 1` + `bnez` - every EVEN mode enters the pause; Recommended (1) and any odd
+    "active" mode still skip. Same-size rewrite, retail bytes asserted before writing.
+  - 0x32CC, the animation-pause check's gate: the function opens `lhu mode` + `beqz mode,
+    skip`; the beqz is nopped, so unset mode runs SAC's own native animation-pause rule
+    exactly like every other mode. The nopped branch's delay slot (`sw $ra`) still executes,
+    so the frame save is intact.
+- Equivalence argument: with both gates flipped, mode 0 takes exactly the code paths the
+  user's 2026-12-08 playtest verified under mode 2 (menu-hold pause + the native
+  animation-pause check), and nothing changes for modes 1/2/3 - the andi test passes odd
+  modes through the skip they already took, and the nopped beqz only ever fired for 0.
+- `tools/atb_port.py` edit 3 now covers both sites (GATE_OFFSET + ANIM_OFFSET constants,
+  each asserting retail bytes; `test_atb_port` covers all four edit sites plus drift
+  rejection per site). `verify_final` pins both gates in every shipped image through the same
+  `patch_engine`.
+
+## Wait by default: shipped as v1.6.1 (2026-12-09)
+- Mechanism (traced above): the ATB mode is bits 6-7 of the config word 0x8009D7BE; battles derive
+  the mode word 0x800F7DAA from it at battle init; a new game's config word is written once by the
+  boot exe (function at 0x80026258: `ori $v0, $zero, 0x41` at 0x8002629C = Recommended, stored with
+  `sh $v0, -0x2842($at)` at 0x800262B4). The RAM write watchpoint on a headless new game caught the
+  store at frame 4502 with value 0x0041.
+- Why an image-level gate could not deliver it: the consumer-side flip above makes mode 0 behave
+  like Wait, but a new game still shows Recommended in Options and the user must toggle to get
+  Wait. Wait-by-default has to change the default itself, in the exe.
+- `tools/cfgwait.py`: `patch()` rewrites the ori immediate 0x41 -> 0x81 at 0x8002629C (file offset
+  = 0x800 + ram - 0x80010000), asserting the retail bytes at both the ori and the sh site first;
+  `find(tree)` locates the disc's boot exe - the name differs per disc (SCUS_941.63/.64/.65), the
+  bytes at both sites are retail on all three. 4 bytes per exe, same size.
+- Wiring: `sac_atb.py` applies it to each disc's tree overlay and re-verifies inside the build;
+  `verify_final.check_exe` pins it from every shipped image (prints `SCUS_941.NN Wait-default OK`);
+  `tools/tests/test_cfgwait.py` covers the offset math and both drift rejections.
+- Rebuild + gates: both sets rebuilt; `verify_kernel` 1680/1680 x3; `verify_final` ALL VERIFIED on
+  both sets; `verify_field_text` FIELD TEXT GATE ok; `fixedc` 4 sectors per disc; deltas rebuilt
+  (set B 6,806,255/6,806,074/6,806,039 B; set A 6,839,510/6,839,464/6,839,166 B);
+  `check_release --roundtrip` green; README tables updated to the new sha1s (sizes unchanged).
+- Runtime QA, no force and no options change (`work/qa_cfgwait_a`, set A disc 1,
+  `route_menu_hold.txt`, probe `work/qa_cfgmode.lua` = probe_wait.lua without its force line): the
+  harness boots with no memory card, so this is a pure new game. The probe logs every 60 frames:
+  the first battle frames read mode=0002 - the mode word derived from the exe default 0x81 - and
+  pause=0001 from battle init; menu=0001 with pause=0001 across the whole menu-open hold
+  (f18360-f26400). `flow_check --band 112,174,180,194 --expect-paused 12-15 --expect-flow 16-17`
+  is green: the HP digits are static across the hold and move again after the route's final
+  `circle` closes the menu (clock resume by design). The single pause=0000 sample at f18300 is the
+  animation-pause window between battle init and menu open - the enemies' queued attacks, exactly
+  the user's 2026-12-07 description. The earlier `work/qa_v161*` runs predate the exe patch
+  (cfg=0041) and are superseded.
