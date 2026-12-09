@@ -1100,3 +1100,14 @@ Tooling that landed with this finding (no image rebuilt):
   value (3x = **1.5x the normal 2x**) - so Haste is 1.5x, replacing retail's 2x. The hunk is loaded,
   executing, and correct at the register level; what remains unmeasured is only the on-screen tick
   rates (status.md Open).
+- Verification scope closed. The speed-modifier word (0x800F7DA6) is read by the unchanged retail
+  `lhu` at 0xE9F8 as well (only 0xEA04/14/18/1C were rewritten, `atb_port.py:37`), so the modifier
+  is the game's own Battle Speed word - valid whenever retail battles work, which they do. That is
+  the ceiling of image/RAM/register proof, and it is reached: hunk loaded, executing, reading the
+  real word, arithmetic confirmed (Haste 1.5x). What no cold-boot route can reach is the on-screen
+  tick rate: the hunk scales the Haste / Death-Sentence / Slow-numb timers (`atb_port.py:16-19`,
+  ported from ATB_enhanced.asm "Scale Death Sentence/Slow-numb with Battle Speed, nerf Haste"), and
+  the opening battle has none of them active - the routine runs (above) but there is no timer to
+  scale in that fight. Measuring 1.5x Haste or the 4x/1.34x/0.79x Death-Sentence rates needs a
+  battle with one of those timers up: a playtest or save state (a synthetic RAM-forced timer would
+  work but adds moving parts and lower fidelity). So the tick-rate item stays a playtest gate.
