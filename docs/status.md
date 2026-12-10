@@ -67,7 +67,7 @@ What ships, how each piece is pinned, and how far the proof goes. Mechanism deta
   `tools/verify_field_text.py`, `tools/fixedc`,
   then `tools/release_patch.py` and `tools/check_release.py --roundtrip`. The README tables are the
   published claim; `check_release` re-derives every one of those numbers from the files.
-- On-screen Wait verdicts: `python3 tools/qa/flow_check.py SHOTDIR --band 112,174,180,194`
+- On-screen Wait verdicts: `python3 "$(python3 tools/skill.py)/scripts/flow_check.py" SHOTDIR --band 112,174,180,194`
   decides PAUSED/FLOW per shot pair from the HP-digit band, and `--expect-paused/--expect-flow`
   turn it into a gate. The LIMIT gauge and the menu cursor blink - a naive status-window band
   reports false FLOW on a frozen clock (gotchas, 2026-12-08).

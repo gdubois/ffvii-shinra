@@ -301,3 +301,17 @@
   it stalls the animation driver mid-play - the per-frame battle words freeze in one phase and the
   battle never resumes (runs 5c/5d, 2026-12-09). Never put `start` in a QA route mid-animation
   expecting a skip; and never build a skip feature on top of the engine's own Start handling.
+
+## Emulator QA: the verdict comes from FFI probes, not screenshots (2026-12-10)
+- **Verify runtime state with FFI probes, not screenshots.** A full screenshot cannot answer
+  "is the clock frozen / did the timer tick / is the pause gate set": FF7 battles animate
+  sprites even when the clock is frozen (the only visual proxy is a cropped static band -
+  flow_check's HP band `112,174,180,194`), and RAM chunk hashes cannot discriminate freeze
+  either (title/field/battle all change alike). The ground truth is the control words in
+  RAM. Attach a probe with `emu.py --script` using the skill's `L.*` API (`L.on_frame`,
+  `L.on_read`/`on_write`/`on_exec` with `--debugger`, `L.dump_ram`) + `require("ffi")` /
+  `PCSX.getMemPtr()` (references/emulator-qa.md:114). Screenshots corroborate; the probe decides.
+- FF7 control words (guest): pause halfword `0x800F7DE8` (bit0 = clock frozen), ATB mode
+  `0x800F7DAA` (2 = Wait), command-menu word `0x800F3896`, battle-speed modifier
+  `0x800F7DA6`. The generic probe home is the skill's `scripts/lua/probes/` (ramdump.lua,
+  watch.lua) + `scripts/` (ramsearch.py, qa_gate.py); FF7-specific probes live in `tools/qa/`.

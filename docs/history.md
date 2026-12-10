@@ -1404,3 +1404,17 @@ retire the >9999 display-path open item. It could not, and the blocker is now pi
 - Release: v1.6.2, both sets rebuilt 2026-12-09, deltas + SHA256SUMS regenerated, README and
   release_notes tables updated. Disc names and image sizes unchanged from v1.5.0 - the rewrite is
   in-place - so only the sha1s and delta hashes move.
+
+## flow_check moves into the translate-retro-game skill (2026-12-10)
+- The one genuinely generic QA tool - `tools/qa/flow_check.py`, the screenshot flow/pause verdict
+  with a `--band` crop - moved into the skill's shared QA toolkit as `scripts/flow_check.py`, and
+  its test to `scripts/tests/test_flow_check.py` (unittest, matching the skill's `test_gotchas.py`
+  convention). The repo calls it via `python3 "$(python3 tools/skill.py)/scripts/flow_check.py"`
+  (status.md, README). The FF7-specific probes stay in `tools/qa/`.
+- The FFI-probe requirement - runtime-state verdicts (clock frozen, timer ticked, pause gate set)
+  are read from the RAM control words, not from screenshots - is recorded in `docs/skill-gotchas.md`
+  and in the skill's `references/emulator-qa.md`.
+- Caveat: the skill is a third-party marketplace plugin
+  (github.com/minhnhattonthat/translate-retro-game), so the moved files are local additions to that
+  clone - not committed or pushed upstream - and a plugin update would remove them. The repo's
+  QA-gate commands (status.md) depend on them being present.

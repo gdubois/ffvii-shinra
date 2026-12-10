@@ -96,7 +96,7 @@ holds for disc 1: against a same-session control run of the v1.2.0 disc, frames 
 except inside the text boxes, and from the first battle on the runs land at different
 beats, because a reworded dialog box stays up a different number of frames (`docs/status.md`). The
 CTB Wait fix has its own on-screen gate: the menu-hold route (`tools/qa/route_menu_hold.txt`)
-opens the command menu in the first battle and holds it while `tools/qa/flow_check.py` hashes the
+opens the command menu in the first battle and holds it while the skill's `flow_check.py` hashes the
 HP-digit band (`--band 112,174,180,194`) across the hold - PAUSED on the shipped disc, FLOW on a
 vanilla control (the detector sees the clock run).
 
