@@ -12,14 +12,17 @@ if [ -n "$bad" ]; then
   echo "pre-commit: ROM/savestate files staged:"; echo "$bad"; exit 1
 fi
 
-# NUL bytes or stray raw control characters in source = a heredoc escape got mangled.
+# NUL bytes in staged source = a heredoc escape got mangled. Reads the index blob,
+# not the worktree (same reason as the markdown gate below).
 src=$(printf '%s\n' "$files" | grep -E '\.(py|lua|asm|s|inc)$')
 if [ -n "$src" ]; then
-  python3 -X utf8 -c "
-import sys
-bad = [f for f in sys.argv[1:] if b'\x00' in open(f, 'rb').read()]
-sys.exit('pre-commit: NUL byte in ' + ', '.join(bad) + ' (mangled escape?)' if bad else 0)
-" $src || exit 1
+  nulbad=""
+  for f in $src; do
+    git show ":$f" | python3 -c 'import sys; sys.exit(1 if b"\x00" in sys.stdin.buffer.read() else 0)' || nulbad="$nulbad $f"
+  done
+  if [ -n "$nulbad" ]; then
+    echo "pre-commit: NUL byte in$nulbad (mangled escape?)"; exit 1
+  fi
 fi
 
 # A wrapped line starting with "+ " renders as a list item on GitHub (history.md's "Key
