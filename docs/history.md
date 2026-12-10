@@ -1472,3 +1472,80 @@ retire the >9999 display-path open item. It could not, and the blocker is now pi
   the tick's first instruction, depth-guarded so the pump's extra calls fall through to the body.
 - Remaining for #2: confirm the tick entry address exactly, re-entrancy audit of the tick body
   (pad edge clear, vblank waits, one-shot flags), then the patcher edit + unit test + QA chain.
+
+## v1.6.3 work: the L1+R1 hold-to-skip hook (open item #2) - implemented, QA measuring
+- `tools/ffwd_port.py` (edit 5, wired into `sac_atb.py` next to `atb_port` and pinned by
+  `verify_final`): holding L1+R1 in battle fast-forwards the battle clock. A `jal` over the
+  per-tick increment's read at BATTLE.X 0x3934 jumps to a cave in the module's zero padding
+  at 0x800D152C; while both shoulders are held (the engine's own per-entity pad words at
+  0x800F83E0/0x800F83E4, active low, refreshed by the input function the tick calls at
+  0x800A3928) the cave calls the tick entry 0x800A38FC `PUMP_EXTRA` = 8 extra times per frame
+  behind a depth word, then redoes the hooked instruction and falls into the retail resume at
+  0x800A393C. Start was rejected as the key (it opens the pause menu and stalls the animation
+  driver, qa_limitrun5); L1+R1 together is a chord no menu uses. Damage numbers still show:
+  the animation plays, just 9x faster. Unit tests `tools/tests/test_ffwd_port.py` (hook site,
+  cave placement, drift and occupied-cave rejection).
+- QA tooling traps found on the way (also in `docs/skill-gotchas.md`): the PCSX-Redux AppImage
+  will not exec on this box (FUSE-less WSL kernel, exit 127) - use the extracted
+  `tools/pcsx/squashfs-root/usr/bin/pcsx-redux` with an ABSOLUTE path (`emu.py` resolves a
+  relative `--emu` against the skill's own directory); a route's idle line is `<frames> -`,
+  the word `wait` makes the run exit 255.
+- First measurement (qa_ffwd2/3, `work/qa_ffwd*`): the hook IS in RAM (site word 0x0C03454B,
+  cave head 0x3C01800D) and the pad words are live (held: 0x0000/0x0008, released: bits set),
+  but the clock told us nothing: the logged deltas are per 60-frame window, and ~91 counts
+  per window means the engine's tick is near-idle while Wait-mode sits on an open menu -
+  neither pumped nor unpumped, so the hook's state was unknown. Two measurement bugs came
+  out of it: the first counter build read nothing because the probe's base was 0x800D162C
+  instead of the cave's 0x800D152C (qa_ffwd4/5: ent/pump 0 no matter the hook), and the
+  route's chord window ended around the battle trigger, so no run yet held the chord over a
+  flowing battle. The cave carries two debug counters (D_ENT at +0x108: gated entries, D_PUMP
+  at +0x10C: nested tick calls) that `tools/qa/probe_ffwd.lua` reads per 60 frames; the route
+  now holds R1-only, L1-only and the chord in separate 600-frame segments over the battle, and
+  qa_ffwd6 (fixed base, extended route) settles both halves.
+- Root cause of the dead hook (2026-12-10, qa_ffwd6/7): the cave's data slots were addressed
+  `lui $at, CAVE>>16` plus the bare slot offset (0x100..0x10C), which at runtime lands at
+  0x800D01xx - inside BATTLE.X's own data tables - instead of the cave's data blob at
+  0x800D162C. The depth gate therefore read table garbage, took `bnez .exec` on every entry,
+  and the hook was a no-op while the site word still showed the jal. Fixed by adding
+  `CAVE & 0xFFFF` to every data access; `test_cave_data_accesses_address_the_cave_not_the_module_base`
+  pins it. The tick disassembly (0x800A38FC-0x800A3A20) also shows the increment block sits
+  behind the dispatcher's hold branch (0x800A3950) and two word gates (0x800A3974/0x800A3988),
+  i.e. pumped ticks only advance the clock when the engine would have - which is what makes a
+  hold behind an open menu harmless in Wait mode.
+
+## The ffwd hook is inert; the live per-frame clock writer is still unnamed (2026-12-10)
+
+Open item #2 (L1+R1 fast-forward for limits/summons) ended the day with the hook proven inert
+and the reason narrowed to one unknown. Measurements, in order:
+
+- The cave's encoding was dumped word by word (depth gate, chord gate, ent++, arm, pump loop,
+  tail `.exec`): correct, including the cave-relative data slots fixed in qa_ffwd6/7. The
+  module-base addressing bug from qa_ffwd4/5 was real and is fixed; it was not what keeps the
+  hook dead.
+- RAM scan (`tools/qa/probe_ffwd_scan.lua`, qa_ffwd15): at battle exactly one copy each of the
+  speed load (0x800A384C), the acc store (0x800A3864) and the dead variant's pair
+  (0x800A39C8/E8). No second tick copy exists anywhere in RAM, so the tick we pump would be the
+  right one if it ran.
+- Pointer scan (`tools/qa/probe_ffwd_ptr.lua`, qa_ffwd17): every data word in RAM inside
+  [0x800A3828, 0x800A3900) is one of the 28 menu jump-table entries at 0x800A01B0 (0x800A38AC /
+  0x800A38B0 - internal to the tick function). No external pointer or table reaches the tick.
+- Poke tests with the chord held over a flowing battle: jal over 0x800A3828 with the cave's
+  `.exec` retargeted (qa_ffwd16, delay-slot safe: the hook goes after the prologue `addiu`), and
+  jal over the accumulate gate 0x800A3840 with `.exec` redoing the `bne` (qa_ffwd18,
+  `tools/qa/probe_ffwd_gate.lua`). Both give the same signature: D_ENT=1 once per battle,
+  D_PUMP=0, depth=0, acc still +91/frame, battle and CTB Wait completely normal. The cave fires
+  exactly once (the frame the poke lands) and never again, from any of the three sites.
+- Reading: the per-frame accumulate at 0x3844-0x3864 runs every frame without passing through
+  0x3828/0x382C/0x3840, so the live per-frame clock writer is not this code path at all - most
+  likely a pointer-form store from boot-exe (the only writers probe_skip4 ever found per frame
+  were boot-exe PCs), and the dynarec's cached blocks additionally hide raw pokes until a block
+  happens to be retranslated (which is when the single D_ENT comes from).
+- Consequence for the release: the hook ships inert in v1.6.2 and every later image; it is
+  harmless (six QA runs with it in place: normal battles, normal CTB Wait, normal accumulator),
+  and no release document claims the key works. No rebuild was cut for it: a release that only
+  deletes dead code is the "released nothing" failure the user deleted 1.5.0/1.6.0 for.
+- Next experiment (status.md #2): write-watch 0x800F39E4 with the writing PC
+  (`tools/qa/probe_ffwd_watch.lua` harness) to name the live writer; hook there if it is
+  patchable code, else fall back to adding +728 to the acc word from the cave while the chord is
+  held (animations jump instead of play - weaker on "damage still shows"). Rebuild and release
+  only when D_ENT/D_PUMP scale with the chord.

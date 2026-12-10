@@ -127,27 +127,41 @@ change (gotchas 2026-12-10).
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
 - Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 in progress;
   #3 dropped by user 2026-12-10, note below):
-  - **#2 Fast-forward hold for limits/summons - in progress (plan revised 2026-12-10 after
-    review).** Hold L1/R1 while a cinematic animation plays and the engine fast-forwards it:
-    the hold pumps the per-frame battle tick K extra times per rendered frame, so damage still
-    applies and the number still shows. The earlier "jump the animation's step counter to the
-    damage step" mechanism is dropped after review: the step field's format and width are
-    unknown, and a wrong jump desyncs the episode; pumping the tick needs no unknown field and
-    cannot desync. What the shipped build does today: a Start press mid-cinematic raises the
-    engine's native "Pause" badge and stalls the episode (`work/qa_limitrun5`, 2026-12-10, from
-    the endgame save) - the hook must not reuse the engine's Start path. RE findings (capstone
-    on `work/sac_tree_d3/BATTLE/BATTLE.X`, 2026-12-10): a 4,100-byte code cave at guest
-    `0x800D152C`; the per-frame battle tick starts near `0x800A38F8` (prologue saves
-    `$ra`/`$s1`-`$s6`, sets pause bit 0 at `0x800F7DE8`, calls the menu-hold dispatcher at
-    `0x800A3948`, then ticks the ATB accumulator `0x800F7DB4 +=` battle speed `0x800F7DA6`
-    with a 0x2000 wrap); the dispatcher's table is 28 words at `0x800A01B0` (menu word < 0x1C);
-    BATTLE.X holds 152 `jal`s into boot-exe 0x80044000-0x80049000, i.e. the tick drives the
-    display itself, so pumping it advances playback. Gate: L1/R1 held AND the animation cluster
-    (0x800F50B0-C) changed since the last frame (menu-idle is static, cinematics oscillate); the
-    cave keeps the previous sample in its data area. Hook shape: `jal cave` over the tick's
-    first instruction with a depth guard so the pump's extra calls fall through to the body.
-    Remaining: confirm the tick entry exactly, re-entrancy audit of the tick (pad edge clear /
-    vblank waits), then patcher + tests + QA.
+  - **#2 Fast-forward hold for limits/summons - hook inert; the live per-frame clock writer is
+    still unidentified (2026-12-10).** `tools/ffwd_port.py` (edit 5): holding L1+R1 in battle was
+    meant to pump the battle tick 8 extra times per rendered frame from a cave at 0x800D152C
+    behind the engine's own pad words, so cinematics (limits, summons) run at 9x with the damage
+    numbers still shown; wired into `sac_atb.py`, pinned by `verify_final`, unit-tested. Every QA
+    run shows the hook inert (battle, CTB Wait and the accumulator all normal), so the shipped
+    images are safe - but the key does nothing today and no release claims it does. Facts:
+    - The cave itself is correct: words verified one by one; data slots addressed cave-relative
+      (the module-base bug, qa_ffwd6/7, fixed and pinned by a regression test); the region is
+      zero and unreferenced in the file, so its debug counters are clean.
+    - The shipped hook site 0x800A3934 is never executed (qa_ffwd8-11: a DEADBEEF poke persists
+      through the whole battle, D_ENT stays 0), and the function holding it (0x800A38FC) has no
+      static caller, no branch and no pointer table: a dead variant.
+    - RAM scan (qa_ffwd15, `tools/qa/probe_ffwd_scan.lua`): at battle there is exactly one copy
+      each of the speed load (0x800A384C), the acc store (0x800A3864) and the dead variant's
+      pair (0x800A39C8/E8) - no second tick copy anywhere in RAM.
+    - Pointer scan (qa_ffwd17, `tools/qa/probe_ffwd_ptr.lua`): the only data words in RAM inside
+      the tick function's range are the 28-entry menu jump table at 0x800A01B0 (entries
+      0x800A38AC/B0, internal to the function) - no external pointer reaches the tick.
+    - Poke tests with the chord held (qa_ffwd16 over 0x800A382C, delay-slot safe; qa_ffwd18 over
+      the 0x800A3840 accumulate gate, `tools/qa/probe_ffwd_gate.lua`): D_ENT=1 once per battle,
+      D_PUMP=0, depth=0, while acc still advances 91/frame: the cave fires exactly once and never
+      again from any site. The per-frame accumulate therefore runs without passing through
+      0x3828/0x382C/0x3840 - the live writer is elsewhere (a pointer-form store, likely boot-exe;
+      the dynarec's cached blocks also hide raw pokes until a block is retranslated).
+    Next experiment, not run yet: write-watch 0x800F39E4 with the writing PC - the harness is
+    `tools/qa/probe_ffwd_watch.lua` - to name the live per-frame writer, then hook there (if the
+    writer is boot-exe code that is a new patch surface: SCUS_941.63 plus a kernel-gate decision).
+    Fallback if the writer is unhookable: add +728 (8x91) to the acc word straight from the
+    existing cave while the chord is held - the clock skips but animations jump instead of
+    playing, weakening the "damage still shows" requirement. Either way: rebuild, re-verify, and
+    release only once D_ENT/D_PUMP scale with the chord. A Start press is rejected as the key
+    (qa_limitrun5: raises the engine's Pause badge and stalls the episode). Cave at guest
+    0x800D152C, zero padding asserted at patch time. Chord-only gate is a shortcut (module
+    docstring).
   - Discovery log (2026-12-09, probes `work/qa_skip/run1..4`, `tools/qa/probe_skip{,2}.lua`):
     the opening battle runs ~F23xxx-F24835 on the QA route (menu word 0x800F3896 = 0001 while
     the main menu is open with pause=1; ffff once a command is confirmed; mode word 0x800F7DAA = 2

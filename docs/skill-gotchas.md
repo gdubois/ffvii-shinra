@@ -328,3 +328,23 @@
 - **Start during a limit cinematic is the engine's native Pause badge + stall**, not a skip
   (qa_limitrun5): the episode never completes while Start is held/requested. Any skip feature
   (status.md #2) must hook the animation driver's step state, not the Start path.
+- **The PCSX-Redux AppImage will not exec on this box** (exit 127 / FUSE-less WSL kernel):
+  use the already-extracted `tools/pcsx/squashfs-root/usr/bin/pcsx-redux` with an ABSOLUTE
+  path - `emu.py` resolves a relative `--emu` against the skill's own directory, so a
+  repo-relative path fails with FileNotFoundError (2026-12-10, work/qa_ffwd).
+- **Read cave data slots as `CAVE + slot`, never a remembered base**: the ffwd hook's debug
+  counters read 0 for two runs because the probe hard-coded `0x800D162C` instead of the cave's
+  `0x800D152C` (2026-12-10, work/qa_ffwd4/5). Derive probe addresses from the patcher's
+  constants (`tools/ffwd_port.py`), or paste them from the same source.
+- **A probe's per-window delta is not a rate**: `probe_ffwd.lua` logs deltas per 60 frames, so
+  "~91/window" means the battle tick is near-idle (Wait mode on an open menu), not "one tick per
+  frame". State rates per frame, or the clock cannot confirm/deny a pump (2026-12-10).
+- **A function with no static callers is not dead**: jal/branch/pointer-byte scans found no
+  caller for either battle-tick candidate, yet the tick at `0x800A3828` runs (its CTB gate is in
+  the shipped image and works in play) - the engine reaches it through a runtime pointer. Prove
+  liveness with a shipped, play-verified patch in the function, never with caller scans
+  (2026-12-10, work/qa_ffwd8-11: the ffwd hook sat in an unused variant at 0x800A38FC and never
+  fired; the site word showing the jal proves the image is patched, not that the code runs).
+- **`--debugger` + `--state-in` hangs with an empty Lua log** (exit 124, no frames logged): the
+  watchpoint-probe route from a battle state is unusable on this build; the dynarec cold route
+  with per-line-flushed `L.log` is the working harness (2026-12-10, work/qa_ffwd12).
