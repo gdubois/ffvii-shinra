@@ -1,0 +1,16 @@
+# qa_limitrun3: walk into a random battle, then five circles spaced 150 frames apart
+# (the exact press that confirms the limit is still unknown); the probe shots the
+# whole span so the screen sequence reveals the state machine.
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+3000 -

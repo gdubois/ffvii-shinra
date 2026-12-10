@@ -1,0 +1,17 @@
+# qa_limitrun5: same four circles as limitrun3 (the fourth confirms the limit), then
+# a 4-frame Start press at ~f3700 while the limit cinematic plays: documents what
+# the shipped build does with Start mid-animation (open item #2: skip NOT implemented;
+# discovery log: vanilla Start stalls the animation driver).
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+126 -
+4 start
+1800 -

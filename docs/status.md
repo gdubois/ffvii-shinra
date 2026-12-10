@@ -50,8 +50,8 @@ What ships, how each piece is pinned, and how far the proof goes. Mechanism deta
 | CTB Wait: the clock freezes while any menu is open | BATTLE.X edits 1+3 (0x1B4 retarget, 0x3870 even-mode gate), `tools/atb_port.py` | `verify_final` engine pin; `test_atb_port` | user playtest; menu-hold route + `flow_check` PAUSED verdict |
 | Wait-by-default for a new game | boot exe config default 0x41 -> 0x81, `tools/cfgwait.py` | `verify_final` (boot exe) | headless run `work/qa_cfgwait_a` |
 | Haste 1.5x; Death Sentence / Slow-numb tick with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x empirical (`work/qa_timerrate`); per-speed scaling static-only (Open) |
-| Limits and counters queue a pause | BATTLE.X edit 4 (0x32C0 rewrite, module bytes) | `verify_final`; `test_atb_port` | ship gate PASS (`work/qa_limitforce`, no regression); positive on-screen pause needs a save state (Open) |
-| Damage cap 32000 | BATINI.X 4 bytes, `tools/dmgcap.py` | `verify_final` | cap-8 proven in RAM; the 5-digit display path is static-only (Open) |
+| Limits and counters queue a pause | BATTLE.X edit 4 (0x32C0 rewrite, module bytes) | `verify_final`; `test_atb_port` | ship gate PASS (`work/qa_limitforce`); **positive on-screen pause confirmed** from the user's endgame save (`work/qa_limitrun3/4`: frozen through a legitimate limit episode in Wait; mode-1 attribution 90/91 samples frozen, the one running frame = the confirm->queue gap) |
+| Damage cap 32000 | BATINI.X 4 bytes, `tools/dmgcap.py` | `verify_final` | cap-8 proven in RAM; a legitimate endgame limit put 9699 on screen (`work/qa_limitrun3`) - the 5-digit display path is still static-only (Open) |
 | R06g text colors on field text | colorfix pools, `tools/colorport.py` | the dump-level audit (`work/color-audit.md`) | user playtest confirmed colors present; the systematic name-color gate is a playtest (Open) |
 | Chicago font | WINDOW.BIN member merge, `tools/winfont.py` | `verify_final` | renders clean on the QA routes |
 | R07 kernel wording (set B) | INIT/KERNEL.BIN, `tools/r07_kernel.py` | `verify_kernel` 1680/1680 | image-level |
@@ -85,19 +85,21 @@ What ships, how each piece is pinned, and how far the proof goes. Mechanism deta
 
 ## Open
 
-Several items below need the same input the scripted routes cannot reach: a PCSX-Redux save state
-or memory card from the user's playthrough (a legitimate limit break; disc 2/3 field scenes).
-Hand-off: save in game, drop the file in `work/qa_states/` naming the point it was taken at, and
-it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<file>` (a memory card:
-`--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A state older than the
-image it loads carries the old build's pointers - emu.py warns when that happens.
+Several items below need the same input the scripted routes cannot reach. The user's endgame save
+arrived 2026-12-09 (`work/qa_states/save57_fully_prepared.mcd` + state `d3_junon.state`): a random
+battle from it reaches a legitimate limit break, which closed #1's on-screen confirmation (Open
+list below). Hand-off for new points: save in game, drop the file in `work/qa_states/` naming it,
+and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<file>` (a memory
+card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A state older than
+the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
+change (gotchas 2026-12-10).
 
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.
-- On-screen QA of the disc 2 and disc 3 field wording and of the Wait fix in their battles:
-  needs a save state or memory card from the user's playthrough; proven only at the image level
-  (`verify_field_text`, `verify_final` - all three discs carry the same engine word).
+- On-screen QA of the disc 2 and disc 3 field wording: still needs a save at a field scene; the
+  Wait fix in a disc-3 battle is now proven on-screen (`work/qa_limitrun3-5` ran on the disc-3
+  image). Field wording stays image-level (`verify_field_text`, `verify_final`).
 - The 5-digit damage rendering was never observed on screen, and a dedicated RAM-write QA
   (2026-12-09, `work/qa_dmgdisplay/NOTES.md`, probe `tools/qa/probe_dmgdisplay.lua`) proved it
   **cannot be forced via RAM writes**: the damage value is computed in registers from a strength
@@ -125,14 +127,19 @@ image it loads carries the old build's pointers - emu.py warns when that happens
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
 - Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2, order #2 then #3; levers
   agreed, approach and reasons-against in the session log):
-  - **#2 Start-skip for limits/summons (in progress).** Press Start mid-animation of a limit
-    break or a summon and jump the animation's step counter to its damage-apply step: the damage
-    event fires, the number shows, the animation unwinds. Lever = the per-scene animation step
-    counter (NOT the fill accumulator); hook = the per-frame battle update or the animation
-    update routine, gated on the controller word's Start bit. RE targets (located 2026-12-09,
-    discovery log below): the animation DISPLAY driver is boot-exe 0x80044AC0; the Start-stall is
-    at its caller; the damage-apply step per limit/summon is in the battle logic. Fallback if the
-    overlay is step-driven too: speed-up (Kx) instead of jump.
+  - **#2 Start-skip for limits/summons (not implemented; behaviour documented).** Press Start
+    mid-animation of a limit break or a summon and jump the animation's step counter to its
+    damage-apply step: the damage event fires, the number shows, the animation unwinds. What the
+    shipped build does today: a Start press mid-cinematic raises the engine's native "Pause"
+    badge and stalls the episode (`work/qa_limitrun5`, 2026-12-10, from the endgame save) - so the
+    hook must not reuse the engine's Start path; it needs the animation driver's own step state.
+    Lever = the per-scene animation step counter (NOT the fill accumulator); hook = the per-frame
+    battle update or the animation update routine, gated on the controller word's Start bit.
+    RE targets (located 2026-12-09, discovery log below): the animation DISPLAY driver is
+    boot-exe 0x80044AC0; the Start-stall is at its caller; the damage-apply step per limit/summon
+    is in the battle logic. Fallback if the overlay is step-driven too: speed-up (Kx) instead of
+    jump. The save-state blocker is gone (the four-circle recipe reaches a legitimate limit); the
+    RE work is what remains.
   - Discovery log (2026-12-09, probes `work/qa_skip/run1..4`, `tools/qa/probe_skip{,2}.lua`):
     the opening battle runs ~F23xxx-F24835 on the QA route (menu word 0x800F3896 = 0001 while
     the main menu is open with pause=1; ffff once a command is confirmed; mode word 0x800F7DAA = 2
@@ -174,11 +181,17 @@ image it loads carries the old build's pointers - emu.py warns when that happens
     limit/summon animation exists to skip or observe. The forced-limit workaround is now also
     ruled out for cinematics (`work/qa_limitforce`): byte-forced limit state shows the LIMIT row +
     submenu on vanilla SAC too, but confirming never starts the animation - the executor reads
-    beyond the party struct. #2 needs a user save state at a legitimate limit point.
-  - **#1 Limits/counters pause the clock - SHIPPED in v1.6.2** (the 0x32C0 function rewrite, the
-    module's own bytes; see the top of this file and docs/history.md). What stays unverified: the
-    positive on-screen pause, blocked by the same save-state limit as #2 - a forced limit cannot
-    start its cinematic on any image, vanilla included (`work/qa_limitforce` sacbase control).
+    beyond the party struct. Resolved 2026-12-10: the user's endgame save state plus the
+    four-circle recipe reach a legitimate limit (qa_limitrun3-5), so #2 can now be developed
+    against a real cinematic.
+  - **#1 Limits/counters pause the clock - SHIPPED in v1.6.2 and now positively confirmed
+    on-screen** (the 0x32C0 function rewrite, the module's own bytes): `work/qa_limitrun3/4` from
+    the user's endgame save - in Wait the clock stays frozen from the confirm through the
+    cinematic, the on-screen damage numbers and the victory; with the mode word forced to Active
+    (menu-hold off) 90 of 91 window samples stay frozen, the one running frame being the
+    confirm->queue gap. What stays unverified: gauge consumption (the forced entity gauge bytes
+    are not the consumed gauge) and counters (no counter episode observed; the same rewrite
+    queues them).
   - **#3 Compressed dead time (bounded, opt-in).** While idle (no animation active, no menu open,
     no queued pause from #1), scale the ATB fill / status-timer increments by a bounded K (~4-8,
     or only while every gauge is far from full); animation step stays x1 so actions play

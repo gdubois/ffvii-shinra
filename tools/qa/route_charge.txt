@@ -1,0 +1,6 @@
+# qa_charge: from the Junon field state, walk into a random battle (same walk as
+# qa_d3bst), then idle: the probe holds ATB mode Active so enemies keep attacking and
+# the limit bars charge; it snapshots the state the first time a bar hits 0xFF.
+800 -
+3000 right
+12000 -

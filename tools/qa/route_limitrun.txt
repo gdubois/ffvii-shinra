@@ -1,0 +1,13 @@
+# qa_limitrun: walk into a random battle (same walk as qa_charge), let the command
+# menu open (cursor lands on the LIMIT row once the probe forces the gauges full),
+# open the LIMIT submenu and confirm the first limit. The probe then judges the
+# clock during the animation (probe_limitpause.lua).
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+200 -
+6 circle
+2600 -

@@ -315,3 +315,16 @@
   `0x800F7DAA` (2 = Wait), command-menu word `0x800F3896`, battle-speed modifier
   `0x800F7DA6`. The generic probe home is the skill's `scripts/lua/probes/` (ramdump.lua,
   watch.lua) + `scripts/` (ramsearch.py, qa_gate.py); FF7-specific probes live in `tools/qa/`.
+- **A route line's number is the button HOLD duration** (`L.press(buttons, frames)`): `6 circle`
+  holds 6 frames, `150 -` idles 150. A Start tap for menu requests wants a short hold (4 frames);
+  a long hold keeps the engine's pause path re-triggering (qa_limitrun5).
+- **Probe `L.shot` names need the `.png` suffix**: the driver writes `<name>.psx` and converts
+  only `*.psx` at exit; a name without the extension is left raw and invisible to the sheet.
+- **The entity gauge bytes gate the LIMIT row but are not the consumed gauge**: they stay 0xFF
+  after a legitimate limit break (qa_limitrun3/4/5 `CONSUMED false`). Never use them for a
+  consumption verdict; the cinematic + damage numbers + victory are the execution proof.
+- **Recreate save states from a clean boot after any ISO change** (user note, 2026-12-10): a
+  state older than the image carries the old build's pointers; `emu.py` warns but runs anyway.
+- **Start during a limit cinematic is the engine's native Pause badge + stall**, not a skip
+  (qa_limitrun5): the episode never completes while Start is held/requested. Any skip feature
+  (status.md #2) must hook the animation driver's step state, not the Start path.

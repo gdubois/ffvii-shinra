@@ -1,0 +1,2 @@
+# No controller input: settle and watch. Used with probe_setlimit.lua to capture the
+# command window layout with the LIMIT row present (bars forced full by the probe).

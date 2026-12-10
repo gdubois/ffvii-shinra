@@ -1418,3 +1418,35 @@ retire the >9999 display-path open item. It could not, and the blocker is now pi
   (github.com/minhnhattonthat/translate-retro-game), so the moved files are local additions to that
   clone - not committed or pushed upstream - and a plugin update would remove them. The repo's
   QA-gate commands (status.md) depend on them being present.
+
+## Save-state QA: the limit pause confirmed on screen, Start mid-limit documented (2026-12-10)
+- Chain: the user's endgame memory card `work/qa_states/save57_fully_prepared.mcd` + state
+  `d3_junon.state` (recreated from a clean boot after image changes, per the user's note) -> a
+  random battle -> probe `tools/qa/probe_limitpause.lua`: forces the entity gauge bytes (the
+  LIMIT-row gate) until CONFIRM, re-asserts mode 2 (Wait), logs menu/pause/mode/actor every 10
+  frames. Routes `tools/qa/route_limitrun3/4/5.txt`.
+- The on-screen recipe: four circle presses 150 frames apart from the command menu; the fourth
+  confirms the limit (words `0003` command-menu idle -> `0001` LIMIT row selected -> `0018`/`0000`
+  submenu states -> confirm -> cinematic). During a limit episode the menu word never reaches
+  `ffff`: the menu overlay stays up under the cinematic, so a menu-hold verdict alone cannot
+  attribute a freeze.
+- `qa_limitrun3` (Wait): pause bit0 = 1 from the confirm through the on-screen damage numbers
+  (9699/9699/99 - four digits) and the battle's victory. The damage cap's BATINI half stays
+  proven in RAM (cap-8 QA); a >9999 number is still unobserved.
+- `qa_limitrun4` (attribution): the probe writes the mode word to 1 (Active) at f3560, which
+  switches the menu-hold off (edit 3 is even-mode gated), so only the edit-4 queued pause can
+  freeze the clock: 90 of 91 window samples frozen; the single running frame is f3570, the
+  one-frame gap between the confirm and the pause queue. Edit 4 positively confirmed.
+- `qa_limitrun5` (open item #2 behaviour): a 4-frame Start press at f3700 during the cinematic
+  makes the engine raise its native "Pause" badge and the episode stalls - no completion inside
+  1500 frames, word pinned at `0001`, pause pinned at 1. Matches the discovery log's "Start
+  stalls the animation driver": there is no skip in the shipped build, and a skip hook must not
+  reuse the engine's Start path.
+- Consumption stays unobservable through the forced bytes: the entity gauge bytes sit at 0xFF
+  after the legitimate limit (CONSUMED false) - they gate the LIMIT row but are not the gauge the
+  engine consumes. Cinematic + damage + victory prove the limit ran; nothing in the ship gate
+  depends on the bytes.
+- Probe vars added for these runs: `MODEAT` (flip the mode word at a frame and stop the periodic
+  re-assert), `T0FIX` (fixed verdict window, independent of the menu word), `JUDGEALL` (judge
+  every menu word, not just closed-menu frames), `SHOTLO`/`SHOTHI` + a `.png` suffix on `L.shot`
+  names (without it the driver never converts the `.psx` frames).
