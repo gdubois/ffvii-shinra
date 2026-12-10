@@ -1450,3 +1450,25 @@ retire the >9999 display-path open item. It could not, and the blocker is now pi
   re-assert), `T0FIX` (fixed verdict window, independent of the menu word), `JUDGEALL` (judge
   every menu word, not just closed-menu frames), `SHOTLO`/`SHOTHI` + a `.png` suffix on `L.shot`
   names (without it the driver never converts the `.psx` frames).
+
+## #3 dropped; #2 revised to a tick pump (2026-12-10)
+- User review of the skip plan: "think again and review the plan... Forget about 3, document
+  that we're not doing it." #3 (compressed dead time) is recorded as not-doing in docs/status.md;
+  #2's tick pump is the mechanism that would serve it if ever revived.
+- #2 revised after self-review: the "jump the animation step counter to the damage step"
+  mechanism is dropped (the step field's format and width are unknown; a wrong jump desyncs the
+  episode; display-step advance risks the same). The hold now pumps the per-frame battle tick K
+  extra times per rendered frame: no unknown field, no desync, one hook, and it covers limits and
+  summons alike.
+- RE (capstone 6.0 on the inflated SAC `work/sac_tree_d3/BATTLE/BATTLE.X`): code cave of 4,100
+  free bytes at guest 0x800D152C; the per-frame battle tick starts near 0x800A38F8 - prologue
+  saves $ra/$s1-$s6, sets pause bit 0 at 0x800F7DE8, calls the menu-hold dispatcher at
+  0x800A3948 (function 0x800A3828), then ticks the ATB accumulator 0x800F7DB4 += battle speed
+  0x800F7DA6 with a 0x2000 wrap; the dispatcher's 28-word table sits at 0x800A01B0 (entries are
+  the pause stub 0x800A38AC or the no-pause stub 0x800A38B0, dispatched on menu word < 0x1C);
+  152 jal from BATTLE.X into boot-exe 0x80044000-0x80049000, i.e. the tick drives the display
+  itself. Gate decided: L1/R1 held AND the animation cluster (0x800F50B0-C) changed since the
+  last frame; the cave keeps the previous sample in its data area. Hook shape: `jal cave` over
+  the tick's first instruction, depth-guarded so the pump's extra calls fall through to the body.
+- Remaining for #2: confirm the tick entry address exactly, re-entrancy audit of the tick body
+  (pad edge clear, vblank waits, one-shot flags), then the patcher edit + unit test + QA chain.

@@ -125,21 +125,29 @@ change (gotchas 2026-12-10).
   the harness cannot win a race against, so only the default (SPD=91) was live on-screen. Closing
   the fast/slow rows needs the config->SPD map (a 4-byte watchpoint on 0x800F7DA4 + a config
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
-- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2, order #2 then #3; levers
-  agreed, approach and reasons-against in the session log):
-  - **#2 Start-skip for limits/summons (not implemented; behaviour documented).** Press Start
-    mid-animation of a limit break or a summon and jump the animation's step counter to its
-    damage-apply step: the damage event fires, the number shows, the animation unwinds. What the
-    shipped build does today: a Start press mid-cinematic raises the engine's native "Pause"
-    badge and stalls the episode (`work/qa_limitrun5`, 2026-12-10, from the endgame save) - so the
-    hook must not reuse the engine's Start path; it needs the animation driver's own step state.
-    Lever = the per-scene animation step counter (NOT the fill accumulator); hook = the per-frame
-    battle update or the animation update routine, gated on the controller word's Start bit.
-    RE targets (located 2026-12-09, discovery log below): the animation DISPLAY driver is
-    boot-exe 0x80044AC0; the Start-stall is at its caller; the damage-apply step per limit/summon
-    is in the battle logic. Fallback if the overlay is step-driven too: speed-up (Kx) instead of
-    jump. The save-state blocker is gone (the four-circle recipe reaches a legitimate limit); the
-    RE work is what remains.
+- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 in progress;
+  #3 dropped by user 2026-12-10, note below):
+  - **#2 Fast-forward hold for limits/summons - in progress (plan revised 2026-12-10 after
+    review).** Hold L1/R1 while a cinematic animation plays and the engine fast-forwards it:
+    the hold pumps the per-frame battle tick K extra times per rendered frame, so damage still
+    applies and the number still shows. The earlier "jump the animation's step counter to the
+    damage step" mechanism is dropped after review: the step field's format and width are
+    unknown, and a wrong jump desyncs the episode; pumping the tick needs no unknown field and
+    cannot desync. What the shipped build does today: a Start press mid-cinematic raises the
+    engine's native "Pause" badge and stalls the episode (`work/qa_limitrun5`, 2026-12-10, from
+    the endgame save) - the hook must not reuse the engine's Start path. RE findings (capstone
+    on `work/sac_tree_d3/BATTLE/BATTLE.X`, 2026-12-10): a 4,100-byte code cave at guest
+    `0x800D152C`; the per-frame battle tick starts near `0x800A38F8` (prologue saves
+    `$ra`/`$s1`-`$s6`, sets pause bit 0 at `0x800F7DE8`, calls the menu-hold dispatcher at
+    `0x800A3948`, then ticks the ATB accumulator `0x800F7DB4 +=` battle speed `0x800F7DA6`
+    with a 0x2000 wrap); the dispatcher's table is 28 words at `0x800A01B0` (menu word < 0x1C);
+    BATTLE.X holds 152 `jal`s into boot-exe 0x80044000-0x80049000, i.e. the tick drives the
+    display itself, so pumping it advances playback. Gate: L1/R1 held AND the animation cluster
+    (0x800F50B0-C) changed since the last frame (menu-idle is static, cinematics oscillate); the
+    cave keeps the previous sample in its data area. Hook shape: `jal cave` over the tick's
+    first instruction with a depth guard so the pump's extra calls fall through to the body.
+    Remaining: confirm the tick entry exactly, re-entrancy audit of the tick (pad edge clear /
+    vblank waits), then patcher + tests + QA.
   - Discovery log (2026-12-09, probes `work/qa_skip/run1..4`, `tools/qa/probe_skip{,2}.lua`):
     the opening battle runs ~F23xxx-F24835 on the QA route (menu word 0x800F3896 = 0001 while
     the main menu is open with pause=1; ffff once a command is confirmed; mode word 0x800F7DAA = 2
@@ -192,17 +200,11 @@ change (gotchas 2026-12-10).
     confirm->queue gap. What stays unverified: gauge consumption (the forced entity gauge bytes
     are not the consumed gauge) and counters (no counter episode observed; the same rewrite
     queues them).
-  - **#3 Compressed dead time (bounded, opt-in).** While idle (no animation active, no menu open,
-    no queued pause from #1), scale the ATB fill / status-timer increments by a bounded K (~4-8,
-    or only while every gauge is far from full); animation step stays x1 so actions play
-    back-to-back at normal speed. The animation clock is the wrong lever: it is idle during dead
-    time, and scaling it speeds playback (#2's lever) or, if one master tick drives both, becomes
-    a battle-speed turbo. RE target: the fill site - increment-based (`gauge += rate`) patches a
-    constant; frame-counter-derived (`gauge = f(frame)`) needs the base offset rescaled - plus a
-    check whether Battle Speed already multiplies it (if yes a coarse native turbo exists and #3's
-    value is idle-gating and K beyond the native ceiling). Unbounded K degenerates to a fixed
-    turn queue (the ATB economy disappears), so K stays bounded and the feature opt-in, default
-    off.
+  - **#3 Compressed dead time - NOT DOING (user decision 2026-12-10).** Record of the decision:
+    #2's tick pump is the mechanism that would serve #3 if it is ever revived (the same pump,
+    gated on the cluster being static, removes idle frames). The analysis that stands: the
+    animation clock is the wrong lever for dead time (it is idle during dead time), and an
+    unbounded K degenerates to a fixed turn queue. No RE work planned.
 
 ## Where the detail lives
 
