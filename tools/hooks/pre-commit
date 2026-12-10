@@ -22,11 +22,11 @@ sys.exit('pre-commit: NUL byte in ' + ', '.join(bad) + ' (mangled escape?)' if b
 " $src || exit 1
 fi
 
-# A wrapped line starting with "+ " renders as a list item on GitHub (history.md:155;
-# status.md 2026-12-09). Rewrap so the + stays with the previous line.
+# A wrapped line starting with "+ " renders as a list item on GitHub (history.md's "Key
+# finding" section; status.md 2026-12-09). Rewrap so the + stays with the previous line.
 mdlist=$(printf '%s\n' "$files" | grep -E '\.md$' || true)
 if [ -n "$mdlist" ]; then
-  mdhits=$(printf '%s\n' "$mdlist" | while IFS= read -r f; do grep -nH '^+ ' "$f"; done)
+  mdhits=$(printf '%s\n' "$mdlist" | while IFS= read -r f; do git grep --cached -n '^+ ' -- "$f"; done)
   if [ -n "$mdhits" ]; then
     echo "pre-commit: line-leading '+ ' in staged markdown (renders as a list item; rewrap):"
     printf '%s\n' "$mdhits"

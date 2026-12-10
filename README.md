@@ -235,7 +235,7 @@ withdrawn v1.5.0/v1.6.0 numbers lacked - a release must carry its fix, proven, b
 
 1. Bump the version in every place it is claimed: this file's "Release" section (the version
    sentences and both hash tables), `dist/release_notes.md` (title and body), `docs/status.md`
-   (line 1 and the lead paragraph), and a `docs/history.md` entry.
+   (the lead paragraph), and a `docs/history.md` entry.
 2. Re-run the gates in the AGENTS.md order - `verify_kernel`, `verify_final`, `verify_field_text`,
    `fixedc`, `release_patch`, `check_release --roundtrip` - plus an on-screen QA run for anything
    player-visible. All green before anything is tagged.

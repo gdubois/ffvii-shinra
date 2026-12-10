@@ -34,7 +34,8 @@ python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_ch
 
 ## Pointers
 
-- `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only.
+- `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only; its
+  TOC block at the top is the one maintained region - a new entry adds its own line there.
 - `docs/skill-gotchas.md` - PS1/ff7tools/emulator traps; append the gotcha you just found.
 - `docs/names.md` - the naming gate, enforced by `tools/namecheck.py`.
 - `docs/draft-brief.md` - the drafter's brief for shorter wording (`work/draft/`).
