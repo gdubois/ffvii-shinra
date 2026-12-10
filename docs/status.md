@@ -40,6 +40,23 @@ in any shipped release; the cleanly-portable arithmetic (timer/Haste) and the se
 pause-check rewrite (0x32C0) are in, the stall-adjacent menu-hold machinery is out by design
 (edits 1+3 give that behavior with SAC's own native rules instead).
 
+## Verification status
+
+What ships, how each piece is pinned, and how far the proof goes. Mechanism detail: README
+"What the patch rewrites"; proof detail: the Open section below and docs/history.md.
+
+| ships | mechanism | pinned by | proven how |
+|---|---|---|---|
+| CTB Wait: the clock freezes while any menu is open | BATTLE.X edits 1+3 (0x1B4 retarget, 0x3870 even-mode gate), `tools/atb_port.py` | `verify_final` engine pin; `test_atb_port` | user playtest; menu-hold route + `flow_check` PAUSED verdict |
+| Wait-by-default for a new game | boot exe config default 0x41 -> 0x81, `tools/cfgwait.py` | `verify_final` (boot exe) | headless run `work/qa_cfgwait_a` |
+| Haste 1.5x; Death Sentence / Slow-numb tick with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x empirical (`work/qa_timerrate`); per-speed scaling static-only (Open) |
+| Limits and counters queue a pause | BATTLE.X edit 4 (0x32C0 rewrite, module bytes) | `verify_final`; `test_atb_port` | ship gate PASS (`work/qa_limitforce`, no regression); positive on-screen pause needs a save state (Open) |
+| Damage cap 32000 | BATINI.X 4 bytes, `tools/dmgcap.py` | `verify_final` | cap-8 proven in RAM; the 5-digit display path is static-only (Open) |
+| R06g text colors on field text | colorfix pools, `tools/colorport.py` | the dump-level audit (`work/color-audit.md`) | user playtest confirmed colors present; the systematic name-color gate is a playtest (Open) |
+| Chicago font | WINDOW.BIN member merge, `tools/winfont.py` | `verify_final` | renders clean on the QA routes |
+| R07 kernel wording (set B) | INIT/KERNEL.BIN, `tools/r07_kernel.py` | `verify_kernel` 1680/1680 | image-level |
+| Field wording, both sets | the FIELD *.DAT passes | `verify_field_text` | image-level; disc 2/3 on-screen needs a save state (Open) |
+
 ## Gates that stay green
 
 - After any image build, in this order: `tools/verify_kernel.py` per disc (must print `1680/1680`),
@@ -67,6 +84,13 @@ pause-check rewrite (0x32C0) are in, the stall-adjacent menu-hold machinery is o
   `.github/workflows/check.yml`).
 
 ## Open
+
+Several items below need the same input the scripted routes cannot reach: a PCSX-Redux save state
+or memory card from the user's playthrough (a legitimate limit break; disc 2/3 field scenes).
+Hand-off: save in game, drop the file in `work/qa_states/` naming the point it was taken at, and
+it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<file>` (a memory card:
+`--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A state older than the
+image it loads carries the old build's pointers - emu.py warns when that happens.
 
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so

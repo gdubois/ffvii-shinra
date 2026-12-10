@@ -230,6 +230,22 @@ are gitignored, so nothing copyrighted or generated is ever committed. `tools/ch
 --github TAG` compares `dist/` against a live release - run it against the previous release before
 publishing and against the new one after; publishing needs the user's go-ahead.
 
+Publishing a release, in order (the sequence v1.6.1/v1.6.2 followed; step 2 is the gate the
+withdrawn v1.5.0/v1.6.0 numbers lacked - a release must carry its fix, proven, before it ships):
+
+1. Bump the version in every place it is claimed: this file's "Release" section (the version
+   sentences and both hash tables), `dist/release_notes.md` (title and body), `docs/status.md`
+   (line 1 and the lead paragraph), and a `docs/history.md` entry.
+2. Re-run the gates in the AGENTS.md order - `verify_kernel`, `verify_final`, `verify_field_text`,
+   `fixedc`, `release_patch`, `check_release --roundtrip` - plus an on-screen QA run for anything
+   player-visible. All green before anything is tagged.
+3. Commit and push `main`, tag `vN.M.P`, push the tag. The number is the user's call; default to
+   patch for fixes and minor for a new feature stack, and ask when it is ambiguous.
+4. `gh release create vN.M.P` with exactly the seven `dist/` assets (six deltas + `SHA256SUMS`),
+   `--notes-file dist/release_notes.md`.
+5. `python3 -X utf8 tools/check_release.py --github vN.M.P` - 0 mismatches against the live
+   release is the completion criterion. Publishing needs the user's go-ahead.
+
 Checks: `python3 -X utf8 -m pytest tools/tests/ psxkit/tests/`, `ruff check tools psxkit`,
 `mypy tools` (search path and flags in `mypy.ini`). `tools/hooks/pre-commit` (installed per clone
 with `git config core.hooksPath tools/hooks`) runs that trio on a commit touching code and

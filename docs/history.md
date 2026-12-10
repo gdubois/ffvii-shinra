@@ -1,7 +1,59 @@
 # phase log - ffvii-shinra
 
 The running technical log exactly as written, oldest first. `docs/status.md` is the short current
-state; new phases append here, and history below is not rewritten.
+state; new phases append here, and history below is not rewritten. The TOC below lists every
+section in order; a new entry adds its own line there.
+
+<!-- toc -->
+- [Done (2026-11-26)](#done-2026-11-26)
+- [Chicago font (`archeology_ctb_chicago/`)](#chicago-font-archeology_ctb_chicago)
+- [Font-fit audit (Chicago swap is fit-neutral)](#font-fit-audit-chicago-swap-is-fit-neutral)
+- [Text styling: SAC vs R06g (speaker colors, icons) - tool `tools/textstyle.py`](#text-styling-sac-vs-r06g-speaker-colors-icons---tool-toolstextstylepy)
+- [R06g text colors on SAC field text (`archeology_ctb_chicago_color/`, release folder)](#r06g-text-colors-on-sac-field-text-archeology_ctb_chicago_color-release-folder)
+- [Key finding: SAC itself modifies BATTLE.X](#key-finding-sac-itself-modifies-battlex)
+- [QA (PCSX-Redux, scripted route)](#qa-pcsx-redux-scripted-route)
+- [Damage cap: the ARMs Damage Limit Break BATINI port](#damage-cap-the-arms-damage-limit-break-batini-port)
+- [psxkit: the reusable PS1 layer, now a submodule of its own repo](#psxkit-the-reusable-ps1-layer-now-a-submodule-of-its-own-repo)
+- [Gotchas](#gotchas)
+- [Self-contained build (2026-11-27)](#self-contained-build-2026-11-27)
+- [R07 (The Reunion 0.7.5) kernel wording on the PS1 discs](#r07-the-reunion-075-kernel-wording-on-the-ps1-discs)
+- [Release v1.3.0 (2026-11-27): the wording stacked on the shipped build](#release-v130-2026-11-27-the-wording-stacked-on-the-shipped-build)
+- [R07 field wording (tool + measurement + build in flight, 2026-11-28)](#r07-field-wording-tool--measurement--build-in-flight-2026-11-28)
+- [Field wording with wider windows (in progress, disc 1)](#field-wording-with-wider-windows-in-progress-disc-1)
+- [Handoff - field wording retranslation queue](#handoff---field-wording-retranslation-queue)
+- [Draft-wording checker and the commit gate (2026-11-28)](#draft-wording-checker-and-the-commit-gate-2026-11-28)
+- [Name rule: official spellings everywhere (2026-11-28, user ruling)](#name-rule-official-spellings-everywhere-2026-11-28-user-ruling)
+- [Drafted-text name audit (2026-11-28)](#drafted-text-name-audit-2026-11-28)
+- [Field wording merged into the build, disc 1 (2026-11-28)](#field-wording-merged-into-the-build-disc-1-2026-11-28)
+- [Release rebuild with the field wording - and a kernel-member landmine (2026-11-28)](#release-rebuild-with-the-field-wording---and-a-kernel-member-landmine-2026-11-28)
+- [v1.3.1 built and verified (2026-11-28)](#v131-built-and-verified-2026-11-28)
+- [The wording pass was eating the color port's macros (2026-11-29)](#the-wording-pass-was-eating-the-color-ports-macros-2026-11-29)
+- [v1.3.1 rebuilt with the colors carried (2026-11-29)](#v131-rebuilt-with-the-colors-carried-2026-11-29)
+- [Discs 2 and 3 now carry the field wording too (2026-11-29)](#discs-2-and-3-now-carry-the-field-wording-too-2026-11-29)
+- [The color-coverage fix and v1.4.0 (2026-12-06)](#the-color-coverage-fix-and-v140-2026-12-06)
+- [read_extent: one read per file (2026-12-07)](#read_extent-one-read-per-file-2026-12-07)
+- [Tool improvements: macro gate, merged sums, set-B script in the repo (2026-12-07)](#tool-improvements-macro-gate-merged-sums-set-b-script-in-the-repo-2026-12-07)
+- [CTB Wait: the merged module never ran, and the fix is blocked (2026-12-07)](#ctb-wait-the-merged-module-never-ran-and-the-fix-is-blocked-2026-12-07)
+- [v1.5.0: the pack fix is right; the rebuilt images still stall on the merged module (2026-12-08)](#v150-the-pack-fix-is-right-the-rebuilt-images-still-stall-on-the-merged-module-2026-12-08)
+- [Re-deriving the CTB merge against SAC (2026-12-08)](#re-deriving-the-ctb-merge-against-sac-2026-12-08)
+- [The CTB wait verdict (2026-12-08)](#the-ctb-wait-verdict-2026-12-08)
+- [The wait gate is dead code; the confound was the mode byte (2026-12-08, later)](#the-wait-gate-is-dead-code-the-confound-was-the-mode-byte-2026-12-08-later)
+- [The gate is called; the "dead code" verdict was an endianness artifact (2026-12-08, later)](#the-gate-is-called-the-dead-code-verdict-was-an-endianness-artifact-2026-12-08-later)
+- [Correction: w39 did not reproduce the bug; the menu was closed the whole window (2026-12-08, evening)](#correction-w39-did-not-reproduce-the-bug-the-menu-was-closed-the-whole-window-2026-12-08-evening)
+- [w43: the clock never freezes in any menu state; native pause-table mapped (2026-12-08, late)](#w43-the-clock-never-freezes-in-any-menu-state-native-pause-table-mapped-2026-12-08-late)
+- [v1.5.0: the CTB Wait fix - root cause, verification, integration (2026-12-08, late; v1.5.0 reuses the number of a withdrawn tooling-only release)](#v150-the-ctb-wait-fix---root-cause-verification-integration-2026-12-08-late-v150-reuses-the-number-of-a-withdrawn-tooling-only-release)
+- [Audit: what retiring CTBplus dropped besides ATB behaviour (2026-12-08)](#audit-what-retiring-ctbplus-dropped-besides-atb-behaviour-2026-12-08)
+- [v1.6.0: the ATB port - the timer/Haste hunk (2026-12-09)](#v160-the-atb-port---the-timerhaste-hunk-2026-12-09)
+- [Runtime QA harness: the hunk loads, executes and reads the speed modifier (2026-12-09)](#runtime-qa-harness-the-hunk-loads-executes-and-reads-the-speed-modifier-2026-12-09)
+- [Shipped engine byte-audited: SAC + exactly 4 hunks (2026-12-09)](#shipped-engine-byte-audited-sac--exactly-4-hunks-2026-12-09)
+- ["Wait by default for a new game" - mechanism traced (2026-12-09, resolved below)](#wait-by-default-for-a-new-game---mechanism-traced-2026-12-09-resolved-below)
+- [Wait by default: the consumer-side flip - both mode gates (2026-12-09)](#wait-by-default-the-consumer-side-flip---both-mode-gates-2026-12-09)
+- [Wait by default: shipped as v1.6.1 (2026-12-09)](#wait-by-default-shipped-as-v161-2026-12-09)
+- [Start-skip #2: the animation driver is boot-exe code, not the kernel (2026-12-09)](#start-skip-2-the-animation-driver-is-boot-exe-code-not-the-kernel-2026-12-09)
+- [Timer/Haste tick-rate QA: Haste 1.5x confirmed empirically (2026-12-09)](#timerhaste-tick-rate-qa-haste-15x-confirmed-empirically-2026-12-09)
+- [5-digit damage QA: RAM writes cannot force a >=10000 hit (2026-12-09)](#5-digit-damage-qa-ram-writes-cannot-force-a-10000-hit-2026-12-09)
+- [v1.6.2: limits and counters pause the clock - the CTB Wait Plus pause check ports (2026-12-09)](#v162-limits-and-counters-pause-the-clock---the-ctb-wait-plus-pause-check-ports-2026-12-09)
+<!-- /toc -->
 
 ## Done (2026-11-26)
 - `archeology_ctb/` = Shinra Archaeology Cut v1.0.5 Disc 1/2/3 (.bin+.cue) with the
@@ -151,8 +203,8 @@ ATB-timer tables 0x47D50+ (SAC: -0x0B) and the battle-log **string pool 0x532F4+
 (+0x70 tables, retail-era wording). Wholesale module swap would revert SAC's battle text.
 
 Merged module (sha1 of engine `85f6ed0886b6`, `tools/sac_atb.py`): base = disc's SAC
-engine; CTB bytes wherever CTB differs from retail **below 0x532F4** (all ATB code hunks
-+ timer tables); SAC's pool kept whole (mixing pools = corrupt text). Container rebuilt:
+engine; CTB bytes wherever CTB differs from retail **below 0x532F4** (all ATB code hunks +
+timer tables); SAC's pool kept whole (mixing pools = corrupt text). Container rebuilt:
 u32 header (342188, 0x741D8) + gzip -9 member, module 129,703 B on-disc.
 
 ## QA (PCSX-Redux, scripted route)
