@@ -100,6 +100,25 @@ change (gotchas 2026-12-10).
   scripted battle trigger, six runs (history `qa_ffwd27-42`). The module, unit tests, probes and
   routes stay committed; `sac_atb`/`verify_final` no longer apply or pin edit 5, and the rebuild
   returns both sets to the released v1.6.2 bytes. Resumption recipe: history `qa_ffwd27-42`.
+- **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
+  shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
+  `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate
+  removed, every tick entry pumps 9x), built to `work/hooktest_u/` and run against the released
+  set-A disc as control on `work/qa_limitforce/route_ext.txt` (`tools/qa/probe_ffwd_uncond.lua`:
+  acc + menu/pause/mode/actor every 30 frames in F17000-26000, shots every 240).
+  Control: battle at F20550, clock 91 acc/frame while live, then the Wait menu-hold pause
+  (`menu=0001 pause=1`) and the battle still open at the window's end. Experiment: the same
+  battle ticks ~107 acc/frame for ~120 frames - not 9x - then the clock stops, the party's menu
+  never reopens, and the battle ends in victory (`work/qa_ffwd_u/ffwd_u_22560.png`: "Earned EXP
+  and AP") while the control at the same frame is mid-battle with the menu open. The pre-
+  registered gate ("acc ~9x AND animations progressing") fails on both halves: the redone store
+  does not scale the clock the way the rate assumed, and the battle flow collapses around it.
+  The `sac_atb.py` experiment line is reverted; the build tree and both sets are back to the
+  released v1.6.2 bytes. The uncond mode, its unit test (`tools/tests/test_ffwd_port.py`, 10/10)
+  and the probe stay committed as the experiment's record; no image ever ships edit 5.
+  What would revive any skip/ff feature: a mechanism that advances the animation clock from a
+  point that is not this store - the 91/frame store is evidently not the only tick path, and
+  pumping it desyncs the battle instead of speeding it.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

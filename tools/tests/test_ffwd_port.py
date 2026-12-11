@@ -188,9 +188,9 @@ class _Machine:
                 self.pc = target
 
 
-def _run_cave(pad: int | None, live: bool = True) -> tuple[_Machine, int]:
+def _run_cave(pad: int | None, live: bool = True, mode: str = "pad") -> tuple[_Machine, int]:
     m = _Machine(pad, live)
-    code = ffwd_port.assemble_cave()
+    code = ffwd_port.assemble_cave(mode)
     for i in range(0, len(code), 4):
         m.mem[ffwd_port.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
     m.run()
@@ -222,6 +222,17 @@ def test_rxrdy_timeout_falls_through_to_the_store() -> None:
     m, stored = _run_cave(0x0000, live=False)  # dead pad: RXRDY never asserts
     assert stored == 0x1234  # treated as released: no pump, no hang
     assert m.writes == 1  # bailed out of the first byte's spin
+    assert m.reg[ffwd_port.SP] == 0x801F0000
+    for reg, val in _SENTINELS:
+        assert m.reg[reg] == val, f"${reg} not restored"
+
+
+def test_uncond_cave_pumps_with_no_pad_transaction() -> None:
+    # the 2026-12-11 experiment variant: every entry pumps, pad untouched
+    m, stored = _run_cave(0xFFFF, live=False, mode="uncond")
+    assert stored == (0x1234 + ffwd_port.PUMP_MULTIPLIER * 91) & 0xFFFFFFFF
+    assert m.writes == 0  # no SIO0 transaction at all
+    assert m.mem.get(ffwd_port.SIO_CR, 0) == 0  # CR never touched
     assert m.reg[ffwd_port.SP] == 0x801F0000
     for reg, val in _SENTINELS:
         assert m.reg[reg] == val, f"${reg} not restored"

@@ -93,12 +93,17 @@ ZERO = 0
 _SAVED = ((T0, 0), (T1, 4), (V0, 8), (V1, 12), (T8, 16), (T9, 20), (T2, 24), (RA, 32))
 
 
-def assemble_cave():
+def assemble_cave(mode: str = "pad"):
     """The skip hook's body, hand-encoded (no assembler in this repo).
     Two-pass: instructions are appended with symbolic targets resolved at the
     end, so branch indices can never drift the way hand-counted ones did.
+
+    mode "pad" is the shipping body: the L1+R1 chord gates the pump.
+    mode "uncond" is the 2026-12-11 experiment: no gate, every entry pumps,
+    so the tick rate and animation behaviour can be measured with no pad
+    transaction anywhere in the path.
     """
-    ins = []  # [word, target-label-or-None]
+    ins: list = []  # [word, target-label-or-None]
     labels = {}
 
     def emit(word, label=None, tgt=None):
@@ -111,58 +116,65 @@ def assemble_cave():
     emit(_ADDIU(SP, SP, -36))
     for reg, off in _SAVED:
         emit(_SW(reg, SP, off))
-    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
-    emit(_LW(T8, T2, SIO_CR & 0xFFFF))  # save CR
-    emit(_SW(T8, SP, 28))  # CR goes to its own slot: slot 16 holds the caller's $t8
-    emit(_ORI(T9, ZERO, 0x0003))
-    emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # CR = TXEN | DTR, port 1
+    if mode != "uncond":
+        emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
+        emit(_LW(T8, T2, SIO_CR & 0xFFFF))  # save CR
+        emit(_SW(T8, SP, 28))  # CR goes to its own slot: slot 16 holds the caller's $t8
+        emit(_ORI(T9, ZERO, 0x0003))
+        emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # CR = TXEN | DTR, port 1
 
-    # one SIO0 transaction: 01 42 00 00, four 8-bit reads, the last two bytes
-    # are the button halfword (active low). Per byte: send, spin on RXRDY with
-    # a bounded counter, then read. A timeout jumps to .closed (chord = released).
-    for i, cmd in enumerate((0x01, 0x42, 0x00, 0x00)):
-        emit(_ORI(T9, ZERO, cmd))
-        # DR is 8-bit per psx-spx: a wide store is ignored by the device model,
-        # so the command byte goes through sb (qa_ffwd26: every entry timed out).
-        emit(_SW(T9, T2, SIO_DR & 0xFFFF))
-        emit(_ORI(V1, ZERO, WAIT_BUDGET))
-        emit(_LBU(T0, T2, SIO_SR & 0xFFFF), label=f"wait{i}")
-        emit(_ANDI(T0, T0, 0x02))
-        emit(_BNE(0x05, T0, None), tgt=f"got{i}")  # delay slot: the decrement
-        emit(_ADDIU(V1, V1, -1))
-        emit(_BNE(0x05, V1, None), tgt=f"wait{i}")
+    def pump():
+        emit(_LUI(T2, (SPEED_WORD >> 16) & 0xFFFF))
+        emit(_LHU(T1, T2, SPEED_WORD & 0xFFFF))
+        emit(_SLL(T1, 3))  # speed * 8 == PUMP_MULTIPLIER * speed
+        emit(_ADDU(T0, 2, T1))  # $t0 = $v0 + 8*speed
+
+    if mode == "uncond":
+        pump()  # every entry pumps: the measurement variant
+    else:
+        # one SIO0 transaction: 01 42 00 00, four 8-bit reads, the last two bytes
+        # are the button halfword (active low). Per byte: send, spin on RXRDY with
+        # a bounded counter, then read. A timeout jumps to .closed (chord = released).
+        for i, cmd in enumerate((0x01, 0x42, 0x00, 0x00)):
+            emit(_ORI(T9, ZERO, cmd))
+            # DR is 8-bit per psx-spx: a wide store is ignored by the device model,
+            # so the command byte goes through sb (qa_ffwd26: every entry timed out).
+            emit(_SW(T9, T2, SIO_DR & 0xFFFF))
+            emit(_ORI(V1, ZERO, WAIT_BUDGET))
+            emit(_LBU(T0, T2, SIO_SR & 0xFFFF), label=f"wait{i}")
+            emit(_ANDI(T0, T0, 0x02))
+            emit(_BNE(0x05, T0, None), tgt=f"got{i}")  # delay slot: the decrement
+            emit(_ADDIU(V1, V1, -1))
+            emit(_BNE(0x05, V1, None), tgt=f"wait{i}")
+            emit(_NOP)
+            emit(_J(0x02, None), tgt="closed")
+            emit(_NOP)
+            emit(_LBU(T0, T2, SIO_DR & 0xFFFF), label=f"got{i}")
+            if i == 2:
+                emit(_ADDU(T1, ZERO, T0))  # swlo
+            elif i == 3:
+                emit(_SLL(T0, 8))
+                emit(_OR(T1, T1, T0))  # swhi << 8 | swlo
+
+        # chord held = both bits 0 in the active-low halfword. The pumped value goes
+        # on $t0 and the store is redone from $t0: $v0/$r2 must survive untouched
+        # for the tick, and the prologue's pop would overwrite a pump on $v0.
+        emit(_ANDI(T1, T1, RAW_CHORD))
+        emit(_BNE(0x05, T1, None), tgt="closed")
         emit(_NOP)
-        emit(_J(0x02, None), tgt="closed")
+
+        # the pump: $t0 = $v0 + 8*speed. Adding to the accumulator word in RAM
+        # instead would be clobbered by the redone store, which carries the pre-pump
+        # value. The pump is proven by the acc rate; the padding past the code may be
+        # game scratch at runtime (qa_ffwd37's run counters came back corrupted), so
+        # nothing is stored there.
+        pump()
+        emit(_J(0x02, None), tgt="exec")
         emit(_NOP)
-        emit(_LBU(T0, T2, SIO_DR & 0xFFFF), label=f"got{i}")
-        if i == 2:
-            emit(_ADDU(T1, ZERO, T0))  # swlo
-        elif i == 3:
-            emit(_SLL(T0, 8))
-            emit(_OR(T1, T1, T0))  # swhi << 8 | swlo
 
-    # chord held = both bits 0 in the active-low halfword. The pumped value goes
-    # on $t0 and the store is redone from $t0: $v0/$r2 must survive untouched
-    # for the tick, and the prologue's pop would overwrite a pump on $v0.
-    emit(_ANDI(T1, T1, RAW_CHORD))
-    emit(_BNE(0x05, T1, None), tgt="closed")
-    emit(_NOP)
-
-    # the pump: $t0 = $v0 + 8*speed. Adding to the accumulator word in RAM
-    # instead would be clobbered by the redone store, which carries the pre-pump
-    # value. The pump is proven by the acc rate; the padding past the code may be
-    # game scratch at runtime (qa_ffwd37's run counters came back corrupted), so
-    # nothing is stored there.
-    emit(_LUI(T2, (SPEED_WORD >> 16) & 0xFFFF))
-    emit(_LHU(T1, T2, SPEED_WORD & 0xFFFF))
-    emit(_SLL(T1, 3))  # speed * 8 == PUMP_MULTIPLIER * speed
-    emit(_ADDU(T0, 2, T1))  # $t0 = $v0 + 8*speed
-    emit(_J(0x02, None), tgt="exec")
-    emit(_NOP)
-
-    emit(_ADDU(T0, 2, ZERO), label="closed")  # released/timeout: store $v0 as-is
-    emit(_J(0x02, None), tgt="exec")
-    emit(_NOP)
+        emit(_ADDU(T0, 2, ZERO), label="closed")  # released/timeout: store $v0 as-is
+        emit(_J(0x02, None), tgt="exec")
+        emit(_NOP)
 
     # .exec: redo the hooked store from $t0 first (the pops would restore $t0
     # to its scratch value), restore CR, pop the scratch registers, then
@@ -170,9 +182,10 @@ def assemble_cave():
     # 0x3868, so execution resumes at 0x386C.
     emit(_SW(T0, 1, 0x39E4), label="exec")  # sw $t0, 0x39e4($r1) - the redone clock store
     emit(_NOP)
-    emit(_LW(T9, SP, 28))  # the CR the prologue saved, not the live register
-    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
-    emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # restore CR
+    if mode != "uncond":
+        emit(_LW(T9, SP, 28))  # the CR the prologue saved, not the live register
+        emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
+        emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # restore CR
     for _i, (reg, off) in enumerate(_SAVED):
         emit(_LW(reg, SP, off), label="pops" if _i == 0 else None)
     emit(_ADDIU(SP, SP, 36))
@@ -195,7 +208,7 @@ def assemble_cave():
     return bytes(out)
 
 
-def patch_engine(sac: bytes) -> bytes:
+def patch_engine(sac: bytes, mode: str = "pad") -> bytes:
     """SAC engine -> the shipped engine, including the skip hook."""
     out = bytearray(sac)
     if len(out) != ENGINE:
@@ -205,7 +218,7 @@ def patch_engine(sac: bytes) -> bytes:
     c0 = CAVE - 0x800A0000
     if any(out[c0:c0 + CAVE_LEN]):
         raise ValueError("cave region is not zero padding")
-    code = assemble_cave()
+    code = assemble_cave(mode)
     out[c0:c0 + len(code)] = code
     out[HOOK_OFFSET:HOOK_OFFSET + 4] = _J(0x03, CAVE).to_bytes(4, "little")
     return bytes(out)

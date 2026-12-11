@@ -380,3 +380,8 @@
   deltas; `check_release --roundtrip` then reports "does not reproduce" and the applied size is
   the wrong set's (2026-12-10: 742,923,888 vs 742,900,368 on set B disc 1). Read the target
   name on release_patch's own `dN: ... -> <image>` line; it is the only place the pair is shown.
+- **The PCSX-Redux AppImage dies with exit 127 when FUSE is unavailable** (WSL2 without a FUSE
+  mount: "You might still be able to extract the contents of this AppImage"): every scripted run
+  failed at exec with 0 shots and `final NO` (2026-12-11, qa_ffwd_u first launch). The extracted
+  tree ships beside it: run `tools/pcsx/squashfs-root/usr/bin/pcsx-redux` via `--emu` instead.
+  The AppImage is the fallback only when the extracted tree is missing.

@@ -1661,3 +1661,37 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   isolated from the walk (memory-card save loaded into a live battle, or an encounter route
   where the chord is pressed only after the actor word flips); (2) then a pump-rate measurement
   (acc jump ~9x the un-held rate inside animation windows); (3) only then re-apply edit 5.
+## qa_ffwd_u: the unconditional-pump experiment, and the skip family dies (2026-12-11)
+- The resumption recipe's blocker was the pad chord overlapping the walk (qa_ffwd37-42). The
+  experiment removed the pad from the equation entirely: `tools/ffwd_port.py` gained
+  `assemble_cave("uncond")` and `patch_engine(sac, mode)` - the same 91-word cave with the
+  SIO/chord gate deleted, so every entry into the hooked store redoes it with
+  `$v0 + 8*speed`. Unit gate first: `tools/tests/test_ffwd_port.py` grew
+  `test_uncond_cave_pumps_with_no_pad_transaction` (store carries the pump, zero SIO0 writes,
+  CR untouched, every saved register restored): 10/10.
+- Build: the temporary `sac_atb.py` line chained `ffwd_port.patch_engine(atb_port.patch_engine(sac),
+  "uncond")` and built `work/hooktest_u/` (all three discs, gates' verify lines OK). Runs on
+  `work/qa_limitforce/route_ext.txt` with the new `tools/qa/probe_ffwd_uncond.lua` (FFI reads,
+  the gotchas' rule): acc + menu/pause/mode/actor every 30 frames over F17000-26000, shots every
+  240 over F18000-25200. Control: the released set-A disc 1, same route and probe.
+- First launch of both runs died before boot: the PCSX-Redux AppImage exits 127 with the FUSE
+  warning on this WSL2 (no FUSE mount). The extracted tree beside it runs:
+  `tools/pcsx/squashfs-root/usr/bin/pcsx-redux`. Gotchas entry added.
+- Control (`work/qa_ffwd_u_ctrl/`): battle triggers at F20550 (`mode=0002`), the clock ticks
+  91 acc/frame while live (0x1554 per 60-frame sample), then the Wait menu-hold pause engages
+  (`menu=0001 pause=00000001`) and the battle is still open at the window's end - the shipped
+  behaviour, reproduced headless for the first time with the state words named.
+- Experiment (`work/qa_ffwd_u/`): the same battle ticks ~107 acc/frame for ~120 frames - not
+  9x - then the clock word stops advancing, the party's menu never reopens, and the battle ends
+  in victory: `ffwd_u_22560.png` is the "Earned EXP and AP" screen while the control at the same
+  frame is mid-battle with the command menu open (`ffwd_u_22560.png` in the control dir). The
+  pre-registered gate - acc ~9x AND animations progressing - fails on both halves.
+- Reading: the redone store is not the clock's only tick path, and inflating what it carries
+  desyncs the battle (actions resolve against a clock the rest of the battle no longer reads)
+  instead of speeding it. That kills every variant that pumps this store: hold-to-skip,
+  limits/summons key-skip, any "always accelerate" clock multiplier.
+- Verdict: the skip family stays shelved for good. The `sac_atb.py` line is reverted and the
+  tree is back to the released v1.6.2 bytes; the uncond mode, its test and the probe stay
+  committed as the experiment's record. The live levers for dead time remain the battle-speed
+  dial, the shipped Haste 1.5x, and - untested - a battle-init override of the speed word
+  beyond the menu's max.
