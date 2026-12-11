@@ -192,7 +192,7 @@ def assemble_cave():
                 imm = (addr >> 2) & 0x03FFFFFF
                 word = word & 0xFC000000 | imm
         out += word.to_bytes(4, "little")
-    return bytes(out), bytes(16)
+    return bytes(out)
 
 
 def patch_engine(sac: bytes) -> bytes:
@@ -205,7 +205,7 @@ def patch_engine(sac: bytes) -> bytes:
     c0 = CAVE - 0x800A0000
     if any(out[c0:c0 + CAVE_LEN]):
         raise ValueError("cave region is not zero padding")
-    code, data = assemble_cave()
+    code = assemble_cave()
     out[c0:c0 + len(code)] = code
     out[HOOK_OFFSET:HOOK_OFFSET + 4] = _J(0x03, CAVE).to_bytes(4, "little")
     return bytes(out)

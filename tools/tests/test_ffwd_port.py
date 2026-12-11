@@ -34,7 +34,7 @@ def test_patch_engine_hooks_the_tick_and_writes_the_cave() -> None:
     sac[0x1000] = 3  # a bystander that must survive untouched
     out = ffwd_port.patch_engine(bytes(sac))
     c0 = ffwd_port.CAVE - 0x800A0000
-    code, data = ffwd_port.assemble_cave()
+    code = ffwd_port.assemble_cave()
     assert out[c0 : c0 + len(code)] == code
     assert out[ffwd_port.HOOK_OFFSET : ffwd_port.HOOK_OFFSET + 4] == (
         (0x0C000000 | ((ffwd_port.CAVE >> 2) & 0x03FFFFFF)).to_bytes(4, "little")
@@ -59,9 +59,8 @@ def test_occupied_cave_is_rejected() -> None:
 
 
 def test_cave_is_within_its_region() -> None:
-    code, data = ffwd_port.assemble_cave()
-    assert len(code) <= ffwd_port.CAVE_LEN - ffwd_port.D_DEPTH
-    assert ffwd_port.D_DEPTH + len(data) <= ffwd_port.CAVE_LEN
+    code = ffwd_port.assemble_cave()
+    assert len(code) <= ffwd_port.CAVE_LEN
 
 
 def test_branches_keep_their_register_field() -> None:
@@ -80,7 +79,7 @@ def test_cave_data_accesses_address_the_cave_not_the_module_base() -> None:
     """lw/sw through $at must not carry a bare low slot offset: the 2026-12-10
     qa_ffwd4 bug landed them inside BATTLE.X's own data tables. The cave's only
     $at-based accesses are the SIO0 page (0x1040+) and the speed word (0x7DA6)."""
-    code, _ = ffwd_port.assemble_cave()
+    code = ffwd_port.assemble_cave()
     for i in range(0, len(code), 4):
         word = int.from_bytes(code[i : i + 4], "little")
         if (word >> 26) in (0x23, 0x2B) and ((word >> 21) & 0x1F) == ffwd_port.T2:  # lw/sw $t2
