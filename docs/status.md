@@ -118,7 +118,18 @@ change (gotchas 2026-12-10).
   and the probe stay committed as the experiment's record; no image ever ships edit 5.
   What would revive any skip/ff feature: a mechanism that advances the animation clock from a
   point that is not this store - the 91/frame store is evidently not the only tick path, and
-  pumping it desyncs the battle instead of speeding it.
+  pumping it desyncs the battle instead of speeding it. The deep-RE push to find such a mechanism
+  (`docs/ffwd-re-findings.md`, 2026-12-11) has now exhausted every lever it could reach: the
+  cutscene writer-trace is blocked by the harness (`--debugger` hard-freezes by frame 2200, JIT
+  cannot hardware-watchpoint); static RE proved the display-rebuild writer runtime-computed (no
+  built immediate in any module, no static pointer - Findings 1-3 + container sweep); and a
+  RAM-mining reopen found per-episode cluster counters (`0x800F7F50-FA4`) whose empirical pump
+  test (`qa_pump` vs `qa_pump_ctrl`, 2026-12-11) showed they do **not** gate the timeline - the
+  pump races the beat ramps ~40-80 frames ahead yet every scene boundary (cutscene 3576 / climax
+  4533 / resume 4862) is byte-identical to the control. The episode runtime lives in the cutscene
+  script's internal timing, which has no single RAM injection point. No cheap lever remains; the
+  feature stays shelved - reviving it needs deep RE of the script interpreter (uncertain payoff)
+  or a risky skip-to-end-state. Verdict and evidence: `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

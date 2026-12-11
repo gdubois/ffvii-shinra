@@ -385,3 +385,10 @@
   failed at exec with 0 shots and `final NO` (2026-12-11, qa_ffwd_u first launch). The extracted
   tree ships beside it: run `tools/pcsx/squashfs-root/usr/bin/pcsx-redux` via `--emu` instead.
   The AppImage is the fallback only when the extracted tree is missing.
+- **PCSX-Redux hardware watchpoints on per-frame words are fatal**: an `L.on_write` on a word the
+  GPU rewrites every frame (display word `0x8009665C`) pays a pause/resume round-trip per hit and
+  drops a headless `--debugger` run from ~140 fps to ~1.3 fps - the episode/target is never reached
+  (qa_ffwd_cutwriter died at ~f840, 2026-12-11). Watch only rare addresses: the episode-specific
+  word `0x800782F4` is quiet outside the episode (0 hits / 1200 frames) and runs ~138 fps.
+  Registration itself is cheap (~11%: 138 vs 155 fps at 0 wp); the per-hit cost on a hot address is
+  what kills the run. Detail: `docs/ffwd-re-findings.md` §Tracing-tool characterization.

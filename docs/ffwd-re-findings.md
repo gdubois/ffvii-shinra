@@ -6,6 +6,21 @@
 > spanning the main animation; `0x800F49D0-EC`/`0x8009DCA4`, the climax). A lever candidate now
 > exists (unproven). See the final section; the next step is the empirical pump test, not more
 > static RE.
+>
+> **UPDATE (same day, offline trajectory characterization):** the cluster is a **partial** lever -
+> it drives the beat ramps (~27% of the episode); the dominant holds run on other regions
+> (`0x80062D18` accumulator + `0x80096xxx` sprite records), so a cluster pump speeds up only the
+> ramps, not the bulk. See the "Cluster characterization" section before spending an emulator run.
+>
+> **EMPIRICAL TEST (same day, `qa_pump` vs `qa_pump_ctrl`): the partial-lever hypothesis is
+> refuted - the cluster pump does NOT shorten the episode.** The ramped pump moves the beat
+> counters ~40-80 frames ahead of the control (at wall-clock frame 3760 the pump sits at its 24/1
+> peak while the control is still at 6/19), yet every scene boundary - cutscene 3576, climax 4533,
+> battle resume 4862 - is byte-identical between the two runs. The ramps run **parallel** to the
+> script-gated critical path, not on it: ramp speedup contributes ~0% to episode duration. The
+> RAM-mining reopen is closed - the `0x800F7F5x` counters are real and pumpable, but pumping them
+> does not accelerate the cutscene. See the "Empirical pump test" section. **No cheap lever
+> remains; the feature's remaining paths are deep RE of the cutscene script interpreter, or shelve.**
 
 **Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
 (tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE
@@ -365,3 +380,143 @@ cheap relative to the deep-Ghidra investment.
 **Status.** The shelved-feature verdict is **reopened**: a viable-lever candidate now exists
 (`0x800F7F50-FA4`), unproven. Deep Ghidra pointer-provenance RE (the Consequence section's path) is
 no longer the sole remaining option - the pump test is cheaper and directly answers viability.
+
+## Cluster characterization (2026-12-11, offline): the lever is real but PARTIAL - the holds run elsewhere
+
+The reopen above names `0x800F7F50-FA4` as the lever candidate. A full offline characterization of
+its trajectory - from the same `qa_ffwd_clock/log.txt`, widened to `0x800F7F50-FBC` - pins down what
+pumping it can and cannot do. **Headline: the cluster drives the animation's beat RAMPS only, about
+27% of the episode. The long HOLDS that dominate the runtime are static with respect to the cluster
+and run on other regions. A cluster pump speeds up the action ramps but leaves the bulk of the
+cinematic at normal speed.**
+
+### Structure (per-word, frames 3744-4736)
+
+The cluster decomposes into three roles:
+
+- **Up-ramps** `0x800F7F6C`/`F94`/`FBC` - high half **+2 per 8-frame diff** (2 -> 24 across a beat),
+  low half static: the progression accumulators.
+- **Down-ramps** `0x800F7F54`/`F7C`/`FA4` - low half **-2 per 8-frame diff** (23 -> 1 across the same
+  beat): mirrors of the up-ramps.
+- **Phase flags** `0x800F7F50`/`F78`/`FA0` - high half toggles `0 <-> 1` at beat boundaries.
+- The rest (`F58`/`F5C`/`F60`/`F68`/`F80`/`F84`/`F88`/`F90`) change 2-3 times each (setup at a beat
+  start, teardown at the climax) - one-shot parameters, not clocks.
+
+**The pairs are complementary, so a pump must move both halves.** Verified for `F6C`/`F54`: their
+ramping halves sum to a constant across beat 1 (2+23 = 4+21 = ... = 24+1 = 25). Inflating one word
+alone breaks the pair - reopen caveat (b), now confirmed structurally.
+
+### Beat timeline - why the pump is partial
+
+The cluster ramps in beats separated by long holds; it is not a continuous clock:
+
+| segment | frames | ~sec | cluster |
+|---|---|---|---|
+| beat-1 ramp | 3744-3832 | 1.5 | ramps 2 -> 24 |
+| hold-1 | 3832-4024 | 3.2 | static |
+| beat-2 ramp | 4024-4032 | 0.1 | ramps (short) |
+| hold-2 (big) | 4032-4560 | 8.8 | static |
+| climax ramp | 4560-4736 | 2.9 | ramps 2 -> 44 |
+
+Ramps total ~272 frames (27% of the ~992-frame cluster-active episode); holds total ~720 (73%).
+**A perfect cluster pump accelerates at most the ramps.**
+
+### What runs the holds (the real runtime)
+
+During hold-2 (4040-4560) the cluster is static but the scene is not frozen: `0x80062D18`-family
+climbs +1/frame throughout and `0x80096xxx` sprite records keep updating. The busiest addresses
+change on only ~12% of frames, so **no single per-frame master clock exists in RAM**:
+
+- `0x80062D18`-family (`D18`/`D4C`/`E04`/`E08`/`E18`/`F78`): a **+1/frame position accumulator**
+  (+8 per 8-frame diff), climbing steadily through the hold - a slow continuous move (camera drift /
+  floating object), the likely hold pacing. Whether the script *waits* on it (pumpable) or it is
+  cosmetic drift (not) is untraced.
+- `0x80096xxx` (stride 0x108): sprite/GPU descriptor records - the visible animation.
+- `0x80078xxx`: game-logic state.
+
+So the episode's bulk runtime is the **cutscene script + per-object accumulators + sprite records**,
+not one pumpable word. Speeding the holds means accelerating the script interpreter or every
+per-object timer - far larger and riskier than the cluster pump, with no single injection point.
+
+### Consequence for the feature
+
+- **Cluster pump** (cheap, structurally proven lever): real but **partial** - faster ramps (~27%),
+  holds unchanged. Worth an empirical test only if ramp speedup alone is wanted; it also remains the
+  cheapest way to confirm the lever is desync-safe.
+- **Full speedup / true skip:** needs the hold/script driver (deep RE, uncertain, no single injection
+  point) or a skip-to-end-state jump (risky - the section-1 desync lesson: the post-cinematic battle
+  state must be reconstructed consistently). Neither is small.
+- The tick pump (`0x800A3864`) stays dead (section 1 / `qa_ffwd_u`).
+
+**Decision point (user).** (a) test the partial cluster pump empirically; (b) deep RE of the
+hold/script driver chasing full speedup; (c) skip-to-end-state; (d) shelve. Recommendation: (a)
+first - cheap, confirms desync-safety, and quantifies the partial speedup so the value of (b)/(c)
+can be judged against a measured result.
+
+## Empirical pump test (2026-12-11, `qa_pump`): the cluster pump does not shorten the episode
+
+The decision point above recommended option (a) - test the partial cluster pump first, cheap, to
+quantify the speedup before judging (b)/(c). Test run: `qa_pump` (pump) vs `qa_pump_ctrl`
+(control), both `route_ffwd_clock` + the d3_junon forced-limit scenario, driven by
+`tools/qa/probe_ffwd_pump.lua`.
+
+**The pump is ramp-gated, not blind.** Per the cluster characterization's structure (paired
+up/down halves, sum invariant), the probe moves both halves of each pair but only while the
+down-half is `>= DELTA+1` - i.e. only while the pair is actually ramping, never once it hits its
+floor of 1. That gate skips the peak holds, the idle residual and the timer-driven static phase
+(all `dn==1`/`0`), so the pump can never drive the mirror below 1 (no borrow corruption) and never
+disturbs the states it should leave alone. Run config: `PUMP=1 PUMP_DELTA=1 EP_LO=3700 EP_HI=4900`.
+The control (`PUMP=0`) validates the setup: it reproduces the episode (cutscene 3576, climax 4533,
+resume 4862) with the cluster ramping cleanly under the game's own +2/-2 cadence.
+
+**Result: the pump accelerates the cluster, but the episode timeline is byte-identical.**
+
+- *The pump fires and works.* Main ramp under the pump: `8/17 @3744 -> 18/7 @3752 -> 24/1 @3760`
+  (peak reached at 3760). Control at the same wall-clock frames: `6/19 @3760`, `16/9 @3800`,
+  `24/1 @3840` (peak ~3840). At frame 3760 the pumped counter is at its peak while the control is
+  still early in the ramp - the pump is ~40-80 frames ahead, exactly the acceleration the gate
+  was designed to produce, with no corruption (the episode completes normally, battle resumes).
+- *The episode does not shorten.* MENU transitions - cutscene start **3576**, climax **4533**,
+  battle resume **4862** - are frame-for-frame identical between pump and control. The ~40-80
+  frames the ramp saved do not move any scene boundary.
+
+**Why: the cluster drives the sprite's beat position, not the scene clock.** The ramp moves the
+cutscene's objects toward their pose; the hold that follows is a fixed-duration wait (the cutscene
+script's timer), and the scene advances to the next beat on that timer - **not** on ramp
+completion. Inflating the ramp gets the objects to their pose faster; the pose is then held for
+the same duration regardless. The cluster counters are parallel to the critical path, not on it.
+
+**Consequence: the "partial lever (~27%)" hypothesis is empirically refuted.** The offline
+characterization inferred that accelerating the ramps (27% of the episode's cluster-active frames)
+would shorten the episode by up to 27%. The test shows ramp speedup contributes **~0%** to episode
+duration - the timeline is gated entirely by the hold/script timing. The cluster pump is not a
+partial lever; it is **no lever for speedup**. (It remains a clean, desync-safe pump - the gate
+holds, the battle resumes - but there is nothing for it to speed.)
+
+This closes the RAM-mining reopen. The per-episode counters at `0x800F7F50-FA4` are real,
+episode-locked and pumpable - but pumping them does not accelerate the cutscene. The episode's
+runtime lives in the cutscene script's internal timing (the hold driver the cluster characterization
+already identified as "the cutscene script + per-object accumulators + sprite records, not one
+pumpable word"), which has **no single RAM injection point**.
+
+### Where this leaves the feature
+
+Every cheap lever is now proven dead with evidence: the tick pump desyncs the battle (section 1 /
+`qa_ffwd_u`); the four battle counters are not per-episode clocks (section 3); no built immediate
+and no static pointer reach the display-rebuild writer (Findings 1-3, container sweep); and the
+per-episode cluster counters - the last candidate - do not gate the timeline (this section). What
+remains is only:
+
+- **(b) deep RE of the cutscene script interpreter** - locate the hold/frame timing inside the
+  script (likely register/stack-resident, since no RAM word gates it) and find a safe advance
+  lever. Open-ended, no single injection point, and the writer is runtime-computed (the Consequence
+  section), so it needs Ghidra pointer-provenance analysis with uncertain payoff.
+- **(c) skip-to-end-state** - jump the cutscene to its post-state on L1+R1. Risky: the section-1
+  desync lesson says the post-cinematic battle state (damage applied, actor positions, menu) must be
+  reconstructed consistently, which needs the same script RE to do safely.
+- **(d) shelve** - the evidence-backed default. The feature is a non-essential convenience and the
+  cheap routes to it are exhausted.
+
+Recommendation: **shelve (d)** unless the user opts into the deep-RE investment (b), with the
+understanding that (b)'s payoff is uncertain - the timeline is script-gated, and even a located
+driver must be proven desync-safe before any build.

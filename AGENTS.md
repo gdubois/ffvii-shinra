@@ -37,6 +37,8 @@ python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_ch
 - `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only; its
   TOC block at the top is the one maintained region - a new entry adds its own line there.
 - `docs/skill-gotchas.md` - PS1/ff7tools/emulator traps; append the gotcha you just found.
+- RE/disassembly: Ghidra 12.2 at `C:\Ghidra` (WSL2 `/mnt/c/Ghidra`; headless via `cmd.exe` - no WSL
+  JRE), plus capstone 6.0.0 / objdump on the WSL side. Live RE record: `docs/ffwd-re-findings.md`.
 - `docs/names.md` - the naming gate, enforced by `tools/namecheck.py`.
 - `docs/draft-brief.md` - the drafter's brief for shorter wording (`work/draft/`).
 - `coding-standards.md` - review rules.

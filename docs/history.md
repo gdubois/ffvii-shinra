@@ -53,6 +53,11 @@ section in order; a new entry adds its own line there.
 - [Timer/Haste tick-rate QA: Haste 1.5x confirmed empirically (2026-12-09)](#timerhaste-tick-rate-qa-haste-15x-confirmed-empirically-2026-12-09)
 - [5-digit damage QA: RAM writes cannot force a >=10000 hit (2026-12-09)](#5-digit-damage-qa-ram-writes-cannot-force-a-10000-hit-2026-12-09)
 - [v1.6.2: limits and counters pause the clock - the CTB Wait Plus pause check ports (2026-12-09)](#v162-limits-and-counters-pause-the-clock---the-ctb-wait-plus-pause-check-ports-2026-12-09)
+- [qa_ffwd26: the cave ran but never pumped - two hardware-semantics bugs (2026-12-10)](#qa_ffwd26-the-cave-ran-but-never-pumped---two-hardware-semantics-bugs-2026-12-10)
+- [qa_ffwd27-42: the pump never observed clean; the hook is shelved (2026-12-10)](#qa_ffwd27-42-the-pump-never-observed-clean-the-hook-is-shelved-2026-12-10)
+- [qa_ffwd_u: the unconditional-pump experiment, and the skip family dies (2026-12-11)](#qa_ffwd_u-the-unconditional-pump-experiment-and-the-skip-family-dies-2026-12-11)
+- [qa_ffwd_rerun and qa_ffwd_nowp: the writer-trace is blocked by the harness, not the host (2026-12-11)](#qa_ffwd_rerun-and-qa_ffwd_nowp-the-writer-trace-is-blocked-by-the-harness-not-the-host-2026-12-11)
+- [ffwd skip revival phase 2: static RE exhausted, RAM-mining lever tested and dead (2026-12-11)](#ffwd-skip-revival-phase-2-static-re-exhausted-ram-mining-lever-tested-and-dead-2026-12-11)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1695,3 +1700,54 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   committed as the experiment's record. The live levers for dead time remain the battle-speed
   dial, the shipped Haste 1.5x, and - untested - a battle-init override of the speed word
   beyond the menu's max.
+
+## qa_ffwd_rerun and qa_ffwd_nowp: the writer-trace is blocked by the harness, not the host (2026-12-11)
+- The skip-revival RE (`docs/ffwd-re-findings.md`) left one concrete lever: trace the writer of
+  the cutscene display records (`0x800782F4`) with a `--debugger` hardware watchpoint during a
+  forced limit episode (~f3568). Its feasibility hinged on a past-f1200 slowdown seen in one run
+  (`qa_ffwd_wp_ep`) with attribution open - the operator saw the host busy, a snapshot showed it
+  idle. This session settled the attribution and closed the lever.
+- Two controlled runs on the idle host - `qa_ffwd_rerun` (1 rare watchpoint) and `qa_ffwd_nowp`
+  (0 watchpoints), both `route_ffwd_clock` + gauge top-up on d3_junon - each hard-freeze by frame
+  2200 (past the ~f1200 deceleration point `qa_ffwd_wp_ep` showed): the checkpoint log stops at
+  `F 2200`, zero frames progress until the wall timeout (exit 124). `qa_ffwd_rerun`'s watchpoint
+  on `0x800782F4` stays `wp=0` throughout - the freeze precedes the ~f3568 episode. The 0-wp
+  freeze rules out watchpoint cost; the idle host (load 0.43, 32 cores) rules out contention.
+- The contrast settles it: the JIT/dynarec run `qa_ffwd_clock` - same route, same state, same
+  top-up - passes f2200 and reaches f6600 (`END consumed=true`, the wide-diff window). The game
+  state is fine; the `--debugger` interpreter hangs on this battle region at ~f2200. That is the
+  signature of the existing gotcha: the watchpoint-probe route from a battle state is unusable on
+  this build; the dynarec cold route is the working harness (2026-12-10).
+- Consequence: the writer trace is blocked by the tooling, not by analysis. It needs a `--debugger`
+  watchpoint to fire during the episode, but `--debugger` freezes at ~f2200 (before the episode)
+  and JIT - the only mode that reaches the episode - cannot hardware-watchpoint; the two
+  requirements are mutually exclusive in PCSX-Redux. Remaining avenues (a cold-boot `--debugger`
+  scripted to battle, high-rate JIT RAM sampling, static RE of the cutscene renderer) are
+  open-ended and uncertain - no known-safe counter pump. Verdict in `docs/ffwd-re-findings.md`;
+  the feature stays shelved.
+
+## ffwd skip revival phase 2: static RE exhausted, RAM-mining lever tested and dead (2026-12-11)
+- With the writer-trace blocked (previous entry), the user greenlit static RE of the cutscene
+  renderer (`docs/ffwd-re-findings.md`). New tooling: `tools/psx_disasm.py` (capstone-based PS-X
+  EXE disassembler, unit-tested) plus Ghidra 12.2 (Windows headless via `cmd.exe`; no WSL JRE).
+- Static RE ran to a negative result: Findings 1-3 plus an exhaustive container sweep prove the
+  sprite-record writer (`0x800782F4`) is **runtime-computed** - no built immediate in any of the
+  disc's 332 modules, no static or aligned base pointer anywhere. Every address- and
+  signature-based static scan is exhausted; only deep Ghidra pointer-provenance RE remains.
+- A RAM-mining reopen (full-RAM episode-locked sweep of the `qa_ffwd_clock` wide diff - the one
+  angle the four-counter dismissal did not cover) then found per-episode progression counters:
+  the `0x800F7F50-FA4` cluster spanning the main animation and a `0x800F49D0-EC`/`0x8009DCA4`
+  climax ramp. Offline characterization: the cluster is paired up/down halves (sum invariant)
+  ramping in beats separated by long holds; hypothesis - a "partial lever" that would speed the
+  ~27% of the episode made of ramps.
+- The empirical pump test refuted it. `qa_pump` vs `qa_pump_ctrl` (ramp-gated pump, `dn.low >=
+  DELTA+1`, so no borrow corruption): the pump races the beat ramps ~40-80 frames ahead of the
+  control (peak 24/1 at frame 3760 vs the control's 6/19), yet every scene boundary - cutscene
+  3576, climax 4533, battle resume 4862 - is byte-identical. The ramps run **parallel** to the
+  script-gated critical path, not on it: ramp speedup contributes ~0% to episode duration. The
+  cluster counters drive sprite position, not the scene clock.
+- Verdict: every cheap lever is now dead with evidence (tick pump desyncs; the four battle
+  counters are not per-episode clocks; no static writer; the per-episode cluster does not gate the
+  timeline). The episode runtime lives in the cutscene script's internal timing - no single RAM
+  injection point. The feature stays shelved; reviving it needs deep RE of the script interpreter
+  (uncertain payoff) or a risky skip-to-end-state. Evidence: `docs/ffwd-re-findings.md`.

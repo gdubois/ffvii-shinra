@@ -1,0 +1,14 @@
+# qa_ffwd_clock: the qa_limitrun5 four-circle recipe minus the Start press - a clean
+# limit episode for the wide RAM diff (probe_ffwd_clock.lua). The fourth circle (~f3562)
+# confirms the limit; the diff window covers the cinematic, damage numbers and victory.
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+3000 -
