@@ -1,0 +1,367 @@
+# ffwd skip revival - RE findings (live investigation)
+
+> **REVISION 2026-12-11 (RAM-mining reopen):** the "no per-episode counter" verdict below is
+> superseded. A full-RAM episode-locked sweep of the `qa_ffwd_clock` wide diff - the one angle
+> section 3's dismissal did not cover - found per-episode progression counters (`0x800F7F50-FA4`,
+> spanning the main animation; `0x800F49D0-EC`/`0x8009DCA4`, the climax). A lever candidate now
+> exists (unproven). See the final section; the next step is the empirical pump test, not more
+> static RE.
+
+**Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
+(tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE
+of the cutscene renderer** (2026-12-11), which ran to a negative result: Findings 1-3 prove the
+sprite-record writer is **runtime-computed** (no built immediate in any code module, no static base
+pointer anywhere), so static reference scans are exhausted and only deep Ghidra pointer-provenance RE
+remains (a separate go/no-go - see Consequence). Goal: determine whether the
+shelved L1+R1 "speed up / skip the limit-break & summon animation" feature can be revived by a
+mechanism that does **not** desync the battle. Findings are captured here as the RE proceeds; the
+final verdict gets promoted to `history.md` / `status.md` when the investigation closes.
+
+## Why this doc exists
+
+The skip family was shelved "for good" after `qa_ffwd_u` (2026-12-11, `history.md`) proved that
+pumping the battle-tick store desyncs the battle. The user green-lit a deep-RE push to establish
+whether a *safe* mechanism exists before anyone re-attempts it. This doc is the evidence record -
+it is as valuable if the verdict is "infeasible" (it stops a future re-attempt) as if it is
+"viable" (it is the design record).
+
+## Established facts (hardware-verified)
+
+### 1. The battle tick is a dead end
+
+- Tick accumulator: `0x800F39E4`. Accumulated at engine `0x3848-0x3860`, behind the `bnez` gate at
+  `0x3840` on `0x800F39E0` (current-actor word), stored at `0x3864` (`sw $r2, 0x39e4($r1)`).
+- RAM scan (`qa_ffwd15`): exactly **one** copy of the tick in RAM; no second tick copy exists.
+- Pointer scan (`qa_ffwd17`): no external pointer or table reaches the tick.
+- `qa_ffwd_u`: pumping that one store -> acc runs ~107/frame for ~120 frames, then the clock stops,
+  the menu never reopens, the battle ends mid-fight. Desync: "actions resolve against a clock the
+  rest of the battle no longer reads."
+- Verdict: **every variant that pumps this store is dead** (hold-to-skip, limits/summons key-skip,
+  any always-accelerate clock multiplier).
+
+### 2. The animation display driver is per-entity, not a global clock
+
+- `0x80044AC0` (boot exe, `SCUS_941.63`) is a per-frame animation DISPLAY driver. Disassembly this
+  session confirms it reads a **source** animation-definition struct (`$s0 = $a1`) at offsets
+  `0/2/4/6/8/0xa/0xc/0x14/0x16/0x17/0x18`, calls five helpers (`0x80044DC0/E8C/F58/D64/FA0`), and
+  writes a **dest** struct at `+4/+8/+0xC/+0x10/+0x14/+0x18` (`+0x18` gets a `0xE6000000` VRAM tag).
+- Dest struct base = `0x800F50AC` (the cluster at `0x800F50B0-C`). The driver reads **no** global
+  frame counter (scene1/scene4/global/acc are all absent from it). Frame progression lives in the
+  source struct's frame field; the driver's four callers are render callers that copy the entity
+  record into a stack struct - they do **not** advance it (section 5).
+- The Start-stall (a Start press freezes the animation) is in that **caller**, which stops advancing
+  the source struct. A skip hook must not reuse the engine's Start path (`qa_limitrun5`).
+- The limit/summon damage-apply step is in the battle logic, not in this display driver.
+
+### 3. The four global counters (writer probe + wide-diff mining)
+
+| counter | address | rate | lifetime | note |
+|---|---|---|---|---|
+| scene1 | `0x800F1998` | +1/frame | battle scene | stops when the battle ends |
+| scene4 | `0x800F39E8` | +1/4 frames (15 fps) | battle scene | leading candidate for a cinematic frame clock |
+| global | `0x80062D18` | +1/frame | global | runs after victory too |
+| acc | `0x800F39E4` | +91/frame during a limit episode | gated on current-actor word | the battle tick (pump = desync) |
+
+`acc` only starts moving at the episode (frame 3600) because its accumulation is gated on the
+current-actor word `0x800F39E0`, which is zero while no actor is acting.
+
+None of the four resets at a limit-episode boundary - wide-diff trajectories over [3008, 6600] show
+all four running continuously *through* the episode. So none is a per-episode "cutscene frame
+counter" that could be zeroed or advanced to skip the cinematic.
+
+### 4. The limit cutscene does not use the per-entity records
+
+- The per-entity animation records (`0x800F1E54`, stride 152) are **static** through the whole limit
+  episode (wide-diff, frames [3008, 6600]). So the cutscene's visuals are NOT driven by the normal
+  per-entity animation path that the display driver consumes.
+- This is consistent with the desync: the tick is the battle clock, separate from the cutscene, so
+  inflating it advances one and leaves the other behind.
+- Instead the cutscene rides a **display-rebuild path**: a 9-word sprite-record array at
+  `0x800782F4-0x80078388` (~20-byte stride) is rebuilt every frame during the episode (changes at
+  ~118 of 121 diffs, frames 3584-4536), is reset at episode start (3568: `3A808000 -> 3A004080` and
+  friends), and is inactive by episode end (4862). The wider `0x80078xxx`/`0x80096xxx` display data
+  is likewise rewritten per frame. These are GPU sprite packets (packed coords/tile/palette), not a
+  frame counter - whatever selects each frame drives them from state not yet located.
+
+### 5. The display driver's callers are render callers, not advancers
+
+Disassembly of the four call sites of `0x80044AC0`: each copies the entity record's fields
+(halfwords at `$s0+0/+2/+4/+6`) into a stack struct and calls the driver to draw one frame. **None
+advances a frame counter.** For normal (per-entity) animations the record's frame field is therefore
+advanced elsewhere - by the animation *update* function that writes the record - not by the render
+caller. A hook on the render caller would draw frames faster without advancing the animation.
+
+## Candidate mechanism (status: no viable lever found yet)
+
+The original hypothesis - advance a frame counter while L1+R1 is held, without touching the battle
+tick - had two branches, and both are now weaker than they looked:
+
+- *Normal animations:* advance the entity-record frame field. But the render callers do not advance
+  it (section 5); the advancer is the animation update function, not yet located. (Lower priority
+  anyway - the ask is limits/summons, which are cutscenes.)
+- *Limit/summon cutscene:* **not** scene4 and not any of the four counters - all run continuously
+  through the episode (section 3). The cutscene's progression is in the display-rebuild path
+  (section 4), driven by whatever writes `0x800782F4-0x80078388`.
+
+So there is currently **no known counter that can be safely pumped**. The tick pump is dead
+(section 1); the display path's driver is unlocated.
+
+## Open questions (the RE remaining)
+
+1. ~~Find the caller of `0x80044AC0`~~ **answered** (section 5): render callers; none advances a
+   counter. The entity-record frame field is advanced by the animation *update* function (unlocated).
+2. ~~Is scene4 the cinematic frame clock?~~ **answered, no** (section 3): all four counters run
+   continuously through the episode; none resets at its boundary.
+3. **The remaining RE - BLOCKED by the harness (2026-12-11):** trace the writer of the cutscene
+   display records (`0x800782F4`; a 4-byte watchpoint on a forced limit break) to locate the
+   cutscene's update function and its internal frame/timer state. Then prove, before any build,
+   that advancing that state (a) actually skips or speeds the cinematic and (b) does not feed
+   battle-logic timing (damage-apply, menu resume) - a wrong guess is exactly what desynced the
+   battle. The trace itself is unreachable: `--debugger` (the only watchpoint-capable mode) freezes
+   at ~f2200 before the ~f3568 episode, and JIT (which reaches the episode) cannot watchpoint -
+   see the tracing-tool characterization below.
+
+## Tracing-tool characterization (2026-12-11, writer-trace feasibility)
+
+Open question 3's writer trace needs PCSX-Redux hardware watchpoints under `--debugger`
+(interpreter; `spu.Speed=8`). Measured on the d3_junon forced-limit scenario (probes
+`qa_ffwd_speed` / `qa_ffwd_wp1` / `qa_ffwd_wp_ep` / `qa_ffwd_cutwriter`, 2026-12-11):
+
+- **Per-frame watchpoints are fatal.** Watching the GPU display word `0x8009665C` (rewritten every
+  frame; section 4) together with the episode words drops throughput to **1.3 fps** (emulator in
+  `Sl`, ~3% CPU): every frame's hit pays a pause/resume round-trip, and the episode is never
+  reached. The three-word `qa_ffwd_cutwriter` trace died this way at ~f840.
+- **Rare-address watchpoints are cheap.** Watching only the episode-specific word `0x800782F4`
+  (quiet pre-episode - 0 hits / 1200 frames, matching section 4) runs at **138 fps**, near the
+  155 fps zero-watchpoint baseline. So watchpoint *registration* costs ~11%; the *per-hit*
+  pause/resume on a high-frequency address is what kills a run.
+- **~43x slowdown past ~f1200 with 0 watchpoint hits.** The single-rare-watchpoint run
+  (`qa_ffwd_wp_ep`) decelerates from 138 fps to ~3 fps past ~f1200 while `0x800782F4` stays at 0
+  hits - so the slowdown is **not** watchpoint cost. The emulator sits in `Sl` at ~5% CPU
+  (starved/sleeping), not compute-bound.
+- **Attribution settled (2026-12-11): the crawl-and-freeze is `--debugger`-specific - not the
+  host, not watchpoints.** Two controlled runs on the idle host (`qa_ffwd_rerun`, 1 rare
+  watchpoint; `qa_ffwd_nowp`, 0 watchpoints) - both `route_ffwd_clock` + gauge top-up on d3_junon -
+  each hard-freeze by frame 2200 - past the ~f1200 point where `qa_ffwd_wp_ep` decelerated: the
+  100-frame checkpoint log stops at `F 2200` and no frame progresses until the wall timeout
+  (exit 124, 0 shots). In `qa_ffwd_rerun` the rare watchpoint on `0x800782F4` reads `wp=0` at
+  every checkpoint - the freeze lands far short of the ~f3568 episode, so the word it waits on is
+  never written. The 0-wp freeze (`qa_ffwd_nowp`) rules out watchpoint cost; the idle host (load
+  0.43 on 32 cores, RAM ample) rules out contention - the operator's "the PC is busy" hypothesis
+  is not the cause. The contrast is decisive: the JIT/
+  dynarec run `qa_ffwd_clock` - same route, same state, same top-up - sails past f2200 and reaches
+  f6600 (`END consumed=true`). The game state past f1200 is fine; it is the `--debugger`
+  interpreter that chokes on this battle region and hangs at ~f2200. This is the precise signature
+  of the existing gotcha: the watchpoint-probe route **from a battle state is unusable on this
+  build**, the dynarec cold route is the working harness (skill-gotchas.md, 2026-12-10).
+
+**Consequence for the writer trace (open question 3): BLOCKED by the harness, not by analysis.**
+The trace needs a `--debugger` hardware watchpoint on an episode word (`0x800782F4`) to fire during
+the episode (~f3568). But `--debugger` hard-freezes at ~f2200 in this battle state - far short of
+the episode - and the freeze is not avoidable by dropping watchpoints (the 0-wp run freezes too).
+The only mode that reaches the episode, JIT/dynarec, cannot set hardware watchpoints at all. The
+two halves of the requirement - reach the episode, watchpoint a word there - live in mutually
+exclusive PCSX-Redux modes, so the cutscene display records' writer cannot be traced with the
+current tooling.
+
+## Verdict
+
+**The planned mechanism is dead, and a safe skip is not a simple counter pump.** The tick store
+(`0x800F39E4`) desyncs the battle (section 1). The cutscene uses no per-episode frame counter - all
+four global counters run continuously through it (section 3) - and rides a per-frame
+display-rebuild path (section 4) whose progression driver has not been located. The display
+driver's render callers advance nothing (section 5).
+
+**Remaining path: blocked by the harness, not by analysis.** The writer trace (open question 3) was
+the last concrete lever, and the tracing characterization above shows it is unreachable: `--debugger`
+hard-freezes at ~f2200 in the battle state (before the ~f3568 episode) and cannot be steered past
+it by dropping watchpoints, while JIT - the only mode that reaches the episode - cannot
+hardware-watchpoint. What is left is open-ended and uncertain, with no known-safe counter pump:
+(a) a cold-boot `--debugger` run scripted to a battle - untested whether the battle region freezes
+regardless of entry route, and costly to script; (b) high-rate JIT RAM sampling around the episode
+- the wide diff already showed the cutscene region is sprite packets, not a counter, and transient
+register/stack state is invisible to RAM sampling; or (c) static RE of the cutscene renderer to
+locate its frame/timer state by disassembly. **The user greenlit (c) on 2026-12-11** - static RE is
+now the active avenue (next section); (a) and (b) stay as fallbacks. Until one of these pays off
+there is no viable lever, and the feature stays shelved.
+
+## Static RE effort (greenlit 2026-12-11)
+
+The writer trace (open question 3) is blocked by the harness, so the user chose the remaining
+option (c): locate the cinematic's frame/timer state by **disassembly** - no emulator trace needed.
+This section is that effort's evidence record; findings are appended as the RE proceeds.
+
+### Tooling (verified available 2026-12-11)
+
+- **Ghidra 12.2** - installed on the Windows host at `C:\Ghidra`, reachable from WSL2 at
+  `/mnt/c/Ghidra`. There is **no JRE on the WSL side**, so drive the Windows headless analyzer
+  through WSL interop: `cmd.exe /c C:\Ghidra\support\analyzeHeadless.bat ...` (the shell
+  `support/analyzeHeadless` needs a WSL JRE, absent here). `cmd.exe` interop is confirmed. This is
+  the primary tool for decompiling the cutscene renderer and cross-referencing the writes to the
+  sprite-record array.
+- **capstone 6.0.0** (Python) and **objdump** on the WSL side - bulk MIPS disassembly of code
+  ranges pulled from the disc images (capstone for scripting, Ghidra for decompile/xref).
+- **`tools/psx_disasm.py`** (new, 2026-12-11) - consolidates the ad-hoc capstone scripts the ffwd
+  investigations grew in `work/` into one CLI: `<image> <ram_addr> [--len N] [--xrefs] [--base RAM]`.
+  Auto-detects a PS-X EXE (load base + text file offset read from the header, not hardcoded), takes a
+  raw gunzipped image with `--base`, and `--xrefs` resolves `lui`(+`ori`/`addiu`)+memory pairs to
+  absolute RAM addresses. Little-endian MIPS verified against the boot exe (big-endian misdecodes).
+  Lives in `tools/` because disassembly needs capstone (third-party, and `psxkit` is dependency-free
+  by repo convention); its dep-free PS-X EXE header parse (`parse_psx_exe`) is the piece that would
+  move to `psxkit` if the EXE patchers ever need it. Unit-tested
+  (`tools/tests/test_psx_disasm.py`); `mypy.ini` carries a `[mypy-capstone]` ignore.
+- **Full 2 MB RAM dump** at `work/qa_ffwd_ramdump/ram.bin`, plus per-frame captures under
+  `work/qa_ffwd_records/` (anim_f3400..f5500+) and `work/qa_ffwd_frames/` - RAM-side evidence to
+  anchor the disassembly (sprite-record array `0x800782F4-0x80078388`, the four counters, the
+  per-entity records).
+- **psxkit** is the translation text/ISO/patch layer (`codecs`/`iso`/`patches`/`text`/`textfit`) -
+  not a disassembler, and dependency-free by repo convention; that is why the capstone-based disasm
+  helper sits in `tools/` (above), with its dep-free EXE parse flagged as the psxkit candidate.
+
+### Approach
+
+1. Extract the relevant code ranges from the disc images - the battle update loop, whatever writes
+   the sprite-record array `0x800782F4-0x80078388` (the display-rebuild writer, section 4), and the
+   animation *update* function that advances entity-record frame fields (section 5) - and
+   disassemble them (capstone for bulk, Ghidra 12.2 for decompilation and xrefs).
+2. Locate the cinematic frame/timer state and the function that advances it.
+3. Identify a safe advance/skip lever, and prove before any build that it does not feed battle-logic
+   timing (damage-apply, menu resume) - a wrong guess is exactly what desynced the battle (section 1).
+
+### Finding 1 (2026-12-11): the sprite-record writer is not a boot-exe built immediate
+
+First static-RE step, run with `tools/psx_disasm.py`'s machinery over the boot exe
+(`SCUS_941.63`; PS-X EXE, load `0x80010000`, text file offset `0x800`, little-endian): linear-
+disassemble the whole text with `skipdata` (98 816 instructions decoded) and resolve every
+`lui`(+`ori`/`addiu`) memory base.
+
+- The boot exe references `0x8007xxxx` heavily - **848** `lui $r, 0x8007` (an aligned
+  byte-pattern cross-check agrees exactly), **925** built-immediate memory accesses into the range -
+  but they cluster on pages `0x80070`-`0x80077` and `0x8007e`, and **zero** land in
+  `0x80078000`-`0x8007dfff`.
+- The sprite-record array (section 4) is `0x800782F4-0x80078388` - squarely in that dead zone. So
+  the display-rebuild writer does **not** reach the array through a built immediate in the boot exe.
+
+Consequence: the writer is either in an **engine module** (BATTLE.X etc., a different load base) or
+in the boot exe reaching the array through a **base pointer** loaded from memory - the `lui` scan is
+blind to pointer-derived bases. Next static step: xref `0x800782F4` in Ghidra (decompile/xref over
+the boot exe and the engine), or scan the engine modules for the array's base pointer. This narrows
+section 4's "state not yet located" to those two candidates. Caveat: linear disassembly with
+`skipdata` can desync at data blocks, so the resolved addresses are heuristic - but the zero-hit
+result is robust because the `lui 0x8007` count is confirmed by the independent byte-pattern scan.
+
+### Finding 2 (2026-12-11): no built immediate to the array in ANY code module
+
+Finding 1's scan extended from the boot exe to every code container on disc 1. Each container is
+gunzipped (the repo's `codecs.read_container` 8-byte-prefix form, plus the 6-byte-prefix variant
+`INIT/KERNEL.BIN` / `INIT/WINDOW.BIN` carry; a raw-deflate fallback covers the rest) and
+linear-scanned for `lui $r, 0x8007` + `ori`/`addiu` completing into `0x80078000`-`0x8007dfff`.
+
+- Covered: the boot exe (Finding 1), **all `.X` engine modules** (`BATTLE/`, `FIELD/`, and the rest),
+  and every gunzippable `.BIN` (`INIT/KERNEL.BIN`, `INIT/WINDOW.BIN`, the `MINI/*.BIN`, ...). 14 of
+  332 module files decoded to MIPS; the other 318 are non-gzip asset containers (`.DAT`/`.MIM`/
+  `.LZS`/`.BSX`) that do not decode to code at all.
+- Result: **zero** built-immediate memory accesses land in the array page across the exe and every
+  decodable module. The writer is not a built immediate anywhere in the disc's code.
+
+### Finding 3 (2026-12-11): no static or aligned base pointer to the array
+
+Finding 1's "base pointer loaded from memory" candidate, tested directly. Scanned the boot exe's
+data, every `.X` module's data, and the full 2 MB RAM dump (`work/qa_ffwd_ramdump/ram.bin`) for
+aligned 4-byte values equal to `0x800782F4` / `0x80078000`, or any base that with a small index
+reaches the array.
+
+- Result: **zero** static/aligned pointers to the array region anywhere. Exact-value hits: 0. The
+  only aligned in-range hits (broadened to `0x80078000`-`0x80080000`) point at *other*
+  `0x8007xxxx` structures - `0x8007e778`, `0x80079084`, `0x8007b364`, `0x8007f3e2` - none at the
+  sprite-record array. `DSCHANGE.X` (the one non-`.X`, non-exe code module checked): 0 hits.
+- So the writer does not reach the array through a static base pointer either.
+
+### Consequence (2026-12-11): the writer is runtime-computed; static reference scans are exhausted
+
+Both static-reference hypotheses are now exhaustively ruled out. The display-rebuild writer reaches
+`0x800782F4` via **runtime register arithmetic from a non-static base** - a display buffer allocated
+at run time, its base held in a register or a runtime-computed global, never a literal or a static
+pointer. Two implications:
+
+1. **A Ghidra xref on the literal address `0x800782F4` is fruitless** - xref resolves built
+   immediates and static pointers, both now proven zero. It would only help if Ghidra's decompiler
+   tracks the address through pointer *provenance* inside a function (a base loaded from a computed
+   struct field), which is a deeper analysis than an address xref.
+2. The only remaining static avenue is **Ghidra decompilation of the battle/cutscene renderer with
+   pointer-provenance analysis** - finding which function computes a display-buffer base and writes
+   sprite packets into it. That is a larger, open-ended effort with uncertain payoff, and even a
+   located writer must then be proven not to feed battle-logic timing (section 1's desync lesson)
+   before any build.
+
+Given the feature is a non-essential convenience, every cheap lever is now proven dead (tick pump
+desyncs - section 1; no per-episode counter - section 3; no built immediate - Findings 1-2; no
+static pointer - Finding 3), and the sole remaining path is deep Ghidra RE with uncertain payoff,
+the recommendation is to **keep the feature shelved** unless the user opts into the deep-RE
+investment. The static-scan phase closes here; the deep-Ghidra phase is a separate go/no-go.
+
+### Container-sweep closure (2026-12-11): exhaustive signature sweep - zero static writers
+
+Findings 1-3 ruled out built immediates and static pointers; the one gap they left - code hidden in
+a file that never spells the array address as a literal - is now closed. A byte-signature sweep of
+all 3 045 disc-1 files returned 30 candidates, each classified:
+
+- **9 `.MNU` menu modules** (78-99% raw decode = code): linear-disassembled and scanned for
+  built-immediate accesses to `0x80078000-0x8007dfff` - **0 hits** (scanning all 13 `.MNU` files in
+  the tree, a superset of the 9, is also 0 hits). Their `lui` high-halves are menu work-RAM
+  (`0x8005/6/a`) and division magics (`0x5555/0x6666/0x2aaa/0xcccc`), never the array.
+- **15 `.MOV`/`.STR`** video/audio streams and **6 `.MIM`/`.LZS`/`.DAT`** field/enemy data: raw
+  decode 50-75% and 57-60% - compressed streams and structured data, far below the menu code's
+  78-99%. The signature bytes in them are coincidental.
+
+None carries a compressed-with-code-rate decode, so no hidden gzip module is among them either.
+This matches Findings 1-3: the display-rebuild writer is runtime-computed, out of reach for every
+address- or signature-based static scan. **The static-scan phase is closed**; the deep-Ghidra
+go/no-go stands.
+
+## RAM-mining reopen (2026-12-11): per-episode progression counters DO exist (unproven lever)
+
+The static-scan closure above concluded "no per-episode counter" (section 3) and shelved the feature.
+That conclusion tracked only the four *battle* counters. A full-RAM episode-locked sweep of the
+`qa_ffwd_clock` wide diff - the one cheap angle section 3's dismissal did not cover (it dismissed
+only the *display region* as "sprite packets, not counters") - reopens the lever question.
+
+**Method.** `qa_ffwd_clock/log.txt` (43 718 D-lines, frames 3008-6600, 8-frame diff cadence) was
+bucketed per address: pre (`<3568`) / episode (`[3568,4862]`) / post (`>4862`). Episode-locked =
+silent pre AND post, active during. Result: **718 episode-locked words**; 152 fall in the known
+display/sprite regions (`0x80078xxx`/`0x80096xxx`, section 4); **566 lie elsewhere** - including two
+new clusters the four-counter probe never saw:
+
+- **`0x800F7F50-0x800F7FA4` cluster - spans the bulk of the main animation** (active `[3744,4736]`,
+  inside the ~`[3584,4824]` episode). Paired counters with clean ramps: `0x800F7F6C`/`F94`/`FBC`
+  increment **+2/diff**, `0x800F7F54`/`F7C`/`FA4` decrement **-2/diff** (e.g. `ffe10017 -> ffe10015
+  -> ...`), and `0x800F7F50`/`F78`/`FA0` toggle a `00000000 <-> 00010000` flag. These read as
+  position/progress accumulators for the cutscene's movement - the main-animation driver candidate.
+- **`0x800F49D0-0x800F49EC` + `0x8009DCA4` cluster - the climax ramp** (active `[4504,4784]`,
+  linear +0x5B0 / +0x618 per diff). Coincides with the `menu=ffff` cinematic state (below); a
+  late-phase effect accumulator, not the main driver.
+
+**Phase map** (from the diff's C-lines, same run): `menu=0003` (limit submenu) ~f3040;
+`menu=0001 pause=0001` (cutscene body, the v1.6.2 limit-pause state) `[3568,~4520]`;
+`menu=ffff pause=0000` (cinematic climax) `[~4552,~4700]`; `menu=0000 pause=0000` (battle resumed)
+`~4862+`.
+
+**Why this reopens section 3.** Section 3 proved the four *battle* counters run continuously through
+the episode, so none is a per-episode cutscene frame counter. That stands - but it does not exclude
+*other* per-episode counters, and the `0x800F7F5x` cluster is exactly that: episode-locked,
+main-animation-spanning, counter-patterned, and at a different address from the tick (`0x800F39E4`).
+The earlier "no per-episode counter" was an artifact of only watching four addresses.
+
+**Caveats - this is a candidate, not a proven lever.** The section-1 desync lesson governs: a wrong
+guess desyncs the battle, and these counters' consumers are untraced (the writer trace stays blocked,
+above). Two open risks: (a) the `0x800F7F5x` accumulators may feed the display-rebuild path (the
+thing we want to speed - good) *or* battle-logic timing (desync - bad); (b) the cluster is a paired
++2/-2 structure with flags, so blindly inflating individual words may break its invariants. Proving
+(a) and (b) needs the empirical test static RE cannot give: pump the cluster while L1+R1 is held
+during the episode and observe whether the cinematic accelerates AND the battle resumes cleanly
+(damage-apply, menu). That pump test - not more static RE - is the next concrete step, and it is
+cheap relative to the deep-Ghidra investment.
+
+**Status.** The shelved-feature verdict is **reopened**: a viable-lever candidate now exists
+(`0x800F7F50-FA4`), unproven. Deep Ghidra pointer-provenance RE (the Consequence section's path) is
+no longer the sole remaining option - the pump test is cheaper and directly answers viability.
