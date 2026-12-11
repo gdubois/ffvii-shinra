@@ -1549,3 +1549,115 @@ and the reason narrowed to one unknown. Measurements, in order:
   patchable code, else fall back to adding +728 to the acc word from the cave while the chord is
   held (animations jump instead of play - weaker on "damage still shows"). Rebuild and release
   only when D_ENT/D_PUMP scale with the chord.
+
+## The poke evidence was void; the ffwd hook moves onto the live clock store (2026-12-10)
+
+The qa_ffwd16-18 reading - "the per-frame accumulate never runs, the live writer is elsewhere" -
+does not survive scrutiny, and the fix that follows it is simpler than the write-watch plan:
+
+- PCSX-Redux's dynarec does not invalidate cached blocks against raw RAM pokes. A poked jal
+  fires only when a block happens to be retranslated (the single D_ENT of qa_ffwd16/18) while
+  the original code keeps running from cached blocks. Every "site never executed" conclusion
+  drawn from a poke is void; the only valid hook evidence is a hook baked in at build time.
+- Disassembly of 0x800A3828-0x800A38B0 (inflate of `work/sac_tree_d1/BATTLE/BATTLE.X`): the
+  tick accumulates at 0x3848-0x3860 behind the `bnez` gate at 0x3840 on 0x800F39E0 (the
+  current-actor word) and stores at 0x3864 (`sw $r2, 0x39e4($r1)`), the only immediate-form
+  store of the accumulator in RAM - so that store is the live per-frame writer, and it runs
+  exactly in the closed-menu animation windows worth skipping. The menu jump-table dispatch
+  (0x3874-0x38A4) and the input-dispatch jal at 0x38B0 sit in the same function tail: which
+  also kills the re-enter-the-tick pump design - a nested call would re-run the input dispatch
+  and duplicate button edges.
+- Redesign (`tools/ffwd_port.py`): jal over the store itself; while L1+R1 is held the cave
+  bumps $r2 - the register the redone store carries - by 8x the speed word (0x800F7DA6), then
+  redoes the store and resumes at 0x386C (the jal's delay slot already ran 0x3868). 25 words,
+  no loop, no depth gate, no re-entry. The first cut added to the accumulator word in RAM;
+  review caught that the redone store then carries the pre-pump value and clobbers it.
+- Probe traps added to skill-gotchas: a probe script's top-level `while true do ...
+  emu.frameadvance() end` deadlocks the driver (nested frame advance) - qa_ffwd20 sat at 0%
+  CPU with an empty log for its whole timeout; probes must log through `L.log` inside
+  `L.on_frame`, and `io.open("/dev/tty")` inside emulator Lua is silently dropped.
+- QA gate for the release (qa_ffwd22, cold boot, chord held in the battle windows): ent/pump
+  scale with the chord, acc jumps ~9x91 per frame inside animation windows, battles otherwise
+  normal. Release and tag only on that; otherwise revert and document.
+
+## The cached pad words are frozen in battle: the hook reads SIO0 straight (2026-12-10)
+
+The store-hook redesign (above) still gated on engine pad copies and never proved itself on
+screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it could not:
+
+- The probe's held word (0x8009AC5C, the EXE's active-high held-mask) sat at a constant value
+  through held chords inside closed-menu animation windows (`work/qa_ffwd25/log.txt`:
+  `held=00001000` unchanged across the chord segments while `padL` shows L1). The kernel's pad
+  read refreshes it in the field but not inside battle's animation windows, and BATTLE.X's
+  per-entity words are event masks, not states. A cached word cannot gate the chord.
+- So the cave bit-bangs the pad itself, psx-spx "Controllers - Communication Sequence": one
+  SIO0 transaction per entry (command bytes 01 42 00 00, then four 8-bit DR reads; the last two
+  bytes are the button halfword, active low, L1 = bit 10, R1 = bit 11), RXRDY spun on with a
+  bounded counter (~11 byte-times) and a timeout that treats the chord as released. The game
+  driver has configured SIO0 at boot; the cave only sets CR (TXEN|DTR, port 1) and saves and
+  restores it around the transaction. The pumped value goes on $t0, the store is redone from
+  $t0, and every scratch register is pushed below a moved $sp before the transaction and popped
+  before the store: the cave never writes game memory and never touches $v0/$r2.
+- A unit interpreter of the emitted cave (`tools/tests/test_ffwd_port.py::_Machine`: sparse RAM,
+  the emitted opcodes, delay slots, a fake SIO0 device) became the second gate. It caught four
+  real defects before any emulator run: the branch resolver masked the rs field off beqz/bnez
+  (every gate read $r0); the saved CR never reached the stack (the prologue pushes the caller's
+  $t8 into slot 16 and only then loads CR - it now parks in its own slot 28, and the restore
+  reads that slot instead of read-modify-writing the live CR); the test's fake SIO mapped the
+  button halfword onto pad bits 16-31 (the halfword is 16-bit: writes 3/4 carry bits 0-7/8-15,
+  so every chord read back zero); and the redone store ran after the pops had restored $t0.
+  9/9 green; the cave is 91 words (364 B) and still fits the 512 B of asserted-zero padding at
+  0x800D152C.
+- QA gate unchanged: qa_ffwd26, cold boot on the rebuilt set-A disc 1, chord held in the battle
+  windows - acc jumps ~9x the un-held rate inside animation windows, no hang, battles otherwise
+  normal. Release and tag only on that; otherwise revert and document.
+
+## qa_ffwd26: the cave ran but never pumped - two hardware-semantics bugs (2026-12-10)
+- Cold boot on the rebuilt disc, chord held in the battle windows (`work/qa_ffwd26/log.txt` +
+  `tools/qa/analyze_ffwd.py`): the hook site is live - the animation-clock store still advances
+  at exactly the game's own 91 acc/frame - but inside held chords the rate is the same 91/frame
+  as un-held (l1+r1 intervals mean 90.9, n=75). No pump, no hang: every cave entry left through
+  the timeout path, as if the pad transaction never started.
+- Bug 1 - wide store to an 8-bit register: the cave wrote each pad command byte with `sw`
+  (32-bit) to SIO0 DR. psx-spx defines DR as 8-bit access; PCSX-Redux's register model ignores
+  the wide store, no command goes out, RXRDY never sets, the bounded spin expires and the chord
+  reads as released. Fixed: the command bytes go through `sb` (`_SB`, opcode 0x28).
+- Bug 2 - branch offsets one word off on hardware: the resolver encoded `off = tgt - i - 1`,
+  but a MIPS branch targets `(PC+8) + off*4` with PC the branch word, i.e. `off = tgt - i - 2`.
+  On real hardware every `bnez` landed one word past its label. The unit interpreter computed
+  `target = pc + off*4` with `pc` already past the delay slot, so it agreed with the wrong
+  convention and 9/9 tests stayed green - a self-consistent pair of mistakes. Fixed both sides
+  to the hardware formula (resolver `tgt - i - 2`, interpreter `pc + 4 + off*4`); the tests now
+  pin hardware semantics, not house semantics.
+- Why bug 2 stayed invisible: the timeout path uses only absolute `j` (correct by construction)
+  and the RXRDY spin loop tolerates the misalignment (it re-executes an `andi` on a stale
+  register, still zero), so the run stayed clean while pumping nothing.
+- Gate unchanged: qa_ffwd27 cold boot on the rebuilt discs, chord held - acc must jump ~9x the
+  un-held rate inside animation windows, no hang, battles otherwise normal.
+
+## qa_ffwd27-42: the pump never observed clean; the hook is shelved (2026-12-10)
+- After the two semantics fixes (above), the hook built clean and QA'd: `qa_ffwd36`/`qa_ffwd39`
+  (rel path only, no code over a battle) - battle normal, clock ticking (live rate 141, matches
+  the un-held baseline): the re-emitted retail store is neutral by construction, as designed.
+- The pump path (code held over a live battle) never produced a clean observation across six
+  runs (`qa_ffwd37/38/40/41/42` + the earlier chord runs): every run with a code window over
+  the battle either never triggered the battle or showed a dead post-trigger clock, and the
+  held-word forensics never reconciled with the route's own frame counters (held observed
+  17460 vs route window 19987, a 2527-frame gap with no explanation the route machinery gave).
+- Root of the QA dead end, not of the hook: the code window replaces the walk input, and the
+  opening battle's trigger frame is non-deterministic across runs; `work/qa_limitforce/
+  route_ext.txt` (deterministic battle F17880-25608) also failed to trigger on the hook build
+  with the chord over the walk (`qa_ffwd42`: actor 0000 through the whole window). A hold that
+  starts after the trigger was never isolated from a hold that overlaps the walk.
+- Counter experiments (`qa_ffwd35/36`): entry counters in the cave padding proved the cave was
+  entered but never completed on the pad path; the counters themselves then came back corrupted
+  (0x800D170C) - the "intact" padding past the cave is game scratch at runtime in some scenes.
+  Counters removed; the padding lesson went to gotchas.
+- Decision: shelve. `sac_atb.py` and `verify_final.py` drop edit 5; the module, its unit tests,
+  the probes and all routes stay committed for future work. Rebuild + full gate chain returned
+  both sets to the released v1.6.2 bytes (hashes unchanged - the hook was never in the shipped
+  image anyway; it entered the build tree after the tag).
+- What resuming needs, in order: (1) a hold that starts strictly after the battle trigger,
+  isolated from the walk (memory-card save loaded into a live battle, or an encounter route
+  where the chord is pressed only after the actor word flips); (2) then a pump-rate measurement
+  (acc jump ~9x the un-held rate inside animation windows); (3) only then re-apply edit 5.

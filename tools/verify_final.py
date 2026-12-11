@@ -2,9 +2,8 @@ r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own 
 
 Per disc, reading only the OUTPUT image (never a cached layout):
 1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus the edits in tools/atb_port.py
-   (Wait-mode jump table entry 1 (0x1B4) retargeted to the pause stub, timer/Haste hunk at
-   0xEA04, Wait-by-default gates at 0x32CC and 0x3870) plus tools/ffwd_port.py's L1+R1
-   hold-to-skip hook at 0x3934 (all described in those modules).
+   0xEA04, Wait-by-default gates at 0x32CC and 0x3870; the L1+R1 hold-to-skip hook
+   (tools/ffwd_port.py) is shelved and is not in the images).
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
 3. Every colored `FIELD/*.DAT` under the set's pool (`DATBASE`, default
@@ -32,7 +31,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
 import cfgwait
 import dmgcap
-import ffwd_port
 import winfont
 
 from psxkit import codecs, iso
@@ -80,11 +78,11 @@ def check_cue(image: str) -> None:
 
 
 def check_battle(got: dict[str, bytes], disc: str) -> None:
-    """The on-disc engine must be SAC's plus the atb_port and ffwd_port edits."""
+    """The on-disc engine must be SAC's plus the atb_port edits."""
     sac = inflate(read_bytes(f"work/sac_tree_d{disc}/BATTLE/BATTLE.X"))
     engine = inflate(got["BATTLE/BATTLE.X"])
-    if engine != ffwd_port.patch_engine(atb_port.patch_engine(sac)):
-        raise ValueError(f"d{disc}: BATTLE.X is not SAC + the atb_port/ffwd_port edits")
+    if engine != atb_port.patch_engine(sac):
+        raise ValueError(f"d{disc}: BATTLE.X is not SAC + the atb_port edits")
     diff = [hex(i) for i in range(len(sac)) if sac[i] != engine[i]]
     print(
         f"d{disc}: BATTLE.X engine OK ("

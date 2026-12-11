@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
 import cfgwait
 import dmgcap
-import ffwd_port
 import winfont
 
 from psxkit import codecs, iso
@@ -132,11 +131,12 @@ if __name__ == "__main__":
         # The shipped engine = SAC + the four edits in tools/atb_port.py: the CTB Wait
         # menu-hold fix at 0x1B4, the timer/Haste hunk at 0xEA04, the Wait-by-default gate
         # at 0x3870, and the limits/counters pause rewrite at 0x32C0 (each asserts the
-        # retail base), plus tools/ffwd_port.py's L1+R1 hold-to-skip hook at 0x3934. The
-        # CTBplus whole-module merge stays retired: it black-stalls at the first battle
-        # load on SAC's battle assets and never loaded in the shipped images (history
-        # 2026-12-08).
-        merged = ffwd_port.patch_engine(atb_port.patch_engine(sac))
+        # retail base). The L1+R1 hold-to-skip hook (tools/ffwd_port.py) stays shelved:
+        # its tick pump was never cleanly observed on hardware (history 2026-12-10);
+        # module, tests and QA probes remain, the build does not apply it. The CTBplus
+        # whole-module merge stays retired: it black-stalls at the first battle load on
+        # SAC's battle assets and never loaded in the shipped images (history 2026-12-08).
+        merged = atb_port.patch_engine(sac)
         mod_out = codecs.write_container(merged, 0x741D8, level=9)
         print(
             f"d{disc}: BATTLE.X {len(mod_out)} B, engine sha1 "

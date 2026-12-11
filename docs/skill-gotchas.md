@@ -348,3 +348,35 @@
 - **`--debugger` + `--state-in` hangs with an empty Lua log** (exit 124, no frames logged): the
   watchpoint-probe route from a battle state is unusable on this build; the dynarec cold route
   with per-line-flushed `L.log` is the working harness (2026-12-10, work/qa_ffwd12).
+- **RAM pokes prove nothing on PCSX-Redux's dynarec**: cached blocks are not invalidated
+  against raw writes, so a poked jal fires only on retranslation while the original code keeps
+  running (qa_ffwd16/18's single D_ENT). Hook evidence must be baked in at build time; use pokes
+  only to force a retranslation deliberately.
+- **A probe script must not advance frames itself**: top-level `while true do emu.frameadvance()`
+  nests inside the driver's own advance and deadlocks the run (0% CPU, empty log, timeout -
+  qa_ffwd20). Log through `L.log` inside `L.on_frame`; `io.open("/dev/tty", "a")` inside
+  emulator Lua is silently dropped, so probes that log there produce empty runs.
+- **Hand-encoded branch targets must keep the rs field**: masking a resolved beqz/bnez with
+  0xFC000000 (the j/jal mask) zeroes rs, so the branch reads $r0 and becomes a constant
+  (always/never taken) - the ffwd cave's gates silently inverted and the run phantom-pumped and
+  hung (qa_ffwd22, 2026-12-10). Branches need 0xFFE00000. Decode every emitted branch word in
+  the unit tests (`test_branches_keep_their_register_field`), never trust the assembler loop.
+- **The battle module's "zero padding" is game scratch at runtime**: the ffwd cave's debug
+  counters wrote 16 bytes at 0x800D1634 every gated entry and the run froze (qa_ffwd22). A file
+  region the linker left zero is not free RAM; keep patches code-only or find scratch by proof.
+- **MIPS branch offsets are relative to the delay slot**: the target is `(PC+4) + off*4` with
+  PC the branch word, i.e. `off = tgt - i - 2`. A resolver and a unit interpreter that share a
+  house convention (`PC+8`, or `pc + off*4` with pc past the delay slot) agree with each other
+  while every branch on hardware lands one word early - 9/9 tests green, cave spins forever
+  (qa_ffwd26, 2026-12-10). Encode and interpret with the hardware formula, and pin it with a
+  test that must time out on the wrong convention.
+- **A hold window that replaces walk input prevents the scripted first-battle trigger**: the
+  opening battle's trigger frame is non-deterministic across runs, and a code/hold window over
+  the walk killed it even on the deterministic `work/qa_limitforce/route_ext.txt` (battle
+  ~F17880-25608) (qa_ffwd37-42, 2026-12-10). Measure in-battle behavior with the hold starting
+  strictly after the actor word flips, never over the walk.
+- **`release_patch.py`'s stem does not pick the image dir**: it encodes whatever `<our-images-dir>`
+  you pass under the stem you name, so set A's dir with the `-r07` stem silently ships set A
+  deltas; `check_release --roundtrip` then reports "does not reproduce" and the applied size is
+  the wrong set's (2026-12-10: 742,923,888 vs 742,900,368 on set B disc 1). Read the target
+  name on release_patch's own `dN: ... -> <image>` line; it is the only place the pair is shown.

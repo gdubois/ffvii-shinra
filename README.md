@@ -200,7 +200,7 @@ python3 -X utf8 tools/verify_final.py           # asserts every shipped file, fr
 python3 -X utf8 tools/verify_field_text.py      # every field map, decoded back out of each image
 tools/fixedc archeology_ctb_chicago_color/*.bin archeology_ctb_chicago_color_r07/*.bin   # normalizes EDC (the base carries 4 bad sectors/disc, both sets)
 python3 .agents/skills/translate-retro-game/scripts/fetch_emu.py pcsx psx-bios   # -> tools/pcsx/, tools/bios/
-python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs
+python3 .agents/skills/translate-retro-game/scripts/emu.py "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/squashfs-root/usr/bin/pcsx-redux)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --shot-every 1500 --smoke --sheet   # absolute paths: emu.py chdirs; the AppImage needs FUSE this box lacks, use the extracted binary
 ```
 
 `sac_atb.py` unpacks its own trees (`work/sac_tree_dN`), applies the four engine edits through

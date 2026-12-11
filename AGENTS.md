@@ -29,7 +29,7 @@ PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests \
 Boot QA (skill tools; `python3 tools/skill.py` prints the skill folder):
 
 ```
-python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/PCSX-Redux-HEAD-x86_64.AppImage)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --smoke
+python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/squashfs-root/usr/bin/pcsx-redux)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --smoke
 ```
 
 ## Pointers

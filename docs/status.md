@@ -94,6 +94,12 @@ card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A
 the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
 change (gotchas 2026-12-10).
 
+- The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
+  2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
+  pump was never cleanly observed on hardware - every code hold overlapping the walk killed the
+  scripted battle trigger, six runs (history `qa_ffwd27-42`). The module, unit tests, probes and
+  routes stay committed; `sac_atb`/`verify_final` no longer apply or pin edit 5, and the rebuild
+  returns both sets to the released v1.6.2 bytes. Resumption recipe: history `qa_ffwd27-42`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.
@@ -127,41 +133,49 @@ change (gotchas 2026-12-10).
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
 - Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 in progress;
   #3 dropped by user 2026-12-10, note below):
-  - **#2 Fast-forward hold for limits/summons - hook inert; the live per-frame clock writer is
-    still unidentified (2026-12-10).** `tools/ffwd_port.py` (edit 5): holding L1+R1 in battle was
-    meant to pump the battle tick 8 extra times per rendered frame from a cave at 0x800D152C
-    behind the engine's own pad words, so cinematics (limits, summons) run at 9x with the damage
-    numbers still shown; wired into `sac_atb.py`, pinned by `verify_final`, unit-tested. Every QA
-    run shows the hook inert (battle, CTB Wait and the accumulator all normal), so the shipped
-    images are safe - but the key does nothing today and no release claims it does. Facts:
-    - The cave itself is correct: words verified one by one; data slots addressed cave-relative
-      (the module-base bug, qa_ffwd6/7, fixed and pinned by a regression test); the region is
-      zero and unreferenced in the file, so its debug counters are clean.
-    - The shipped hook site 0x800A3934 is never executed (qa_ffwd8-11: a DEADBEEF poke persists
-      through the whole battle, D_ENT stays 0), and the function holding it (0x800A38FC) has no
-      static caller, no branch and no pointer table: a dead variant.
-    - RAM scan (qa_ffwd15, `tools/qa/probe_ffwd_scan.lua`): at battle there is exactly one copy
-      each of the speed load (0x800A384C), the acc store (0x800A3864) and the dead variant's
-      pair (0x800A39C8/E8) - no second tick copy anywhere in RAM.
-    - Pointer scan (qa_ffwd17, `tools/qa/probe_ffwd_ptr.lua`): the only data words in RAM inside
-      the tick function's range are the 28-entry menu jump table at 0x800A01B0 (entries
-      0x800A38AC/B0, internal to the function) - no external pointer reaches the tick.
-    - Poke tests with the chord held (qa_ffwd16 over 0x800A382C, delay-slot safe; qa_ffwd18 over
-      the 0x800A3840 accumulate gate, `tools/qa/probe_ffwd_gate.lua`): D_ENT=1 once per battle,
-      D_PUMP=0, depth=0, while acc still advances 91/frame: the cave fires exactly once and never
-      again from any site. The per-frame accumulate therefore runs without passing through
-      0x3828/0x382C/0x3840 - the live writer is elsewhere (a pointer-form store, likely boot-exe;
-      the dynarec's cached blocks also hide raw pokes until a block is retranslated).
-    Next experiment, not run yet: write-watch 0x800F39E4 with the writing PC - the harness is
-    `tools/qa/probe_ffwd_watch.lua` - to name the live per-frame writer, then hook there (if the
-    writer is boot-exe code that is a new patch surface: SCUS_941.63 plus a kernel-gate decision).
-    Fallback if the writer is unhookable: add +728 (8x91) to the acc word straight from the
-    existing cave while the chord is held - the clock skips but animations jump instead of
-    playing, weakening the "damage still shows" requirement. Either way: rebuild, re-verify, and
-    release only once D_ENT/D_PUMP scale with the chord. A Start press is rejected as the key
-    (qa_limitrun5: raises the engine's Pause badge and stalls the episode). Cave at guest
-    0x800D152C, zero padding asserted at patch time. Chord-only gate is a shortcut (module
-    docstring).
+  - **#2 Fast-forward hold for limits/summons - SIO0-read cave on the live clock store
+    (2026-12-10); set A rebuilt and ALL VERIFIED, qa_ffwd26 cold boot pending.**
+    `tools/ffwd_port.py` (edit 5, 91-word cave at 0x800D152C in the asserted-zero padding):
+    holding L1+R1 in battle makes the battle clock advance 9x per rendered frame, so cinematics
+    (limits, summons) run at 9x with the damage numbers still shown. The hook is a jal over the
+    clock store itself (0x800A3864, `sw $r2,0x39e4($r1)` - the only immediate-form store of the
+    battle accumulator 0x800F39E4 in RAM, behind the tick's `0x800F39E0==0` gate, so it runs
+    every frame while the menu is closed - exactly the animation windows worth skipping); while
+    the chord is held the cave adds 8x the battle-speed word (0x800F7DA6) to $t0 and redoes the
+    store from it. No tick re-entry: a nested call re-runs the input dispatch at 0x800A4A80 and
+    would duplicate button edges. The chord is read off the pad hardware, one SIO0 transaction
+    per entry (01 42 00 00 + four 8-bit reads, bounded RXRDY spin, timeout = released): every
+    cached pad word is frozen inside battle's closed-menu animation windows (qa_ffwd23-25 read
+    the EXE held-mask unmoved through held chords), so nothing in RAM can gate this. The cave
+    saves its scratch below a moved $sp, parks the saved CR in its own slot, never writes game
+    memory and never touches $v0/$r2. Wired into `sac_atb.py`, pinned by `verify_final`,
+    unit-tested by an interpreter of the emitted cave (`tools/tests/test_ffwd_port.py`, 9 tests:
+    chord held pumps 9x and restores everything; released leaves the store alone; RXRDY timeout
+    falls through; branches keep their register field). Facts behind the design:
+    - The first site (0x800A3934, inside the dead variant at 0x800A38FC) is never executed -
+      correct, and still true: that function has no caller (qa_ffwd8-11).
+    - The poke tests (qa_ffwd16/18) that "proved" the accumulate at 0x3844-0x3864 never runs
+      are VOID: PCSX-Redux's dynarec does not invalidate cached blocks against raw RAM pokes,
+      so a poked jal fires only when a block is retranslated (the single D_ENT) while the
+      original code keeps running from cached blocks. Every "site never executed" conclusion
+      from pokes is void; the only valid kind of hook evidence is a hook baked in at build time.
+    - Disassembly (2026-12-10): the accumulate at 0x3848-0x3860 is gated by the `bnez` at
+      0x3840 on 0x800F39E0 (the current-actor word) and the store at 0x3864 is its only write;
+      with the menu open the gate skips both, so the hook is silent behind menus.
+    - RAM/pointer scans (qa_ffwd15/17) stand: one copy of each word in RAM, no external
+      pointer reaches the tick - consistent with the store being the only live writer.
+    The unit interpreter caught four real defects before any emulator run: branch resolution
+    masked the rs field off beqz/bnez (every gate read $r0); the saved CR never reached the
+    stack (slot 16 holds the caller's $t8 - CR now parks in slot 28 and the restore reads it
+    instead of read-modify-writing the live CR); the test fake SIO mapped the button halfword
+    onto pad bits 16-31 (it is 16-bit: writes 3/4 carry bits 0-7/8-15); the redone store ran
+    after the pops had restored $t0. qa_ffwd22's hang and phantom pump had the same two roots
+    (branch mask, plus debug counters written into padding that is game scratch at runtime).
+    Next: qa_ffwd26 cold boot on the rebuilt set-A disc 1, chord held - expect acc ~9x the
+    un-held rate inside the chord windows only, no hang, battles otherwise normal. Release and
+    tag only on that; otherwise revert and document. A Start press is rejected as the key
+    (qa_limitrun5: raises the engine's Pause badge and stalls the episode). Chord-only gate is
+    a shortcut (module docstring).
   - Discovery log (2026-12-09, probes `work/qa_skip/run1..4`, `tools/qa/probe_skip{,2}.lua`):
     the opening battle runs ~F23xxx-F24835 on the QA route (menu word 0x800F3896 = 0001 while
     the main menu is open with pause=1; ffff once a command is confirmed; mode word 0x800F7DAA = 2
