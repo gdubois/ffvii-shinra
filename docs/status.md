@@ -141,7 +141,12 @@ change (gotchas 2026-12-10).
   2026-12-12: disassembling the writers' caller chain (drawer `0x80026F44`, display driver
   `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter `0x80026B14`) finds display
   output only - no frame counter to pump; the display driver's `0x80062C04/06` globals are clamp
-  bounds, the current frame/position is register-resident. Verdict and evidence:
+  bounds, the current frame/position is register-resident. The cutscene/beat clock itself is now
+  mapped (static, 2026-12-12): boot-EXE dispatcher `0x8003D828` advances clock `0x80051568` (+1 per
+  call) and fires 8 callbacks, registered by init `0x8003D7D0` onto controller object `0x80051534`;
+  it is a free-running counter decoupled from animation, so the cutscene's wait-on-clock pacing has
+  no safe acceleration point (a pump or early-out risks the same script desync that killed the tick
+  pump). Verdict and evidence:
   `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so

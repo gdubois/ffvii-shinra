@@ -751,9 +751,11 @@ the boot EXE, a widely-used record-list renderer (`$s0 <- $a2`, walks the list, 
 `0xFF` terminator and a `[gp+0xB8]` global gate). So the per-frame cutscene update loop that
 advances the episode timeline is one of those 43 callers, and the interpreter's frame counter lives
 upstream of all of them. That is the deep-RE target for any revival - but it collides with a harness
-wall: the fine-grained tracing tools cannot observe the cutscene past its first frame (Junon
-`--debugger` freezes at ~f2200; the restored-state watchpoint run collapsed at frame 1,
-`qa_ffwd_trace`), so an interpreter hook could only ever be checked coarsely - JIT-run screenshots
+wall: the fine-grained tracing tools cannot observe the cutscene past its first frame at usable
+speed (Junon `--debugger` freezes at ~f2200; the restored-state watchpoint run collapsed at frame 1,
+`qa_ffwd_trace`; the `qa_ffwd_trace0b` correction below - the cutscene crawls at tens of seconds per
+frame rather than hanging, and the frame-1 reserved-opcode crash was non-deterministic), so an
+interpreter hook could only ever be checked coarsely - JIT-run screenshots
 and save-state diffs of the `qa_limitrun3-5` limit scenario - never proven desync-safe by tracing.
 Given the section-1 desync lesson (pumping the tick store ended the battle in victory mid-fight,
 menu never reopened), shipping an unverifiable cutscene-clock hook is not defensible.
@@ -769,3 +771,173 @@ records from `0x80049248`. None references the D18 episode counter (`0x80062D18`
 timeline that survives past victory). Statically picking the cutscene update loop out of the 43 is
 therefore low-yield: the timeline is not a per-caller counter, so revival truly needs dynamic
 interpreter RE - which the harness wall above blocks.
+
+### Per-frame trace correction: the cutscene crawls, it does not hang (2026-12-12, `qa_ffwd_trace0b`)
+
+The wall above conflates three runs. A purpose-built zero-watchpoint probe
+(`tools/qa/probe_ffwd_trace0.lua` - per-frame logging, written to discriminate "crawl" from
+"choke") separates them:
+
+| run | watchpoints | ffi | outcome |
+|---|---|---|---|
+| `qa_ffwd_trace` | 3 | - | all 9 writers fire at frame 1, then silent in 430 s (watchpoint pause/resume overhead) |
+| `qa_ffwd_trace0` | 0 | old (D18 reads 0) | `[CS]` stack corruption + reserved opcode @ `0xA0010014`, exit 255 |
+| `qa_ffwd_trace0b` | 0 | fixed | F1-F7 clean, **exit 124 (timeout)** - no crash, no hang |
+
+`qa_ffwd_trace0b` (`work/qa_ffwd_trace0b/log.txt`):
+
+```
+F 1 pc=BFC00434 D18=00000000 ... disp2F4=00000000   <- kernel/restore frame
+F 2 pc=8003D04C D18=000040A6 ... disp2F4=7C100CA8
+F 3 pc=800D32B4 D18=000040A8 ...
+F 4 pc=800D3098 D18=000040A9 ...
+F 5 pc=8003D098 D18=000040AA ...
+F 6 pc=8003D098 D18=000040AA ...
+F 7 pc=800D3354 D18=000040AC ...
+```
+
+Three corrections:
+
+1. **The cutscene runs interpreter-clean past frame 1.** D18 (`0x80062D18`) climbs `0x40A6 -> 0x40AC`
+   over F2-F7 (+6 in 5 intervals, ~+1.2/frame - the episode-timeline behaviour the hold analysis
+   predicted), and `disp2F4` reads a real value (`0x7C100CA8`), so the fixed-ffi read path works.
+   There is no frame-1 collapse in the cutscene code.
+2. **The frame-1 reserved-opcode crash was non-deterministic.** `qa_ffwd_trace0` (heartbeat, old ffi)
+   hit `[CS]` stack corruption + reserved opcode @ `0xA0010014` (exit 255); `qa_ffwd_trace0b`
+   (per-frame, fixed ffi) - same state, same flags, zero watchpoints - passed F1-F7 without it. A
+   fragile restore+debugger interaction, not the cutscene. (The old ffi also read D18 as 0 - a broken
+   read path, not the game state.)
+3. **The wall is speed, not a stop.** trace0b logged 7 frames before its wall-clock timeout - frame 1
+   (kernel/restore) plus six cutscene frames. The companion heartbeat run spent ~150 s reaching
+   frame 1 alone, and the post-boot budget bought only six more, so cutscene frames crawl at tens of
+   seconds each under `-interpreter` (battle frames idle; cutscene frames run the full render
+   pipeline). Extrapolating to the f3744+ holds is a days-long proposition. Dynamic per-frame RE to
+   the holds stays blocked - by budget, not by a frame-1 wall.
+
+**PC lead (new - dynamic).** The per-frame PCs anchor the cutscene's update path, something the
+static 43-caller scan never had: `0x8003D04C`/`0x8003D098` (boot EXE) and `0x800D3098`/`0x800D32B4`/
+`0x800D3354` (an overlay at `0x800Dxxxx`, module not yet identified). The boot-EXE side
+(`tools/psx_disasm.py work/colorfix_tree_d1/SCUS_941.63.orig 0x8003D04C`) is a delay/wait helper:
+
+```
+0x8003d04c: lw  $v0,0x10($sp)       ; stack-local countdown
+0x8003d054: addiu $v0,$v0,-1 ; sw
+0x8003d064: bne $v0,$v1,0x8003d098  ; counter != target -> check clock
+0x8003d098: lw  $v0,0x1568($v0)     ; v0 = [0x80051568]  (boot-EXE global clock)
+0x8003d0a4: slt $v0,$v0,$a0         ; clock < threshold?
+0x8003d0a8: bnez $v0,0x8003d04c     ; yes -> keep waiting
+```
+
+It loops until the global clock `[0x80051568]` reaches the caller's threshold `$a0` (or a counter
+hits `$v1`) - so the cutscene paces itself by waiting on a boot-EXE clock word. That is the first
+concrete "what says advance" candidate the trace has produced. The overlay-side PCs are the
+cutscene-specific half and need the module identified to disassemble.
+
+**Verdict.** The correction downgrades the wall from "collapsed / cannot observe" to "crawls /
+observation is budget-bound", and the PC lead upgrades the avenue from "static scan exhausted" to "a
+dynamic anchor in hand". The core verdict stands: the timeline is script-gated (`qa_pump`/`qa_saw`),
+a naive clock pump desyncs (section 1), and no desync-safe lever is proven. The most promising
+untested idea is an L1+R1-gated early-out on the delay helper (or the clock it waits on) - it must be
+proven against the section-1 desync lesson before shipping, and the cutscene's slowness means even
+that proof stays coarse (JIT-run screenshots + save-state diffs, as above).
+
+## Cutscene clock mechanism (2026-12-12, static): what advances the beat clock - the dispatcher, its registration, and why the lever stays unproven
+
+The PC-lead trace (`qa_ffwd_trace0b`, section above) found the cutscene's update path waiting on the
+boot-EXE clock word `[0x80051568]` through the delay helper `0x8003D024` (that helper's wait loop is
+disassembled in the PC-lead section: it spins until `[0x80051568]` reaches a beat threshold computed
+from `[0x800504A8]`). This section closes the loop from the other side - what writes that clock, and
+what drives the writer. All disassembly is fresh from `tools/psx_disasm.py` against
+`work/colorfix_tree_d1/SCUS_941.63.orig` (2026-12-12).
+
+**The writer is a dispatcher, `0x8003D828`.** It adds 1 to `[0x80051568]` per call, then calls each
+non-null slot of the 8-entry callback table at `0x80051548`:
+
+```
+0x8003d828: lui $v0, 0x8005
+0x8003d82c: lw $v0, 0x1568($v0)        ; v0 = [0x80051568]  (the clock)
+0x8003d830: addiu $sp, $sp, -0x20      ; frame; $s0/$s1/$ra saved below
+0x8003d838: move $s1, $zero            ; i = 0
+0x8003d840: lui $s0, 0x8005
+0x8003d844: addiu $s0, $s0, 0x1548     ; table = 0x80051548
+0x8003d84c: addiu $v0, $v0, 1          ; clock + 1
+0x8003d850: lui $at, 0x8005
+0x8003d854: sw $v0, 0x1568($at)        ; [0x80051568] = clock + 1  (base $at = 0x80050000)
+0x8003d860: lw $v0, 0($s0)             ; slot = table[i]               <- loop head
+0x8003d868: beqz $v0, 0x8003d878       ; null slot -> skip the call
+0x8003d86c: addiu $s0, $s0, 4          ; delay slot: advance table ptr
+0x8003d870: jalr $v0                   ; call slot fn ($a regs pass through; no arg setup here)
+0x8003d878: addiu $s1, $s1, 1          ; i++
+0x8003d87c: slti $v0, $s1, 8
+0x8003d880: bnez $v0, 0x8003d860       ; i < 8 -> next slot
+```
+
+The writers of `[0x80051568]` located in this pass are the dispatcher's `+1` above and the reset
+zeroing below; the cutscene side only reads it (the helper's wait).
+
+**The dispatcher is registered once, by an init/reset function `0x8003D7D0`.** It sets a mode word,
+zeroes the clock, clears the 8 callback slots, loads the dispatcher's address into `$a1`, and calls
+the registration thunk:
+
+```
+0x8003d7d4: lui $a0, 0x8005
+0x8003d7d8: addiu $a0, $a0, 0x1548     ; a0 = table 0x80051548
+0x8003d7dc: lui $v1, 0x8005
+0x8003d7e0: lw $v1, 0x156c($v1)        ; v1 = [0x8005156C]  (a pointer)
+0x8003d7e4: ori $v0, $zero, 0x107
+0x8003d7ec: sw $v0, 0($v1)             ; *[0x8005156C] = 0x107  (mode/type word)
+0x8003d7f0: lui $at, 0x8005
+0x8003d7f4: sw $zero, 0x1568($at)      ; [0x80051568] = 0  (zero the clock)
+0x8003d7f8: jal 0x8003d8cc             ; clear the callback table
+0x8003d7fc: ori $a1, $zero, 8          ; delay slot: a1 = 8 (count for the clear)
+0x8003d800: lui $a1, 0x8004
+0x8003d804: addiu $a1, $a1, -0x27d8    ; a1 = 0x80040000 - 0x27d8 = 0x8003d828 (dispatcher)
+0x8003d808: jal 0x8003d0f0             ; registration thunk
+0x8003d80c: ori $a0, $zero, 0          ; delay slot: a0 = 0
+```
+
+The table-clear `0x8003D8CC` is the expected loop - `beqz $a1` done, then `sw $zero,0($a0)` /
+`addiu $a0,$a0,4` / `addiu $a1,$a1,-1` / `bnez` - zeroing `$a1` words at `$a0`; called here with
+`(0x80051548, 8)`.
+
+**The thunk `0x8003D0F0` hands the dispatcher to a controller object:**
+
+```
+0x8003d0f0: lui $v0, 0x8005
+0x8003d0f4: lw $v0, 0x1534($v0)        ; v0 = [0x80051534]  (controller object)
+0x8003d0fc: sw $ra, 0x10($sp)
+0x8003d100: lw $v0, 8($v0)             ; fn ptr at object + 8
+0x8003d108: jalr $v0                   ; call it; $a0=0, $a1=dispatcher pass through
+```
+
+So the dispatcher is not reached by a direct `jal` in this pass: it hangs off the handler slot at
+`object + 8` of the object at `[0x80051534]`, and whatever ticks that object drives it. The clock
+advances once per dispatcher call. What ticks `[0x80051534]` was not traced - the per-frame cadence
+is inferred from the cutscene's wait-on-clock pacing, not from a call-site count.
+
+**What this means for the lever.** Both sides are now mapped: the cutscene's update path waits for
+`[0x80051568]` to reach a caller-supplied threshold (helper `0x8003D024`: an `slt`/`bnez` loop on
+`clock < $a0` with a countdown bail, PC-lead section), and the dispatcher advances that clock on its
+own cadence, separate from the display path the writer trace found. What the 8 callbacks do, and
+what the overlay step code (the `0x800Dxxxx` PCs the trace logged) does after each wait, are not yet
+traced - so the consistency contract is unknown. That is precisely why touching the clock is risky
+rather than safe:
+
+- **Pumping the clock** (faster `+1`s, or calling the dispatcher more often) makes beats complete
+  sooner and fires the 8 callbacks more often. The script gates each beat on the clock and the
+  callbacks hang off the dispatcher's cadence; neither is known to tolerate a changed rate, so a
+  pump risks the same script/callback desync class that killed the battle-tick pump (`qa_ffwd_u`,
+  section 1).
+- **An L1+R1 early-out on the helper** (skip the wait) has the identical failure mode: the step code
+  advances to the next beat before the clock - and whatever the callbacks drove - has caught up.
+
+Neither is proven safe, and the mechanism map sharpens the risk rather than removing it. The
+cutscene clock joins the shelved list: a real, now fully mapped pacing subsystem, but it offers no
+acceleration point whose consistency with the cutscene script and its callbacks is established.
+Reviving the feature still needs the script interpreter's internals (uncertain payoff) or a risky
+skip-to-end.
+
+If reviving is still pursued, the concrete unknown is the beat/callback contract: what the 8
+dispatcher callbacks do, and what the overlay step code does after each wait. The next RE target is
+the overlay module that populates the callback table `0x80051548` and those `0x800Dxxxx` PCs - not
+more RAM mining. Every RAM-side injection point is now mapped, and none is proven safe blind.
