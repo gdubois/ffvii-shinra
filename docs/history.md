@@ -59,6 +59,7 @@ section in order; a new entry adds its own line there.
 - [qa_ffwd_rerun and qa_ffwd_nowp: the writer-trace is blocked by the harness, not the host (2026-12-11)](#qa_ffwd_rerun-and-qa_ffwd_nowp-the-writer-trace-is-blocked-by-the-harness-not-the-host-2026-12-11)
 - [ffwd skip revival phase 2: static RE exhausted, RAM-mining lever tested and dead (2026-12-11)](#ffwd-skip-revival-phase-2-static-re-exhausted-ram-mining-lever-tested-and-dead-2026-12-11)
 - [ffwd skip revival phase 3: the sawtooth beat-duration timer - the last RAM shape, also dead (2026-12-12)](#ffwd-skip-revival-phase-3-the-sawtooth-beat-duration-timer---the-last-ram-shape-also-dead-2026-12-12)
+- [ffwd skip revival phase 4: all-module sweep - boot EXE sprite sequencer, deep RE closed (2026-12-12)](#ffwd-skip-revival-phase-4-all-module-sweep---boot-exe-sprite-sequencer-deep-re-closed-2026-12-12)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1786,3 +1787,30 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   RAM injection point in any direction. The feature stays shelved; reviving it needs deep RE of the
   cutscene script interpreter (uncertain payoff) or a risky skip-to-end-state. Evidence:
   `docs/ffwd-re-findings.md`.
+
+## ffwd skip revival phase 4: all-module sweep - boot EXE sprite sequencer, deep RE closed (2026-12-12)
+- The user greenlit deep RE (option b), the last untested static angle. Findings 1-3 and the
+  container sweep had swept every module for *display-array* refs (`0x800782F4`) only; the
+  episode-counter / D18 / sawtooth / tick ranges had never been swept across all modules.
+- Swept every disc-1 code module (boot EXE `SCUS_941.63` + all six `.X` overlays) with a
+  lui-derived reference scanner (reuses `recon_ffwd_scan.py`'s proven lui-base + ori/addiu +
+  load/store tracking). Result: `BATTLE.X` 9 refs (all tick/pause battle-clock words
+  `0x800F39E0/E4` - already ported in v1.6.x); `BATINI.X` / `BATRES.X` / `BROM.X` / `DSCHANGE.X`
+  zero; boot EXE 81, all to the `0x80062D00-40` struct.
+- Decoded the boot EXE cluster (VA `0x80045A74`-`0x80048954`, right after the display driver at
+  `0x80044AC0`) into a **sprite-frame sequencer**: `[0x80062D04]` slot counter (`+1`, `andi 0x3f`
+  mod 64), `[0x80062D08]` threshold (event fires when `(counter+1)&0x3f == threshold`, handler
+  `0x80045A58`), indexing stride-96 slots around `0x8009AD40` (`counter*96` = `sll 1; addu;
+  sll 5`) and writing per-slot sprite data; D18 (`0x80062D18`) is stored by the per-frame callee at
+  `0x800462C8` - the "game rewrites it every frame" section 3's mining measured. Struct access map
+  in `0x80045000`-`0x80048A00`: 13 stores / 67 loads; the slot counter and threshold are written
+  *within* this function family, so this is boot-EXE-display-managed state, not an external
+  per-frame rewrite.
+- Verdict: the sequencer is display-side (which of 64 slots to render), consistent with the
+  script-gated-timeline verdict - the hold stays script-owned, the same shape as the dead
+  `qa_pump`/`qa_saw`. `[0x80062D04]` is the one episode-adjacent counter never pump-tested, but its
+  prior is low. The sweep's real value is negative-and-mechanistic: it confirms from the other
+  direction that **no module statically references the display array, episode counters, sawtooth or
+  tick neighbours - the writers are runtime-computed**, and it names the boot-EXE sprite sequencer
+  for the record. Deep RE is exhausted: no static injection point remains to find. The feature stays
+  shelved. Evidence: `docs/ffwd-re-findings.md` ("Deep-RE sweep closure").

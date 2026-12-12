@@ -122,8 +122,12 @@ change (gotchas 2026-12-10).
   (`docs/ffwd-re-findings.md`, 2026-12-11) has now exhausted every lever it could reach: the
   cutscene writer-trace is blocked by the harness (`--debugger` hard-freezes by frame 2200, JIT
   cannot hardware-watchpoint); static RE proved the display-rebuild writer runtime-computed (no
-  built immediate in any module, no static pointer - Findings 1-3 + container sweep); and a
-  RAM-mining reopen found per-episode cluster counters (`0x800F7F50-FA4`) whose empirical pump
+  built immediate in any module, no static pointer - Findings 1-3 + container sweep; closed from
+  the other direction by the 2026-12-12 all-module reference sweep - the boot EXE's only
+  episode-adjacent code is a display-side sprite-frame sequencer, slot counter `0x80062D04` mod
+  64 over stride-96 slots at `0x8009AD40`, and no module statically reaches the display array /
+  episode counters / sawtooth, so no static injection point remains); and a RAM-mining reopen
+  found per-episode cluster counters (`0x800F7F50-FA4`) whose empirical pump
   test (`qa_pump` vs `qa_pump_ctrl`, 2026-12-11) showed they do **not** gate the timeline - the
   pump races the beat ramps ~40-80 frames ahead yet every scene boundary (cutscene 3576 / climax
   4533 / resume 4862) is byte-identical to the control. The last untested RAM timer shape fell the

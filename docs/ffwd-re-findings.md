@@ -610,3 +610,43 @@ sawtooth beat-duration timer (`0x800F7F04`) do not gate the timeline. What remai
 Recommendation: **shelve (d)** unless the user opts into the deep-RE investment (b), with the
 understanding that (b)'s payoff is uncertain - the timeline is script-gated, and even a located
 driver must be proven desync-safe before any build.
+
+### Deep-RE sweep closure (2026-12-12): every module swept; the boot EXE holds a display-side sprite sequencer, no new lever
+
+The user greenlit (b). Findings 1-3 and the container sweep swept every module for *display-array*
+refs (`0x800782F4`) only; this closes the remaining gap - a lui-derived reference scan for the
+*episode-counter / D18 / sawtooth / tick* ranges over **every** disc-1 code module (boot EXE
+`SCUS_941.63` + all six `.X` overlays; reuses `recon_ffwd_scan.py`'s proven lui-base + ori/addiu +
+load/store tracking via `work/scan_all_modules.py` / `work/scan_boot.py`, throwaway).
+
+| module | episode-range refs | what they are |
+|---|---|---|
+| `BATTLE.X` | 9 | tick/pause battle-clock words only (`0x800F39E0/E4`) - already ported (v1.6.x) |
+| `BATINI.X`, `BATRES.X`, `BROM.X` | 0 | - |
+| `DSCHANGE.X` (raw code) | 0 | - |
+| `SCUS_941.63` (boot EXE) | 81 | **all** to the `0x80062D00-40` struct; none for display array, episode counters, sawtooth or tick |
+
+The boot EXE refs cluster densest at VA `0x80045A74`-`0x80048954`, right after the display driver
+(`0x80044AC0`). They decode to a **sprite-frame sequencer**:
+
+- `[0x80062D04]` - slot counter, `+1` then `andi 0x3f` (mod 64) each step.
+- `[0x80062D08]` - threshold; `(counter+1) & 0x3f == threshold` fires an event (handler `0x80045A58`).
+- The counter indexes 96-byte slots (`counter*96` = `sll 1; addu; sll 5`) around `0x8009AD40`,
+  writing per-slot sprite data.
+- `[0x80062D18]` (D18, the global +1/frame accumulator) is stored by the per-frame callee at
+  `0x800462C8` - the "game rewrites it every frame" that section 3's mining measured.
+
+Struct access map in `0x80045000`-`0x80048A00`: 13 stores / 67 loads. The slot counter and
+threshold are written *inside this function family* (`[0x80062D04]` at `0x80045CC8`/`0x80046060`/
+`0x800463D4`; `[0x80062D08]` set at `0x80045F2C`, reset at `0x80046048`/`0x800463BC`), so this is
+boot-EXE-display-managed state, not an external per-frame rewrite.
+
+**Verdict - no lever reopened.** The sequencer is display-side (which of 64 slots to render); the
+hold stays script-owned, exactly as `qa_pump` (cluster) and `qa_saw` (sawtooth) concluded for the
+other display/timer counters. `[0x80062D04]` is the one episode-adjacent counter never pump-tested,
+but it is the same display-side shape as the dead ones and the timeline is script-gated, so its
+prior is low. The sweep's real value is negative-and-mechanistic: it confirms from the other
+direction that **no module statically references the display array, episode counters, sawtooth or
+tick neighbours - the writers are runtime-computed** (Findings 1-3 / container sweep), and it names
+the boot-EXE sprite sequencer for the record. Deep RE (option b) is exhausted: no static injection
+point remains to find.
