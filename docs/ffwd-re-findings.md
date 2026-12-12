@@ -650,3 +650,122 @@ direction that **no module statically references the display array, episode coun
 tick neighbours - the writers are runtime-computed** (Findings 1-3 / container sweep), and it names
 the boot-EXE sprite sequencer for the record. Deep RE (option b) is exhausted: no static injection
 point remains to find.
+
+## Cold-boot battle survival (2026-12-12): the `--debugger` freeze is Junon-specific, not general
+
+The Verdict's fallback (a) - "a cold-boot `--debugger` run scripted to a battle - *untested whether
+the battle region freezes regardless of entry route*" - is now tested. Cold-boot Disc 1 +
+`--debugger` + `route_ext` + `tools/qa/probe_ffwd_battletest.lua` (heartbeat + battle-state words,
+zero watchpoints) ran to f19500: the opening battle was entered at f17910 (`mode=2`, menu `ffff` then
+`0001`) and `mode=2` held clean through f19500 - 1590+ frames of battle, exit 0, 651 heartbeats, no
+freeze (`work/qa_ffwd_battletest/log.txt`).
+
+**This corrects the scope of the tracing characterization.** The interpreter choke is *not* a general
+battle-region limit; it is specific to the d3_junon (Junon) battle state. Disc 1's opening-battle
+region traces fine under `--debugger`. Option (a) is therefore viable for Disc 1 battles - though the
+opening battle has no limit cinematic, so that alone still does not trace the cutscene writer.
+
+The Junon freeze's shape points at a way in. It hangs at ~f2200 *after 2200 frames of battle* - a
+one-shot signature (a per-frame choke would hang at f1, not run 2200 frames first). Active next step:
+capture a d3_junon state under JIT just before the ~f3568 episode (by then the f2200-choking code has
+already executed), restore *that* state under `--debugger`, and watchpoint `0x800782F4` as the
+cinematic plays. Open question: whether the cutscene code itself is interpreter-clean or chokes too.
+
+## Writer trace (2026-12-12, `qa_ffwd_trace`): the cutscene writer is identified; the base pointer is `0x80062F24`; the lever is still not found
+
+The Cold-boot section's active next step ran. `tools/qa/probe_ffwd_capture_trace.lua` (via
+`work/qa_ffwd_trace/_run.lua`) restored `work/qa_ffwd_capture/d3_cap3600.state` - the Junon capture at
+~f3600, past the battle's f2200 freeze, cutscene active - under `--debugger` with write watchpoints on
+the three display words (`0x800782F4`, `0x800783C0`, `0x8009665C`), logging the first 3 hits per cluster
+and heartbeating every 20 frames.
+
+**All nine writer PCs fired at frame 1** (`work/qa_ffwd_trace/log.txt`):
+
+| watched word | writer hits | store |
+|---|---|---|
+| `0x800782F4` | `0x80026E18`->F4, `0x80026E28`->F5, `0x80026E5C`->F6 | `sb` `sb` `sh` |
+| `0x800783C0` | `0x800286DC`->C0, `0x800286EC`->C1, `0x800286FC`->C2 | `sb` `sb` `sb` |
+| `0x8009665C` | `0x800309C0`->`0x8009665E` x3 | `sh` |
+
+This answers the Cold-boot open question - *the cutscene code does not choke at frame 1*: it runs
+interpreter-clean enough to execute the first frame's display writes. But the heartbeat never fired -
+**no `HB` line at frame 20 in the 430 s window** - so execution either collapsed below one frame per
+~21 s under per-hit pause/resume overhead (three watchpoints, two on words the active cutscene
+rewrites many times per frame) or hung just past frame 1. The writer PCs - the trace's goal - are
+captured either way.
+
+Disassembly (boot EXE `work/colorfix_tree_d1/SCUS_941.63.orig`, `tools/psx_disasm.py`):
+
+- **Clusters 1-2 are display-record builders.** Every store is `lui $v0, 0x8006 / lw $v0,
+  0x2f24($v0)` then `sb/sh` at `+0x6..+0x14`. The array base is **never an immediate** - it is reloaded
+  from the pointer variable at **`0x80062F24`** on every write. That is the runtime-computed base
+  Finding 3 predicted and the container sweep could not find statically. Cluster 1 also calls a display
+  helper (`jal 0x80046634`).
+- **Cluster 3 is a read-modify-write counter**: `lhu` -> `addu` -0x101 -> low-byte boundary check ->
+  `sh` (plus `jal 0x80030e7c`). A phase/timer update on the GPU word, not a record build.
+
+**Verdict - writer identified (open question 3 answered), lever still not found.** `0x80062F24` pins
+where the display array lives and the writers are named for the record. But the writers are the display
+*output*; the animation *clock* that says "advance to frame N" is still unlocated - it lives in the
+writers' caller (the cutscene update loop), and the timeline is script-gated as `qa_pump`/`qa_saw`
+established. The cluster-3 counter is GPU-side. The missing frame-20 heartbeat also closes the cheapest
+dynamic route to that caller: `--debugger` cannot observe the cutscene past its first frame. Remaining
+avenue is static - disassemble the writers' caller to find the frame counter it reads - with a low
+prior given the script gating, and any hook that advances it must still be proven desync-safe.
+
+### Writer-caller closure (2026-12-12): the writers' caller chain is display output - no frame counter there to pump
+
+The writer trace left one avenue open: "disassemble the writers' caller to find the frame counter it
+reads." That avenue is now closed statically. Boot-EXE call graph (`work/colorfix_tree_d1/SCUS_941.63.orig`;
+raw-word `jal` scan, 1592 edges / 397 entries, via `tools/psx_disasm.py`), walked upward from the
+writers' clusters:
+
+- **Drawer `0x80026F44`** (cluster 1's writer's caller) is a pure record-list renderer: it walks the
+  list (`$s0` <- `$a2`), `jal 0x80026C5C` (writer) per record, and loops while a counter is below
+  `[gp+0xB8]`. It draws whatever list it is handed; it advances nothing. 41 call sites - a widely-used
+  renderer, not a single per-frame cutscene driver.
+- **Display driver `0x80044AC0`** has exactly two callers (`0x80026B14`, `0x80044404`); `0x80044404`
+  is a wrapper loading the destination struct via `[0x80062BF8]`. A `lui`-tracked scan of the driver
+  body finds **no direct `0x80062C04/06` reference** - every `0x8006xxxx`/`0x8007xxxx` access is an
+  offset-0 deref through a loaded pointer. So status #2's "frame/position temporaries clamped vs
+  globals `0x80062C04/06`" means those globals are RAM *clamp bounds* while the current frame/position
+  is a register/stack temporary - there is no pumpable frame word display-side. Same shape as the dead
+  slot counter `0x80062D04`.
+- **The driver's caller `0x80026B14`** only reads/writes the display-array base pointer `0x80062F24`
+  (setting it up for the call) - display setup, not a frame counter.
+- **`0x800212A8`** (reaching both the drawer and render `0x80021F58`) is state-gated:
+  `lh $v1, 0x94($gp)` == 2, then `[0x80062D7E] & 0x820` - a mode/flag dispatcher.
+
+**Verdict - the last static avenue closes negative.** No frame/hold counter exists anywhere in the
+writers' caller chain - drawer, display driver, state dispatcher, base-pointer setter. This is the
+structural corollary of the RAM-mining verdict and the Deep-RE sweep: the display path is pure
+*output*, and the episode's runtime lives entirely upstream in the cutscene script interpreter's
+internal (register-resident) timing. Option (b) is exhausted at the writer-caller level too; reviving
+the feature still needs a hook into the script interpreter itself (deep, uncertain payoff) or a risky
+skip-to-end-state (c) - neither is a lever this trace can find.
+
+**Structure and the verification wall (2026-12-12 follow-up).** The per-frame writer function is
+`0x80026C5C` (the writers at `0x80026E18/E28/E5C` live inside it); it has exactly **one caller** -
+the drawer `0x80026F44` (call at `0x80026FE0`) - and the drawer itself has **43 call sites** across
+the boot EXE, a widely-used record-list renderer (`$s0 <- $a2`, walks the list, early-outs on a
+`0xFF` terminator and a `[gp+0xB8]` global gate). So the per-frame cutscene update loop that
+advances the episode timeline is one of those 43 callers, and the interpreter's frame counter lives
+upstream of all of them. That is the deep-RE target for any revival - but it collides with a harness
+wall: the fine-grained tracing tools cannot observe the cutscene past its first frame (Junon
+`--debugger` freezes at ~f2200; the restored-state watchpoint run collapsed at frame 1,
+`qa_ffwd_trace`), so an interpreter hook could only ever be checked coarsely - JIT-run screenshots
+and save-state diffs of the `qa_limitrun3-5` limit scenario - never proven desync-safe by tracing.
+Given the section-1 desync lesson (pumping the tick store ended the battle in victory mid-fight,
+menu never reopened), shipping an unverifiable cutscene-clock hook is not defensible.
+**Recommendation: shelve** - or proceed only with the user explicitly accepting coarse-verification
+risk plus a playtest gate for desyncs.
+
+**Caller ranking (2026-12-12, static, harness-free).** Scanning all 43 drawer call sites for
+update-loop signatures (backward branch edges, counter increments, record-list pointer arithmetic in
+`$a2`) surfaces per-subsystem renderers, not a timeline driver: the top hits (e.g. `0x800233F4` /
+`0x80023484` inside the function at `0x800230C0`) are UI state machines - a 7-state jump-table
+dispatcher on `[gp+0xB4]` with a small per-state counter at `[gp+0x1DC]` (bounded by 15), drawing
+records from `0x80049248`. None references the D18 episode counter (`0x80062D18`, the +1/frame
+timeline that survives past victory). Statically picking the cutscene update loop out of the 43 is
+therefore low-yield: the timeline is not a per-caller counter, so revival truly needs dynamic
+interpreter RE - which the harness wall above blocks.

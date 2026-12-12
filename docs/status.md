@@ -137,7 +137,12 @@ change (gotchas 2026-12-10).
   beat-reload schedule. **Every RAM timer shape is now pump-tested and dead.** The episode runtime
   lives in the cutscene script's internal timing, which has no single RAM injection point. No cheap
   lever remains; the feature stays shelved - reviving it needs deep RE of the script interpreter
-  (uncertain payoff) or a risky skip-to-end-state. Verdict and evidence: `docs/ffwd-re-findings.md`.
+  (uncertain payoff) or a risky skip-to-end-state. The last static avenue closed negative
+  2026-12-12: disassembling the writers' caller chain (drawer `0x80026F44`, display driver
+  `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter `0x80026B14`) finds display
+  output only - no frame counter to pump; the display driver's `0x80062C04/06` globals are clamp
+  bounds, the current frame/position is register-resident. Verdict and evidence:
+  `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.
