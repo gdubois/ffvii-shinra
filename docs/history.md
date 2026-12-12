@@ -61,6 +61,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 3: the sawtooth beat-duration timer - the last RAM shape, also dead (2026-12-12)](#ffwd-skip-revival-phase-3-the-sawtooth-beat-duration-timer---the-last-ram-shape-also-dead-2026-12-12)
 - [ffwd skip revival phase 4: all-module sweep - boot EXE sprite sequencer, deep RE closed (2026-12-12)](#ffwd-skip-revival-phase-4-all-module-sweep---boot-exe-sprite-sequencer-deep-re-closed-2026-12-12)
 - [ffwd skip revival phase 5: the early-out lever tested - inert; the wait is not the pacer (2026-12-12)](#ffwd-skip-revival-phase-5-the-early-out-lever-tested---inert-the-wait-is-not-the-pacer-2026-12-12)
+- [ffwd skip revival phase 6: the beat/callback contract mapped - the state machine and its state word (2026-12-12)](#ffwd-skip-revival-phase-6-the-beatcallback-contract-mapped---the-state-machine-and-its-state-word-2026-12-12)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1837,3 +1838,35 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   The only remaining avenue: what actually gates beat advancement (script step work vs display
   work vs clock threshold) - open-ended, uncertain payoff. Evidence: `docs/ffwd-re-findings.md`
   ("Early-out lever test").
+
+## ffwd skip revival phase 6: the beat/callback contract mapped - the state machine and its state word (2026-12-12)
+- Phase 5 named the remaining avenue: what gates beat advancement. This phase maps the
+  beat/callback contract from the battle-state RAM dump (`work/qa_ffwd_ramdump/ram.bin`, d3 @ f10),
+  closing the "identify the overlay module / helper's caller" RE target.
+- Overlay module = BATTLE.X (module region 0x800A0000+). The helper's caller is the wait wrapper
+  `0x8003CF2C` (boot EXE): it computes the threshold and calls the delay helper `0x8003D024`.
+- Registration is a vmethod, not a direct call: `set_callback(index $a0, fn $a1)` at `0x8003D8A0`
+  builds `&table[index]` and stores only on change; no `jal` reaches it. The controller object
+  `[0x80051534] -> 0x80051514` is a vtable object whose slot +0x14 holds `0x8003D8A0`, so cutscene
+  code registers callbacks through a vtable `jalr` - which is why an immediate-offset store scan
+  for the table fills (`0x80051548..64`) finds nothing.
+- The one live callback `0x8001155C` (only slot0 filled in this state) is a state machine: it reads
+  halfword phase state `[0x80095DD4]` (values 0..4), bounds-checks `< 5`, and jump-table-dispatches
+  (`jr $v0` over a table at `0x80010000`) to per-phase handlers - one case calls BATTLE.X
+  `0x800D8D78`. Readers of the state word: `0x80011560` (this callback), `0x80012154`, `0x8001222C`,
+  `0x800B3194`. Writers: zeroed by seven init/reset sites (`0x80011750 / 0x8001385C / 0x800138BC /
+  0x80013B34 / 0x80013DEC / 0x80014124 / 0x80022C34`); set non-zero at `0x800144A0` and `0x800B3828`.
+- Live state at dump time: clock `[0x80051568] = 0x5027`, threshold `[0x800504A8] = 0x5025` - the
+  clock is already past the threshold, so the cutscene wait is not blocking at this instant.
+- Gating answer: beat progression is gated by the dispatcher's (`0x8003D828`) per-tick cadence
+  (clock +1 and callback fire); the phase machine advances on the same cadence. The wait helper is
+  downstream (early-out proved it is not the pacer). `[0x80095DD4]` is the concrete per-beat state
+  lead the prior sweep could not name.
+- Still untraced: the full episode step index is not `[0x80095DD4]` (a 5-state sub-phase machine);
+  the step-index layout and the handlers' phase-advance logic are register-resident, so skip-to-end
+  still lacks a write target.
+- Verdict (unchanged): the contract is mapped but surfaces no safe lever - the cadence is the frame
+  loop's, and running dispatcher/callbacks faster than real time is the same desync class as the tick
+  pump. The state word is recorded as a lead for any future skip-to-end attempt, not a shippable
+  mechanism. The skip family stays shelved. Evidence: `docs/ffwd-re-findings.md` ("Beat/callback
+  contract: mapping").

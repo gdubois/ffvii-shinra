@@ -144,7 +144,14 @@ change (gotchas 2026-12-10).
   bounds, the current frame/position is register-resident. The cutscene/beat clock itself is now
   mapped (static, 2026-12-12): boot-EXE dispatcher `0x8003D828` advances clock `0x80051568` (+1 per
   call) and fires 8 callbacks, registered by init `0x8003D7D0` onto controller object `0x80051534`;
-  it is a free-running counter decoupled from animation. The last untested lever - the early-out,
+  it is a free-running counter decoupled from animation. The beat/callback contract is now mapped
+  from the battle-state RAM dump (2026-12-12, `qa_ffwd_ramdump`): registration is the vmethod
+  `set_callback` `0x8003D8A0` (controller vtable+0x14, so no direct `jal` reaches it); the one live
+  callback `0x8001155C` is a 5-state phase machine reading halfword `[0x80095DD4]` and
+  jump-table-dispatching to per-phase handlers (one calls BATTLE.X `0x800D8D78`); that state word
+  is zeroed by seven init sites and set non-zero at `0x800144A0`/`0x800B3828`. Beat progression is
+  gated by the dispatcher's per-tick cadence; the full episode step index stays register-resident,
+  so skip-to-end still has no write target. The last untested lever - the early-out,
   forcing the delay helper (`0x8003D024`) to return on every call (`0x8003D03C` `slt` -> `addiu
   $v0,$zero,0`) - was tested 2026-12-12 (`qa_earlyout*`, probe + route committed) and is inert:
   all three arms' verdicts are byte-identical (`t0=3414 consumed=true clk_end=0000453c`) and the

@@ -993,3 +993,43 @@ cluster/word/countdown/sawtooth timers (parallel, `qa_pump*`/`qa_saw`), static i
 section). The skip family stays shelved; the only remaining avenue is the beat/callback contract
 RE - what actually gates beat advancement (script step work vs display work vs clock threshold) -
 open-ended, uncertain payoff.
+## Beat/callback contract: mapping (2026-12-12, qa_ffwd_ramdump)
+
+The RE target named in the verdict above - what gates beat progression - is now substantially
+mapped from the battle-state RAM dump (`work/qa_ffwd_ramdump/ram.bin`, d3 @ f10). Boot-EXE
+addresses unless noted; the module region (0x800A0000+) is BATTLE.X.
+
+**Dispatcher and clock.** `0x8003D828` (the dispatcher) adds +1 to the cutscene clock
+`[0x80051568]` per call, then calls each non-null slot of the 8-entry callback table
+`0x80051548..0x80051564` via `jalr $v0`; the table base is built `lui $s0,0x8005; addiu $s0,
+$s0,0x1548`. Init/reset `0x8003D7D0` zero-clears the clock and all 8 slots and loads the
+dispatcher address into the controller object.
+
+**Registration.** `0x8003D8A0` = `set_callback(index $a0, fn $a1)`: builds `&table[index]` and
+stores `$a1` only if it differs. No direct `jal` reaches it - it is a vmethod: the controller
+object `[0x80051534] -> 0x80051514` is a vtable object whose slot +0x14 holds `0x8003D8A0`.
+Cutscene code registers callbacks through `controller->set_callback(...)` (vtable `jalr`), which
+is why an immediate-offset store scan finds no table fills.
+
+**The one live callback is a state machine.** In this state only slot0 is filled: `0x8001155C`.
+It reads a halfword phase state `[0x80095DD4]` (`lhu`, values 0..4), bounds-checks `< 5`, and
+dispatches through a jump table at `0x80010000` (`jr $v0`) to per-phase handlers - one case calls
+`0x800D8D78` (BATTLE.X). Readers of the state word: `0x80011560` (this callback), `0x80012154`,
+`0x8001222C`, `0x800B3194`. Writers: zeroing at `0x80011750 / 0x8001385C / 0x800138BC /
+0x80013B34 / 0x80013DEC / 0x80014124 / 0x80022C34` (init/reset); non-zero set at `0x800144A0`
+and `0x800B3828` (module region).
+
+**Gating answer.** Beat progression is gated by the dispatcher's per-tick cadence (clock
+increment + callback fire); the callback's phase machine advances on the same cadence. The wait
+helper is downstream of this (early-out proved the wait is not the pacer), and the phase state
+`[0x80095DD4]` is the concrete per-beat state lead the prior sweep could not name.
+
+**Still untraced.** The full episode step index (which step of the script the episode is on) is
+not `[0x80095DD4]` - that is a 5-state sub-phase machine. The step-index layout and the
+phase-advance logic inside the handlers remain register-resident/untraced, so skip-to-end still
+lacks a write target.
+
+**Verdict (unchanged).** Mapping this contract surfaces no safe lever: the cadence is the frame
+loop's, and running the dispatcher/callbacks faster than real time is the same desync class as the
+tick pump. The state word is recorded as the concrete lead for any future skip-to-end attempt, not
+as a shippable mechanism. The skip family stays shelved.
