@@ -58,6 +58,7 @@ section in order; a new entry adds its own line there.
 - [qa_ffwd_u: the unconditional-pump experiment, and the skip family dies (2026-12-11)](#qa_ffwd_u-the-unconditional-pump-experiment-and-the-skip-family-dies-2026-12-11)
 - [qa_ffwd_rerun and qa_ffwd_nowp: the writer-trace is blocked by the harness, not the host (2026-12-11)](#qa_ffwd_rerun-and-qa_ffwd_nowp-the-writer-trace-is-blocked-by-the-harness-not-the-host-2026-12-11)
 - [ffwd skip revival phase 2: static RE exhausted, RAM-mining lever tested and dead (2026-12-11)](#ffwd-skip-revival-phase-2-static-re-exhausted-ram-mining-lever-tested-and-dead-2026-12-11)
+- [ffwd skip revival phase 3: the sawtooth beat-duration timer - the last RAM shape, also dead (2026-12-12)](#ffwd-skip-revival-phase-3-the-sawtooth-beat-duration-timer---the-last-ram-shape-also-dead-2026-12-12)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1751,3 +1752,37 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   timeline). The episode runtime lives in the cutscene script's internal timing - no single RAM
   injection point. The feature stays shelved; reviving it needs deep RE of the script interpreter
   (uncertain payoff) or a risky skip-to-end-state. Evidence: `docs/ffwd-re-findings.md`.
+
+## ffwd skip revival phase 3: the sawtooth beat-duration timer - the last RAM shape, also dead (2026-12-12)
+- The countdown sweep had bucketed 95 episode-locked words into up / down / mixed / flat but reasoned
+  statically only about the DOWN bucket. Its 61-word **mixed** bucket was never pump-tested. The
+  cleanest member is the sawtooth beat-duration timer at `0x800F7F04/F1C/F2C/F44`: per-beat duration
+  timers where `remaining` (`F04.low`/`F2C.low`) counts down and `elapsed` (`F1C.high`/`F44.high`)
+  counts up in lockstep - the sum is constant inside a beat but the duration varies per beat
+  (60/7/30/90/45 units in the reference run, not a uniform `0x3c`) - ticking at ~4 frames/unit
+  (15 Hz). Hypothesis: if the cutscene script waits on this timer, driving the countdown faster
+  shortens the episode.
+- `tools/qa/probe_ffwd_saw.lua` tests it on the d3_junon forced-limit scenario: `qa_saw_ctrl`
+  (PUMP=0) vs `qa_saw_pump` (PUMP=1, DELTA=4, window 3600-4900). The pump is gated: `remaining` is
+  decremented only while `>= DELTA+1` (no borrow, floor stays 1) and `elapsed` gets the matching
+  `+DELTA` so the per-beat sum holds.
+- **The pump fires hard and the episode does not move.** Control: `remaining` counts down beat by
+  beat (`58->1` over 232 frames, then `5`/`28`/`88`/`44->1`, reloading at 3624/3960/4000/4120/4560).
+  Pump: copy-0 `remaining` pins to its floor of 1 (149 of 161 samples), `elapsed` races to 1757;
+  copy 1's elapsed races higher (2973) - the game reloads the two word pairs on slightly different
+  schedules. The game still reloads beats under the pump (it reads the mutated state), so a
+  mid-episode reload lands at 3744 vs the control's 3960 - but every scene boundary (cutscene 3576,
+  climax 4533, resume 4862) is byte-identical. The timer is **parallel** to the script-gated
+  critical path: it feeds the intra-episode beat-reload schedule, not the episode duration.
+- Probe artifacts found and fixed this pass: the `EPEND` marker misfired at 3569 (the menu word is
+  also `0000` before the cutscene starts) - fixed to require the episode to have started first,
+  verified by trace against the logged menu sequence (old logic reproduces the 3569 false-fire, the
+  fixed logic fires exactly once at 4862); and the pump window overshoots the episode end by 38
+  frames, leaving a harmless elapsed residue (12 -> 156, then frozen) the control does not have. The
+  header/pump comments claimed a uniform `0x3c` sum; corrected to the per-beat durations.
+- **RAM CLOSURE: every RAM timer shape is now pump-tested and dead** - ramps (passive `0x800F1998` /
+  game-owned `0x80062D18`), countdowns (display-only `0x800785D8`), cluster beats (parallel),
+  sawtooth durations (parallel) - plus the tick accumulator (desync). The cutscene timeline has no
+  RAM injection point in any direction. The feature stays shelved; reviving it needs deep RE of the
+  cutscene script interpreter (uncertain payoff) or a risky skip-to-end-state. Evidence:
+  `docs/ffwd-re-findings.md`.

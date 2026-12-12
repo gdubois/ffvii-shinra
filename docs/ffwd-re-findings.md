@@ -21,6 +21,13 @@
 > RAM-mining reopen is closed - the `0x800F7F5x` counters are real and pumpable, but pumping them
 > does not accelerate the cutscene. See the "Empirical pump test" section. **No cheap lever
 > remains; the feature's remaining paths are deep RE of the cutscene script interpreter, or shelve.**
+>
+> **RAM CLOSURE (2026-12-12, `qa_saw`):** the sawtooth beat-duration timer (`0x800F7F04` - the
+> countdown sweep's untested "mixed" candidate) is the last RAM timer shape. Pumped, its remaining
+> countdown is driven to its floor within a few frames and its elapsed races (copy 0 to 1757, copy 1
+> to 2973), yet the episode is byte-identical (cutscene 3576, climax 4533, resume 4862). **Every RAM
+> timer shape is now pump-tested and dead**; the cutscene timeline has no RAM injection point in any
+> direction. See "Sawtooth beat-duration timer pump".
 
 **Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
 (tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE
@@ -499,13 +506,96 @@ runtime lives in the cutscene script's internal timing (the hold driver the clus
 already identified as "the cutscene script + per-object accumulators + sprite records, not one
 pumpable word"), which has **no single RAM injection point**.
 
+### Episode-locked word pump (2026-12-12, `qa_pump_words`)
+
+The wide diff (`qa_ffwd_clock`) surfaced two episode-locked +1/frame ramps outside the cluster -
+`0x800F1998` and the global `0x80062D18` (D18) - and neither was pump-tested (the cluster test
+covered only `0x800F750-F5A4`). `probe_pump_words.lua` adds +8/frame to both during the episode
+(f3570-4900) on the d3_junon forced-limit scenario, sampling both every 8 frames.
+
+Result - **both dead; episode timing byte-identical to baseline** (cutscene f3576, climax f4533,
+resume f4862):
+
+- `0x800F1998` pumps cleanly to **+9/frame** (natural +1 + injected +8) and resets to 0x18 at
+  resume - it is episode-scoped. But it reached **12634** by f4856 while the episode still ended at
+  f4533, so its value is **not the gate**; the cutscene does not end on a threshold of this word.
+  A passive episode frame counter.
+- `0x80062D18` (D18) held **+1/frame** through the whole pump window - the game **rewrites it every
+  frame**, so the injected +8 is clobbered before the next sample. A game-owned absolute-write word;
+  unpumpable by accumulation.
+
+### Episode-locked countdown sweep (2026-12-12, `find_countdown.py`)
+
+The pump test covered the **+1/frame ramp** shape. The other timer shape a script wait could take
+is a **countdown** (-1/frame, ending on reaching 0). A targeted sweep of the wide diff for words
+quiet before f3576 *and* quiet after f4862 (episode-locked) found **95** such words: 61 mixed,
+16 flat, 17 up, **1 DOWN** - and that one is `0x800785D8`, a 4-event display word in the `disp78`
+region (modal step -31, not a per-frame countdown). **Zero episode-locked countdown candidates
+outside the known display/sprite/cluster regions.** No countdown timer gates the hold either, so
+the RAM-injection question is closed in both timer directions.
+
+This closes the countdown direction. With the cluster result, **no RAM word gates the
+cutscene timeline**: the episode-locked ramps are passive (1998) or game-owned (D18), and the
+cluster beats accelerate ~27% without moving the hold. The hold lives in the cutscene script's
+internal timing - register/stack-resident, exactly as the Consequence section concluded. The L1+R1 speedup has **no RAM injection point**; only deep RE (b) or skip-to-end-state (c) remain.
+
+### Sawtooth beat-duration timer pump (2026-12-12, `qa_saw`): the last timer shape, also dead
+
+The countdown sweep categorized 95 episode-locked words into up / down / mixed / flat but reasoned
+statically only about the DOWN bucket. Its 61-word **mixed** bucket - words carrying both an up and a
+down ramp - was the one shape it never pump-tested. The cleanest member is the **sawtooth
+beat-duration timer** at `0x800F7F04/F1C/F2C/F44`: each pair is a per-beat duration timer where
+`F04.low`/`F2C.low` are *remaining* (count down within a beat), `F1C.high`/`F44.high` are *elapsed*
+(count up), the two move in lockstep so `remaining + elapsed` is constant inside a beat - but the
+duration varies per beat (`60/7/30/90/45` units in the reference run, not a uniform `0x3c`) - the
+countdown ticks at ~4 frames/unit (15 Hz), and on a boundary both halves reload (F04's high
+halfword flips `ffff -> fbf5 -> 2ed5 -> ...`) and a new beat starts. If the cutscene script waits on
+this timer - advancing a beat when a sequence expires - driving the countdown faster would shorten
+the episode.
+
+`tools/qa/probe_ffwd_saw.lua` tests it on the d3_junon forced-limit scenario: `qa_saw_ctrl`
+(PUMP=0) vs `qa_saw_pump` (PUMP=1, DELTA=4, window 3600-4900). The pump is gated, not blind:
+*remaining* is decremented only while `>= DELTA+1` (never borrows through the high halfword, never
+below the reset floor of 1), and *elapsed* gets the matching `+DELTA` so the per-beat sum holds by
+construction. The control validates the setup - it reproduces the episode with the sawtooth running
+its natural per-beat countdowns (232/16/112/352/176 frames).
+
+**Result: the pump fires hard and the episode does not move.**
+
+- *The pump works.* In the control, *remaining* counts down beat by beat (`58->1` over 232 frames,
+  then `5->1`, `28->1`, `88->1`, `44->1`, reloading at 3624/3960/4000/4120/4560) with *elapsed*
+  tracking in lockstep, at ~4 frames/unit. Under the pump copy-0 `rem` is pinned to its floor of 1
+  (149 of 161 samples) and `ela` races to 1757; copy 1 (`F2C/F44`) behaves likewise but its elapsed
+  races higher (2973) because the game reloads the two word pairs on slightly different schedules.
+  The game still reloads beats under the pump - it reads the mutated timer state when it does - so a
+  mid-episode reload lands at 3744 instead of the control's 3960, with no corruption (episode
+  completes, battle resumes).
+- *The episode does not shorten.* Scene boundaries - cutscene **3576**, climax **4533**, battle
+  resume **4862** - are frame-for-frame identical between pump and control. The beat-duration timer
+  is **parallel** to the script-gated critical path, exactly like the cluster ramps: spinning it
+  faster does not advance the cutscene. It does feed the intra-episode beat-reload schedule (which
+  shifts under the pump), but not the episode duration - the endpoints are script-gated.
+
+Two probe artifacts, both harmless to the verdict (the boundaries above come from the MENU/PAUSE
+D-lines, not the probe's own markers): the pump window (`EP_HI=4900`) overshoots the episode end
+(4862) by 38 frames, so elapsed keeps accruing after the game zeroes the timer (12 -> 156, then
+frozen) while the control stays at 0; and the probe's `EPEND` marker misfired at 3569 - the menu word
+is also `0000` before the cutscene starts - fixed in the probe to require the episode to have
+started first.
+
+This closes the duration/mixed timer shape. With it, **every RAM timer shape is pump-tested and
+dead** - ramps (passive `0x800F1998` / game-owned `0x80062D18`), countdowns (display-only
+`0x800785D8`), cluster beats (parallel), and sawtooth durations (parallel) - plus the tick
+accumulator (desync). The cutscene timeline has no RAM injection point in any direction; the hold
+lives in the cutscene script's register/stack-resident internal timing.
+
 ### Where this leaves the feature
 
 Every cheap lever is now proven dead with evidence: the tick pump desyncs the battle (section 1 /
 `qa_ffwd_u`); the four battle counters are not per-episode clocks (section 3); no built immediate
 and no static pointer reach the display-rebuild writer (Findings 1-3, container sweep); and the
-per-episode cluster counters - the last candidate - do not gate the timeline (this section). What
-remains is only:
+per-episode cluster counters, the episode-locked ramps (`0x800F1998`, `0x80062D18`) and the
+sawtooth beat-duration timer (`0x800F7F04`) do not gate the timeline. What remains is only:
 
 - **(b) deep RE of the cutscene script interpreter** - locate the hold/frame timing inside the
   script (likely register/stack-resident, since no RAM word gates it) and find a safe advance

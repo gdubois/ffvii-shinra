@@ -126,10 +126,14 @@ change (gotchas 2026-12-10).
   RAM-mining reopen found per-episode cluster counters (`0x800F7F50-FA4`) whose empirical pump
   test (`qa_pump` vs `qa_pump_ctrl`, 2026-12-11) showed they do **not** gate the timeline - the
   pump races the beat ramps ~40-80 frames ahead yet every scene boundary (cutscene 3576 / climax
-  4533 / resume 4862) is byte-identical to the control. The episode runtime lives in the cutscene
-  script's internal timing, which has no single RAM injection point. No cheap lever remains; the
-  feature stays shelved - reviving it needs deep RE of the script interpreter (uncertain payoff)
-  or a risky skip-to-end-state. Verdict and evidence: `docs/ffwd-re-findings.md`.
+  4533 / resume 4862) is byte-identical to the control. The last untested RAM timer shape fell the
+  same way: the sawtooth beat-duration timer (`0x800F7F04`, the mixed-bucket candidate) in `qa_saw`
+  (2026-12-12) - pumped, its remaining countdown pins to its floor and its elapsed races (copy 0 to
+  1757, copy 1 to 2973) yet the episode is byte-identical, feeding only the intra-episode
+  beat-reload schedule. **Every RAM timer shape is now pump-tested and dead.** The episode runtime
+  lives in the cutscene script's internal timing, which has no single RAM injection point. No cheap
+  lever remains; the feature stays shelved - reviving it needs deep RE of the script interpreter
+  (uncertain payoff) or a risky skip-to-end-state. Verdict and evidence: `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.
