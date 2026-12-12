@@ -169,10 +169,13 @@ change (gotchas 2026-12-10).
   the harness cannot win a race against, so only the default (SPD=91) was live on-screen. Closing
   the fast/slow rows needs the config->SPD map (a 4-byte watchpoint on 0x800F7DA4 + a config
   sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
-- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 in progress;
-  #3 dropped by user 2026-12-10, note below):
-  - **#2 Fast-forward hold for limits/summons - SIO0-read cave on the live clock store
-    (2026-12-10); set A rebuilt and ALL VERIFIED, qa_ffwd26 cold boot pending.**
+- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 shelved and never
+  released, 2026-12-11 - the deep-RE push to revive it closed 2026-12-12, see the ffwd bullets
+  above; #3 dropped by user 2026-12-10, note below):
+  - **#2 Fast-forward hold for limits/summons - SHELVED, never released (qa_ffwd_u proved the
+    pump dead on hardware, 2026-12-11; the deep-RE push to revive it closed 2026-12-12 - see the
+    ffwd bullets above).** The 2026-12-10 design record follows; its qa_ffwd26 release gate never
+    ran:
     `tools/ffwd_port.py` (edit 5, 91-word cave at 0x800D152C in the asserted-zero padding):
     holding L1+R1 in battle makes the battle clock advance 9x per rendered frame, so cinematics
     (limits, summons) run at 9x with the damage numbers still shown. The hook is a jal over the
