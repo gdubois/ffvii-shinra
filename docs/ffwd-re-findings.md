@@ -941,3 +941,55 @@ If reviving is still pursued, the concrete unknown is the beat/callback contract
 dispatcher callbacks do, and what the overlay step code does after each wait. The next RE target is
 the overlay module that populates the callback table `0x80051548` and those `0x800Dxxxx` PCs - not
 more RAM mining. Every RAM-side injection point is now mapped, and none is proven safe blind.
+
+## Early-out lever test (2026-12-12, `qa_earlyout*`): inert on hardware - the wait is not the pacer
+
+The mechanism map above left exactly one lever untested: force the boot-EXE delay helper
+(`0x8003D024`) to return on every call, skipping its wait-on-clock loop and the timeout
+callbacks. Patch: `slt $v0,$v0,$a0` at `0x8003D03C` -> `addiu $v0,$zero,0` (`24020000`), so the
+`beqz @0x8003D040` always branches to the exit. Probe `tools/qa/probe_earlyout.lua`, route
+`tools/qa/route_earlyout.txt` (d3_junon state, walk right, confirm through the Junon cutscene
+beats; gauge top-up; verdict = limit consumed + clock trajectory + menu/pause). Three dynarec
+arms - the only mode that reaches the episode:
+
+| Arm | Patch @ `0x8003D03C` | Persisted? | t0 | clk_end |
+|---|---|---|---|---|
+| `qa_earlyout_ctrl` (EA=0) | none (readback = original `0044102a`) | n/a | 3414 | 0000453c |
+| `qa_earlyout` (EA=1, write at f1) | `24020000` | no - region not loaded yet, write wiped | 3414 | 0000453c |
+| `qa_earlyout2` (EA=1, write at f10) | `24020000`; STICK f100/f1000 | yes (READBACK f3200) | 3414 | 0000453c |
+
+Region-load window: the address reads `00000000` at f1 (not yet loaded) and the f1 write is gone
+by f3200, while the f10 write persists through f3200 - the code region (re)loads between f1 and
+f10. The f10 patch therefore precedes the helper's first possible execution by a wide margin:
+the episode window (`menu=ffff`) opens at F2310 (F2300 still reads `menu=0000`), and the
+mechanism map places the helper's only observed caller in the cutscene step code.
+
+The patch demonstrably executed, so JIT staleness is excluded empirically: the EA=1 arm's gauges
+diverge from control inside the episode window (below), which the unpatched code path cannot
+produce - the dynarec ran the patched bytes. (The region-load window and the >2300-frame margin
+to the episode only corroborate; no in-field caller of the helper is identified.)
+
+Result. All three verdicts are byte-identical (`t0=3414 consumed=true clk_end=0000453c
+menu=0000 pause=0000`), and the cutscene clock (`0x80051568`) column is identical on every
+sampled F-line (0 differing of 472) - the patch changes neither the episode's duration nor the
+dispatcher's cadence. One nuance: the battle-state gauges (menu/pause/mode/actor/gauge) diverge
+between the arms from F2600 to F4730 and reconverge by the tail - the early-out is not
+side-effect-free (it skips the wait and the timeout callbacks' state work), but those side
+effects do not reach the episode's timing or its end state. Reading: the helper's wait is not
+what paces the episode - each beat's duration is imposed elsewhere (the script's step work, or
+work the wait merely overlaps with), which is the RE target named above.
+
+Interpreter-mode confirmation is blocked by the harness: `--debugger` hard-freezes at ~f2200 on
+this route/state (qa_ffwd_rerun/qa_ffwd_nowp, 2026-12-11); the new `qa_earlyout_i0`/`_i1` freeze
+at F2260/F2030 with the clock still advancing - the same Junon-specific signature, both before
+the episode. emu.py forces the `-debugger -interpreter` pair with no passthrough, so a bare
+`-interpreter -no-debugger` control cannot be run through the harness.
+
+**Verdict.** The early-out lever is empirically inert for its purpose: forcing the helper to
+return early does not shorten the episode and does not desync it. Every lever named in this
+document has now been tested and is dead or inert: tick pump (desync, `qa_ffwd_u`),
+cluster/word/countdown/sawtooth timers (parallel, `qa_pump*`/`qa_saw`), static injection points
+(none, Findings 1-3 + sweep), writer trace (harness-blocked), early termination (inert, this
+section). The skip family stays shelved; the only remaining avenue is the beat/callback contract
+RE - what actually gates beat advancement (script step work vs display work vs clock threshold) -
+open-ended, uncertain payoff.

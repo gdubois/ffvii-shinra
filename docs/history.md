@@ -60,6 +60,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 2: static RE exhausted, RAM-mining lever tested and dead (2026-12-11)](#ffwd-skip-revival-phase-2-static-re-exhausted-ram-mining-lever-tested-and-dead-2026-12-11)
 - [ffwd skip revival phase 3: the sawtooth beat-duration timer - the last RAM shape, also dead (2026-12-12)](#ffwd-skip-revival-phase-3-the-sawtooth-beat-duration-timer---the-last-ram-shape-also-dead-2026-12-12)
 - [ffwd skip revival phase 4: all-module sweep - boot EXE sprite sequencer, deep RE closed (2026-12-12)](#ffwd-skip-revival-phase-4-all-module-sweep---boot-exe-sprite-sequencer-deep-re-closed-2026-12-12)
+- [ffwd skip revival phase 5: the early-out lever tested - inert; the wait is not the pacer (2026-12-12)](#ffwd-skip-revival-phase-5-the-early-out-lever-tested---inert-the-wait-is-not-the-pacer-2026-12-12)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1814,3 +1815,25 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   tick neighbours - the writers are runtime-computed**, and it names the boot-EXE sprite sequencer
   for the record. Deep RE is exhausted: no static injection point remains to find. The feature stays
   shelved. Evidence: `docs/ffwd-re-findings.md` ("Deep-RE sweep closure").
+
+## ffwd skip revival phase 5: the early-out lever tested - inert; the wait is not the pacer (2026-12-12)
+- The mechanism map left one lever untested: force the boot-EXE delay helper (`0x8003D024`) to
+  return on every call. Patch `slt $v0,$v0,$a0` at `0x8003D03C` -> `addiu $v0,$zero,0`, so the
+  `beqz @0x8003D040` always exits - the wait-on-clock and the timeout callbacks are skipped.
+  Probe `tools/qa/probe_earlyout.lua` + `route_earlyout.txt` (d3_junon, walk right, confirm
+  through the Junon cutscene beats), three dynarec arms: ctrl (EA=0), write at f1, write at f10.
+- Region-load window mapped: the patch address reads `00000000` at f1, the f1 write is wiped by
+  f3200, the f10 write persists (STICK f100/f1000, READBACK f3200) - the code region (re)loads
+  between f1 and f10. JIT staleness excluded empirically: the EA=1 gauges diverge from control
+  inside the episode window, so the patched bytes ran. Interpreter confirmation blocked by the
+  known `--debugger` freeze (i0 at F2260, i1 at F2030, clock still advancing).
+- Result: all three verdicts byte-identical (`t0=3414 consumed=true clk_end=0000453c
+  menu=0000 pause=0000`); the clk column (`0x80051568`) identical on all 472 sampled F-lines.
+  The battle gauges diverge F2600-F4730 and reconverge - the early-out shifts state (it skips
+  the wait and callbacks) but changes neither the duration nor the end state. The wait is not
+  what paces the episode; each beat's duration is imposed elsewhere.
+- Verdict: the early-out lever is inert for its purpose; every lever named in
+  `docs/ffwd-re-findings.md` is now tested and dead or inert. The skip family stays shelved.
+  The only remaining avenue: what actually gates beat advancement (script step work vs display
+  work vs clock threshold) - open-ended, uncertain payoff. Evidence: `docs/ffwd-re-findings.md`
+  ("Early-out lever test").

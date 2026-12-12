@@ -144,9 +144,13 @@ change (gotchas 2026-12-10).
   bounds, the current frame/position is register-resident. The cutscene/beat clock itself is now
   mapped (static, 2026-12-12): boot-EXE dispatcher `0x8003D828` advances clock `0x80051568` (+1 per
   call) and fires 8 callbacks, registered by init `0x8003D7D0` onto controller object `0x80051534`;
-  it is a free-running counter decoupled from animation, so the cutscene's wait-on-clock pacing has
-  no safe acceleration point (a pump or early-out risks the same script desync that killed the tick
-  pump). Verdict and evidence:
+  it is a free-running counter decoupled from animation. The last untested lever - the early-out,
+  forcing the delay helper (`0x8003D024`) to return on every call (`0x8003D03C` `slt` -> `addiu
+  $v0,$zero,0`) - was tested 2026-12-12 (`qa_earlyout*`, probe + route committed) and is inert:
+  all three arms' verdicts are byte-identical (`t0=3414 consumed=true clk_end=0000453c`) and the
+  clk column is identical on every sampled F-line; the battle gauges shift mid-window (F2600-4730)
+  and reconverge, so the patched code ran but the wait is not what paces the episode. No safe
+  acceleration point exists on any mapped path. Verdict and evidence:
   `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so

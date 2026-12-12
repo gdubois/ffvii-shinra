@@ -1,0 +1,15 @@
+# Early-out probe test vehicle: d3_junon state, walk right, confirm through the
+# Junon cutscene beats. Mirrors the route the qa_earlyout* runs used.
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+3000 -
