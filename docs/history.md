@@ -65,6 +65,7 @@ section in order; a new entry adds its own line there.
 - [Timer/Haste tick-rate QA closeout: config sweep, writer hunt, verdicts (2026-12-13)](#timerhaste-tick-rate-qa-closeout-config-sweep-writer-hunt-verdicts-2026-12-13)
 - [ffwd skip revival phase 7: the step code resolved - display builder, not pacer; avenue closes (2026-12-13)](#ffwd-skip-revival-phase-7-the-step-code-resolved---display-builder-not-pacer-avenue-closes-2026-12-13)
 - [ffwd handler decompilation: corroborates the closure - no RAM-resident step index (2026-12-13)](#ffwd-handler-decompilation-corroborates-the-closure---no-ram-resident-step-index-2026-12-13)
+- [ffwd dispatcher pump: ruled out by mechanism - display-side fields, not episode steps (2026-12-13)](#ffwd-dispatcher-pump-ruled-out-by-mechanism---display-side-fields-not-episode-steps-2026-12-13)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1944,3 +1945,18 @@ a bounded 21-step display-packet builder (counter `0x80071A60`) and a sprite/pal
 Episode progression is the resettable five-value sub-phase word plus GP-relative struct fields and
 bounded display counters - the display-side class the cluster-pump refutation condemned. **Verdict
 unchanged: the skip family stays shelved.** Detail: `docs/ffwd-re-findings.md` ("Closing note").
+
+## ffwd dispatcher pump: ruled out by mechanism - display-side fields, not episode steps (2026-12-13)
+
+The dispatcher pump (calling the beat dispatcher `0x8003D828` / state machine `0x8001155C` K times
+per frame) was the last lever ruled out only by *analogy* - "the same desync class that killed the
+battle-tick pump (`qa_ffwd_u`)." Direct disassembly of the phase core's advance logic
+(`0x80022BF0-0x80022DE0`, boot exe) pins what it would actually advance: with `gp = 0x80095D40`
+(gp+0x94 lands exactly on the state word `0x80095DD4`), `gp+0x214` is a 0/1 toggle (`xori
+$v0,$v0,1`) feeding a two-buffer ping-pong (the buffer pointer is recomputed `gp+0x160 =
+0x8006974C + beat*80`), the state word `gp+0x94` is a five-value sub-phase cycle (driven to 5 on the
+beat-complete path, zeroed by the `==5` cleanup `0x80022FE0`), and `gp+0x2A8` is a wrapping byte
+tally. All display-side; none is the episode's beat position - register-resident per Phase 7. The
+pump advances display machinery, not the script-gated critical path: dead by mechanism, not just by
+analogy. The skip family stays closed; v1.6.2 (limits/counters pause the battle clock) is the
+shipped answer. Evidence: `docs/ffwd-re-findings.md` ("Dispatcher pump - ruled out by mechanism").

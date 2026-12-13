@@ -1146,3 +1146,40 @@ Phases 6-7; no new lever appears.
   **Verdict unchanged: the skip family stays shelved; reviving it would need a mechanism outside
   every mapped path, and none is known.**
 
+  **Dispatcher pump - ruled out by mechanism, not just by analogy (2026-12-13, direct disassembly of
+  `0x80022BF0-0x80022DE0`).** The dispatcher pump (calling `0x8003D828` / state machine `0x8001155C`
+  K times per frame) was the last lever ruled out only by analogy - "the same script/callback desync
+  class that killed the battle-tick pump (`qa_ffwd_u`)." The phase core's advance logic pins exactly
+  what it would advance: with `gp = 0x80095D40` (gp+0x94 lands exactly on the state word
+  `0x80095DD4`), `gp+0x214` flips by `xori $v0,$v0,1` - a 0/1 switch - and the buffer pointer is
+  recomputed `gp+0x160 = 0x8006974C + beat*80`, a two-buffer display ping-pong; the state word
+  `gp+0x94` is driven to 5 on the beat-complete path and zeroed by the `==5` cleanup (`0x80022FE0`),
+  a five-value sub-phase cycle; `gp+0x2A8` increments as a wrapping byte. Every dispatcher-written
+  field is display-side / sub-phase - none is the episode's beat position (register-resident per
+  Phase 7). The pump spins display machinery without moving the script-gated critical path. Dead by
+  mechanism. Verdict stands.
+
+**ffwd_amp (edit 6) - the dispatcher-amplifier hook: pulled from the build (2026-12-13).** The last
+revival attempt (uncommitted WIP, `tools/ffwd_amp.py`) hooked the beat dispatcher's entry
+(`0x8003D828`) with an L1+R1 chord-read amplifier cave: while both shoulders are held during a
+cutscene the dispatcher body runs `AMPLIFY=4` times per tick, to advance the cutscene clock word
+`0x80051568` faster. Dead on two independent grounds:
+
+- **Empirical:** QA (`qa_ffwd_amp` HELD/ctrl/partial arms, `d3_junon` state, the `qa_ffwd_clock`
+  four-circle recipe) showed no acceleration - in all three arms the limit episode never triggered
+  (menu frozen at `0001`), including the inert ctrl arm where the chord is never held, while the
+  hook-less `qa_ffwd_clock` control does trigger it. The stall's root cause was not fully chased -
+  it is moot, because of the next point.
+- **Mechanism:** it amplifies exactly the dispatcher the ruling above condemns - pumping it advances
+  display-side / sub-phase fields, not the episode's register-resident beat position. Even a
+  cleanly-triggered episode would not have shortened.
+
+Pull: `tools/sac_atb.py` and `tools/verify_final.py` reverted to the v1.6.2 shipped state (no edit
+6 - the build applies no amplifier). The module, its unit tests (`tools/tests/test_ffwd_amp.py`,
+10 passing in isolation), the QA probes and the routes stay committed as a record, per the
+`ffwd_port.py` shelved-lever convention ('stay committed for future work'); `check_release.py`'s
+Windows glob normalization is kept (unrelated).
+Suite green after the pull (112 tools tests). **v1.6.2 (limits/counters pause the battle clock)
+remains the shipped answer.**
+
+

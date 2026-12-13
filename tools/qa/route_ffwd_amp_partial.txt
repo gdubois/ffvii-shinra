@@ -1,0 +1,21 @@
+# qa_ffwd_amp_partial: same timeline as route_ffwd_amp.txt, but the chord is released
+# 150 frames into the episode window - the accelerated head must give way to the native
+# tail, so EPEND lands between the HELD and CONTROL arms (the on-demand trigger check).
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+40 -
+150 l1+r1
+1850 -
+100 -
+4 start
+300 -
+4 cross
+300 -

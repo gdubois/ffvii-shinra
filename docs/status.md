@@ -162,9 +162,13 @@ change (gotchas 2026-12-10).
   builder, and its only persistent per-episode words (`0x800D3544/46`, a halfword accumulator pair
   read at entry / written at exit of every call) are display-side state the beat machine never
   reads; the episode step index is register-resident (stream pointer + repeat counter + caller
-  struct walk), so no RAM-resident skip-to-end write target exists on this path. No safe
-  acceleration point exists on any mapped path. Verdict and evidence:
-  `docs/ffwd-re-findings.md`.
+  struct walk), so no RAM-resident skip-to-end write target exists on this path. The
+  dispatcher pump - the last lever excluded only by analogy to the battle-tick pump (`qa_ffwd_u`) -
+  was ruled out by mechanism 2026-12-13 (direct disassembly of the phase core advance logic
+  `0x80022BF0-0x80022DE0`): every dispatcher-written field is display-side (`gp+0x214` 0/1 toggle
+  feeding a two-buffer ping-pong, `gp+0x94` five-value sub-phase cycle, `gp+0x2A8` wrapping byte
+  tally), none is the episode's beat position. No safe acceleration point exists on any mapped
+  path. Verdict and evidence: `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

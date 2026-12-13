@@ -1,0 +1,20 @@
+# qa_ffwd_amp_ctrl (CONTROL arm): identical timeline to route_ffwd_amp.txt with the
+# window step idle - the hook is present but the chord is never held, so the episode
+# runs at native speed (EPEND baseline).
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+40 -
+2000 -
+100 -
+4 start
+300 -
+4 cross
+300 -

@@ -1,0 +1,8 @@
+# qa_cavewrite: field write-proof for the EXE cave candidates (ffwd-amp hook).
+# d3_junon state; ambient plus walking activity. The probe dumps the candidate
+# regions and the cutscene clock/state words at frames 200/1200/2400.
+400 -
+800 right
+400 -
+800 right
+400 -
