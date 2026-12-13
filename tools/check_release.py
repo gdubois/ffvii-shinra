@@ -58,6 +58,13 @@ def claimed(docs, needle, what, bad):
         bad.append(f"{what}: {needle} is not in README.md or dist/release_notes.md")
 
 
+def glob_norm(pattern: str) -> list[str]:
+    """Glob with the results in '/' form: the README tables and the checker's
+    own tests name artifacts with slashes, and Windows glob hands back
+    backslashes (the MISMATCH lines must match the table's path style)."""
+    return sorted(p.replace(os.sep, "/") for p in glob.glob(pattern))
+
+
 def same_bytes(a: str, b: str, block: int = 1 << 24) -> bool:
     """Byte equality with big reads: filecmp's small chunks are latency-bound on drvfs."""
     with open(a, "rb") as fa, open(b, "rb") as fb:
@@ -86,14 +93,14 @@ def main(argv=None):
         sys.exit("check_release: no README.md to check")
     bad, skip = [], []
 
-    images = sorted(glob.glob("archeology_ctb_chicago_color*/*[D]isc*.bin"))
+    images = glob_norm("archeology_ctb_chicago_color*/*[D]isc*.bin")
     if not images:
         skip.append("no images under archeology_ctb_chicago_color*/")
     for path in images:
         claimed(docs, f"{os.path.getsize(path):,}", f"{path} size", bad)
         claimed(docs, digest(path, "sha1"), f"{path} sha1", bad)
 
-    deltas = sorted(glob.glob("dist/*.xdelta"))
+    deltas = glob_norm("dist/*.xdelta")
     if not deltas:
         skip.append("no deltas in dist/")
     for path in deltas:
@@ -106,9 +113,9 @@ def main(argv=None):
             if stem not in PAIRS:
                 bad.append(f"{path}: no image dir mapped for stem '{stem}' (add it to PAIRS)")
                 continue
-            base = (glob.glob(os.path.join(BASE_DIR, f"*Disc {disc}].bin"))
-                    or glob.glob(os.path.join(BASE_DIR, f"*Disc {disc}).bin")))
-            ours = glob.glob(os.path.join(PAIRS[stem], f"*Disc {disc}].bin"))
+            base = (glob_norm(os.path.join(BASE_DIR, f"*Disc {disc}].bin"))
+                    or glob_norm(os.path.join(BASE_DIR, f"*Disc {disc}).bin")))
+            ours = glob_norm(os.path.join(PAIRS[stem], f"*Disc {disc}].bin"))
             if len(base) != 1 or len(ours) != 1:
                 bad.append(f"{path}: {len(base)} bases and {len(ours)} images for disc {disc}")
                 continue
