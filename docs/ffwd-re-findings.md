@@ -1108,3 +1108,41 @@ been tested or characterized: tick pump (desync, `qa_ffwd_u`), all RAM timer sha
 (harness-blocked), early-out (inert, `qa_earlyout*`), display accumulation (this section -
 output-side, not a pacer). The skip family stays shelved; reviving it would need a mechanism
 outside every mapped path, and none is known.
+
+## Closing note (2026-12-13): handler-level decompilation closes the last untraced gap; verdict unchanged
+
+Phase 6 named one item it left open: "the step-index layout and the phase-advance logic inside the
+handlers remain register-resident/untraced, so skip-to-end still lacks a write target." That gap is
+now closed by direct decompilation of the boot EXE's phase machinery (Ghidra headless,
+`work/qa_ffwd_clock/ffwd_phase2.java`; output `ffwd_phase2_out.txt`). Everything corroborates
+Phases 6-7; no new lever appears.
+
+- **Dispatcher `0x8001155C`** (the Phase 6 state machine, now with its listing): `lhu` the state word
+  `0x80095DD4`, sign-extend, `sltiu v1,5` bounds check (out-of-range branches to `0x15D4`), then `jr`
+  through the jump table at `0x80010000` (index `state*4`). Slots resolve to `0x15D4 / 0x159C /
+  0x15AC / 0x15BC / 0x15CC`; slot 5 holds `0x74746162` - the ASCII "batt" - unreachable past the
+  bounds check. Slot 2 (`0x800115AC`) is the `jal` site Phase 7 traced into BATTLE.X `0x800D8D78`.
+- **State writer `FUN_000044A0` (`0x800144A0`)**: a halfword store thunk, `*(u2*)(at+0x5DD4) = v0` -
+  the Phase 6 writer, confirmed. The value is caller-supplied; the word is the resettable five-state
+  sub-phase, not an episode counter.
+- **Handlers** - display/tick/phase-side, none holds an episode step index:
+  - `FUN_000040A4` (`0x800140A4`): increments a frame-tick counter; on even ticks fires two
+    subroutines. A ticker, not a pacer.
+  - `FUN_00012B5C` (`0x80022B5C`): the phase-machine core. Reads the phase state at `gp+0x94`,
+    dispatches through a GP-relative jump table, toggles `gp+0x214`, increments a `gp+0x2A8` byte
+    counter, and - when the phase state reaches 5 - **writes the state word `0x80095DD4 = 0`**. Phase
+    advance resets the sub-phase word; it does not walk a RAM-resident step index.
+  - `FUN_00024B44` (`0x80034B44`): a bounded display-packet builder. Counter `0x80071A60` is checked
+    `< 0x15` (21) and dispatches through a table; the body fills GPU packet fields (`0x60000000 /
+    0x2000000` prefixes). A bounded, resetting build counter - not an episode position.
+  - `FUN_0000726C` (`0x8001726C`): sprite/palette record builder. Reads the palette table
+    `0x8009CBDC`, emits GPU sprite packets into the `0x80062F24` buffer (advancing `0x24` per
+    packet). Purely display-side.
+- **Conclusion.** Episode progression lives in the resettable five-value sub-phase word (`0x80095DD4`),
+  GP-relative struct fields (`gp+0x94/0x214/0x2A8`) and bounded, resetting display counters - the
+  display-side class the cluster-pump refutation (`qa_pump`) condemned and Phase 7 classified. There
+  is no RAM-resident episode step index to write, so skip-to-end has no target on this path. This
+  fills Phase 6's "handlers untraced" note with decompiled bodies rather than disassembly alone.
+  **Verdict unchanged: the skip family stays shelved; reviving it would need a mechanism outside
+  every mapped path, and none is known.**
+

@@ -64,6 +64,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 6: the beat/callback contract mapped - the state machine and its state word (2026-12-12)](#ffwd-skip-revival-phase-6-the-beatcallback-contract-mapped---the-state-machine-and-its-state-word-2026-12-12)
 - [Timer/Haste tick-rate QA closeout: config sweep, writer hunt, verdicts (2026-12-13)](#timerhaste-tick-rate-qa-closeout-config-sweep-writer-hunt-verdicts-2026-12-13)
 - [ffwd skip revival phase 7: the step code resolved - display builder, not pacer; avenue closes (2026-12-13)](#ffwd-skip-revival-phase-7-the-step-code-resolved---display-builder-not-pacer-avenue-closes-2026-12-13)
+- [ffwd handler decompilation: corroborates the closure - no RAM-resident step index (2026-12-13)](#ffwd-handler-decompilation-corroborates-the-closure---no-ram-resident-step-index-2026-12-13)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1929,3 +1930,17 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   been tested or characterized negative - tick pump (desync), RAM timer shapes (parallel), static
   injection (none), writer trace (harness-blocked), early-out (inert), display accumulation (this
   section). The skip family stays shelved. Evidence: `docs/ffwd-re-findings.md` ("Phase 7").
+
+## ffwd handler decompilation: corroborates the closure - no RAM-resident step index (2026-12-13)
+
+Phase 6's one open item - "the phase-advance logic inside the handlers remain
+register-resident/untraced" - is closed by decompiling the boot EXE's phase handlers, dispatcher,
+jump table and state writer (Ghidra headless; `work/qa_ffwd_clock/ffwd_phase2.java`, output
+`ffwd_phase2_out.txt`). The dispatcher (`0x8001155C`) reads state word `0x80095DD4`, bounds-checks it
+to 0-4 and dispatches through the jump table at `0x80010000`; the state writer (`FUN_000044A0`) is a
+halfword store thunk to `0x80095DD4`. The handlers carry no episode step index: a frame-tick counter,
+the phase-machine core (reads `gp+0x94`, resets `0x80095DD4` to 0 at phase 5, increments `gp+0x2A8`),
+a bounded 21-step display-packet builder (counter `0x80071A60`) and a sprite/palette record builder.
+Episode progression is the resettable five-value sub-phase word plus GP-relative struct fields and
+bounded display counters - the display-side class the cluster-pump refutation condemned. **Verdict
+unchanged: the skip family stays shelved.** Detail: `docs/ffwd-re-findings.md` ("Closing note").
