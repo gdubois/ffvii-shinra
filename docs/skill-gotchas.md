@@ -392,3 +392,23 @@
   word `0x800782F4` is quiet outside the episode (0 hits / 1200 frames) and runs ~138 fps.
   Registration itself is cheap (~11%: 138 vs 155 fps at 0 wp); the per-hit cost on a hot address is
   what kills the run. Detail: `docs/ffwd-re-findings.md` §Tracing-tool characterization.
+
+## Pre-commit hook on Windows: `python3` can be a Store stub (2026-12-13)
+
+- The skill hook (`tools/hooks/pre-commit`) invoked bare `python3` in three places; on a Windows
+  host whose only `python3` on PATH is the Microsoft Store alias stub
+  (`%LOCALAPPDATA%\Microsoft\WindowsApps\python3.exe`, exits with "Python was not found"), every
+  docs-only commit died in the hook with the generic "README/release notes disagree" echo -
+  `check_release.py` never ran, and the release tables were in fact consistent (manual run with
+  the host `python`: "6 images, 6 deltas, 0 mismatch(es)"). `py -3` was stale too (pointed at a
+  removed Python313). Fix in the hook: resolve `PY` once (`python3` if it runs, else `python`,
+  else `py`) and use it in the NUL check, `$CHECK`, and `check_release`; hosts where `python3`
+  works are unchanged. Symptom to recognize: a docs-only commit failing the release check while a
+  manual `check_release.py` passes - suspect the interpreter, not the tables.
+- **The same host cannot run the pytest half of the check natively**: `tools/bios/` (the
+  gitignored `scph5500.bin` QA dir, README repository map) is a WSL symlink; Windows Python
+  cannot stat WSL symlinks (`OSError: [WinError 1920]`), and pytest 9 collection stats every
+  candidate under `tools/`, so `pytest tools/tests` dies at collection no matter which file is
+  targeted (`--ignore=tools/bios` does not help). The full check is green under WSL python3
+  (167 passed + ruff + mypy, 2026-12-13) - treat WSL as the check runtime on Windows hosts and
+  do not "fix" the repo for it.

@@ -2,7 +2,18 @@
 # Translation-repo pre-commit hook (translate-retro-game skill).
 # Install: cp <skill>/scripts/hooks/pre-commit tools/hooks/, commit it, git config core.hooksPath tools/hooks; then set CHECK to this repo's one-command
 # check (tests + text lint). Keep it under ~60 s: put slow emulator/build tests behind a marker and leave them out.
-CHECK='PYTHONPATH=psxkit python3 -X utf8 -m pytest -q tools/tests psxkit/tests && python3 -m ruff check -q tools psxkit && python3 -m mypy tools'
+# Resolve a working interpreter once: `python3` can be a Windows Store stub that exits with
+# "Python was not found" (hit 2026-12-13 on a Windows host whose real interpreter is `python`);
+# fall back to `python`, then `py`. Hosts where `python3` works keep it (WSL/Linux unchanged).
+PY=python3
+if ! python3 -c '' >/dev/null 2>&1; then
+  if command -v python >/dev/null 2>&1 && python -c '' >/dev/null 2>&1; then
+    PY=python
+  else
+    PY=py
+  fi
+fi
+CHECK="PYTHONPATH=psxkit $PY -X utf8 -m pytest -q tools/tests psxkit/tests && $PY -m ruff check -q tools psxkit && $PY -m mypy tools"
 
 files=$(git diff --cached --name-only --diff-filter=AM)
 
@@ -18,7 +29,7 @@ src=$(printf '%s\n' "$files" | grep -E '\.(py|lua|asm|s|inc)$')
 if [ -n "$src" ]; then
   nulbad=""
   for f in $src; do
-    git show ":$f" | python3 -c 'import sys; sys.exit(1 if b"\x00" in sys.stdin.buffer.read() else 0)' || nulbad="$nulbad $f"
+    git show ":$f" | "$PY" -c 'import sys; sys.exit(1 if b"\x00" in sys.stdin.buffer.read() else 0)' || nulbad="$nulbad $f"
   done
   if [ -n "$nulbad" ]; then
     echo "pre-commit: NUL byte in$nulbad (mangled escape?)"; exit 1
@@ -41,5 +52,5 @@ fi
 if printf '%s\n' "$(git diff --cached --name-only)" | grep -qvE '\.(md|txt)$|^$'; then
   sh -c "$CHECK" || { echo "pre-commit: check failed: $CHECK"; exit 1; }
 else
-  python3 -X utf8 tools/check_release.py || { echo "pre-commit: README/release notes disagree with dist/ and archeology_ctb_chicago_color*/"; exit 1; }
+  "$PY" -X utf8 tools/check_release.py || { echo "pre-commit: README/release notes disagree with dist/ and archeology_ctb_chicago_color*/"; exit 1; }
 fi
