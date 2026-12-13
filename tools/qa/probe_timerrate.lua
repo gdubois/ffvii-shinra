@@ -3,6 +3,8 @@
 --   config(0x8009D7BE); periodic state dumps; per-frame battle-window dumps.
 -- PHASE=B (measurement): per-setting, per-status gauge/triple sampling (filled in
 --   after Phase A reveals the config->speed-modifier mapping).
+-- PHASE=C (input-byte sweep): pokes the SPD input byte 0x8009D7BC every frame
+--   (--var SPD_X=0|128|254) and samples the consumption chain per battle frame.
 --
 -- Anchors (from static analysis of BATTLE.X @ 0x800A0000, work/qa_timerrate/engine_disasm.txt):
 --   status word SW[e]   = word  @ 0x800F83E0 + 104*e   (hunk fn 0x800AE954 reads it)
@@ -217,6 +219,123 @@ if PHASE == "B" then
         rd32(0x800F49F8 + 4 * enemy), rd32(0x800F49F8 + 40 + 4 * enemy),
         rd32(eb), table.concat(parts, " ")))
       return
+    end
+  end))
+end
+
+-- PHASE=C (input-byte sweep). The SPD function (BATINI module offset 0x85C, VA
+-- 0x801B085C) computes SPD = floor(65536 / (2*(floor(x*480/256)+120))) from the
+-- input byte x = lbu[0x8009D7BC], read once at battle init; the exe config
+-- initializer hardcodes x=128 there at boot and no other writer exists in the
+-- tree (static scan of the boot exe + every .X module, 2026-12-13). So the
+-- sweep pokes x every frame from load (the initializer runs once at boot; the
+-- re-assert wins), lets battle init compute SPD = f(x), and samples the
+-- consumption chain per battle frame: SPD, master clock, triple T0/T2/TA,
+-- ATB gauges, status word. --var SPD_X=<0|128|254> picks the setting.
+-- Expected: x=0 -> SPD=273, T0=546; x=128 -> SPD=91, T0=182 (control, = runB);
+-- x=254 -> SPD=54, T0=108.
+if PHASE == "C" then
+  local BC, SPD, DIV, CLK, MODE, SIDE = 0x8009D7BC, 0x800F7DA6, 0x800F7DA8,
+    0x800F7DB4, 0x800F7DAA, 0x800F499C
+  local TRI, SWB, GA = 0x800F5BB8, 0x800F83E0, 0x800F49A8
+  local X = SPD_X or 128
+  local function wr8(a, v) mem[a - 0x80000000] = v end
+  wr8(BC, X)
+  local mcount, phase, battleF, gone = 0, "wait", 0, 0
+  L.on_frame(L.safe(function(n)
+    wr8(BC, X)
+    local m = rd16(MODE)
+    if phase == "wait" then
+      if m == 2 or m == 3 then mcount = mcount + 1 else mcount = 0 end
+      if mcount >= 5 then
+        phase = "sample"
+        battleF = n
+        L.log(string.format("C BATTLE f=%d X=%d BC=%02X SPD=%04X DIV=%04X CLK=%04X MODE=%d",
+          n, X, mem[BC - 0x80000000], rd16(SPD), rd16(DIV), rd16(CLK), m))
+      end
+      return
+    end
+    if phase == "done" then return end
+    if m ~= 2 and m ~= 3 then gone = gone + 1 else gone = 0 end
+    if n - battleF > 900 or gone > 60 then
+      L.log(string.format("C END f=%d X=%d", n, X))
+      phase = "done"
+      return
+    end
+    L.log(string.format(
+      ("C f=%d X=%d BC=%02X SPD=%04X DIV=%04X CLK=%04X MODE=%d SIDE=%d " ..
+       "e0:T0=%04X T2=%04X TA=%04X SW=%08X e4:T0=%04X T2=%04X TA=%04X " ..
+       "GAP=%08X GAE=%08X"),
+      n, X, mem[BC - 0x80000000], rd16(SPD), rd16(DIV), rd16(CLK), m, rd16(SIDE),
+      rd16(TRI), rd16(TRI + 2), rd16(TRI + 0xA), rd32(SWB),
+      rd16(TRI + 68 * 4), rd16(TRI + 68 * 4 + 2), rd16(TRI + 68 * 4 + 0xA),
+      rd32(GA), rd32(GA + 40)))
+  end))
+end
+-- PHASE=D (writer identification): watchpoint over e0's triple head T0/TA
+--   (0x800F5BB8, 0x800F5BC2). Names every CPU writer by PC.
+--   Run 1 (false battle detect at f=1205 on boot garbage) showed: hunk writes
+--   T0=0/TA=0 at battle init (f=17891, dead path), then NO further CPU writes
+--   - yet PHASE-C saw T0=182/TA=91 persisting. Run 2 arms at a fixed frame
+--   (battle is f~17891 on this route in every run) and samples the triple every
+--   10 frames: a value change with no hit in between proves a non-CPU writer
+--   (DMA), or the hunk simply does not run per frame.
+if PHASE == "D" then
+  local HEAD = 0x800F5BB8
+  local total = 0
+  local pcCount = {}
+  local function onHit(addr, width, cause)
+    total = total + 1
+    local pc = L.pc()
+    pcCount[pc] = (pcCount[pc] or 0) + 1
+    if total <= 400 then
+      L.log(string.format("D f=%d addr=%08X off=%d w=%s val=%04X pc=%08X n=%d",
+        L.frame, addr, addr - HEAD, tostring(width), rd16(addr), pc, total))
+    end
+    if total % 50 == 0 then
+      local parts = {}
+      for p, c in pairs(pcCount) do
+        parts[#parts + 1] = string.format("%08X:%d", p, c)
+      end
+      table.sort(parts)
+      L.log(string.format("D PCS n=%d %s", total, table.concat(parts, " ")))
+    end
+  end
+  -- canary: TC[0]/TC[1] low halfwords advance every battle frame (the
+  -- accumulator writes TC += SPD per frame). If the canary fires while T0/TA
+  -- stay silent and the sampled values change, the TA writer is non-CPU (DMA).
+  local canary = 0
+  local function onCanary(addr, width, cause)
+    canary = canary + 1
+    if canary % 200 == 1 then
+      L.log(string.format("D CANARY f=%d addr=%08X n=%d", L.frame, addr, canary))
+    end
+  end
+  local phase = "wait"
+  L.on_frame(L.safe(function(n)
+    if phase == "done" then return end
+    if phase == "wait" then
+      if n < 17500 then return end
+      -- arm here: battle init is f~17891 on this route in every run
+      L.on_write(HEAD, HEAD + 1, onHit)
+      L.on_write(HEAD + 0xA, HEAD + 0xB, onHit)
+      L.on_write(0x800F49A0, 0x800F49A1, onCanary)
+      L.on_write(0x800F49A4, 0x800F49A5, onCanary)
+      phase = "battle"
+      L.log(string.format("D ARMED f=%d", n))
+    end
+    if n > 19800 then
+      L.log(string.format("D END f=%d total=%d", n, total))
+      phase = "done"
+      return
+    end
+    if n % 10 == 0 then
+      L.log(string.format(
+        ("D S f=%d SPD=%04X e0:T0=%04X T2=%04X TA=%04X SW=%08X " ..
+         "e1TA=%04X e4T0=%04X e4TA=%04X n=%d can=%d"),
+        n, rd16(0x800F7DA6), rd16(HEAD), rd16(HEAD + 2), rd16(HEAD + 0xA),
+        rd32(0x800F83E0), rd16(HEAD + 68 + 0xA),
+        rd16(HEAD + 68 * 4), rd16(HEAD + 68 * 4 + 0xA), total, canary))
     end
   end))
 end

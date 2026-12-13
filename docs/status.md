@@ -49,7 +49,7 @@ What ships, how each piece is pinned, and how far the proof goes. Mechanism deta
 |---|---|---|---|
 | CTB Wait: the clock freezes while any menu is open | BATTLE.X edits 1+3 (0x1B4 retarget, 0x3870 even-mode gate), `tools/atb_port.py` | `verify_final` engine pin; `test_atb_port` | user playtest; menu-hold route + `flow_check` PAUSED verdict |
 | Wait-by-default for a new game | boot exe config default 0x41 -> 0x81, `tools/cfgwait.py` | `verify_final` (boot exe) | headless run `work/qa_cfgwait_a` |
-| Haste 1.5x; Death Sentence / Slow-numb tick with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x empirical (`work/qa_timerrate`); per-speed scaling static-only (Open) |
+| Haste 1.5x; Death Sentence / Slow-numb ticks with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x + per-speed gauge increment empirical (`work/qa_timerrate`); DS-rate scaling static-only (Open) |
 | Limits and counters queue a pause | BATTLE.X edit 4 (0x32C0 rewrite, module bytes) | `verify_final`; `test_atb_port` | ship gate PASS (`work/qa_limitforce`); **positive on-screen pause confirmed** from the user's endgame save (`work/qa_limitrun3/4`: frozen through a legitimate limit episode in Wait; mode-1 attribution 90/91 samples frozen, the one running frame = the confirm->queue gap) |
 | Damage cap 32000 | BATINI.X 4 bytes, `tools/dmgcap.py` | `verify_final` | cap-8 proven in RAM; a legitimate endgame limit put 9699 on screen (`work/qa_limitrun3`) - the 5-digit display path is still static-only (Open) |
 | R06g text colors on field text | colorfix pools, `tools/colorport.py` | the dump-level audit (`work/color-audit.md`) | user playtest confirmed colors present; the systematic name-color gate is a playtest (Open) |
@@ -181,15 +181,20 @@ change (gotchas 2026-12-10).
   LOADED, its block at 0xEA04 executing 232,960x, and its `lhu` at 0x800AE9F8 reading the Battle
   Speed modifier (0x800F7DA6) in the opening battle. It is pinned in every image (`verify_final`),
   unit-tested (`test_atb_port`, both edits + both drift rejections) and the disc-1 image boots and
-  runs clean with it. Tick-rate QA (2026-12-09, `work/qa_timerrate/NOTES.md`, probe
-  `tools/qa/probe_timerrate.lua`): **Haste = 1.5x the timer rate is now confirmed empirically** -
-  frame-sampled ATB-gauge increment 182->273 = 1.500x at SPD=91, replacing retail's 2x. The
-  per-Battle-Speed Death Sentence / Slow-numb scaling is confirmed statically (the hunk makes the
-  rate `SPD>>1` vs retail const 34 -> 4.00x / 1.32x / 0.794x at SPD 272/91/54) but NOT yet
-  frame-sampled per setting: the game owns the SPD word 0x800F7DA6 via a 4-byte battle-init write
-  the harness cannot win a race against, so only the default (SPD=91) was live on-screen. Closing
-  the fast/slow rows needs the config->SPD map (a 4-byte watchpoint on 0x800F7DA4 + a config
-  sweep) - the synthetic-RAM-forced path history flags as lower-fidelity.
+  runs clean with it. Tick-rate QA (2026-12-09..13, `work/qa_timerrate/NOTES.md`, probe
+  `tools/qa/probe_timerrate.lua`): **Haste = 1.5x confirmed empirically** - frame-sampled T0
+  182->273 and TA 91->136 (both exactly 1.5x at SPD=91), replacing retail's 2x, and returning on
+  clear. The old "game owns the SPD word" blocker is resolved (PHASE-C): the exe computes SPD from
+  the config input byte 0x8009D7BC at battle init, so all three settings are live - frame-sampled
+  T0 = 2*SPD at SPD 273/91/54 (546/182/108, exact; the old "272" was off-by-one), CLK advances by
+  SPD per running frame, the gauge fills in T0 units. PHASE-D watchpoints pinned the hunk's role:
+  a status-change recalculation path (re-runs via the 0x800AA434 caller), not a per-frame writer -
+  the sustained triple (T0=2*SPD, TA=SPD) comes from the engine's own init, invisible to the CPU
+  watchpoint (canary-proven alive). **Remaining open:** the Death Sentence / Slow-numb rate claim
+  (hunk base `$s3 = SPD>>1` = 136/45/27 vs retail const 34 -> 4.00x / 1.32x / 0.79x) is
+  arithmetic-confirmed, but the base-path TA landing has never been observed - sustained and
+  haste-off-returned TA both read SPD (the engine value), not SPD>>1. Closing it needs RE of the
+  countdown consumer or an in-game DS frame-sample.
 - Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 shelved and never
   released, 2026-12-11 - the deep-RE push to revive it closed 2026-12-12, see the ffwd bullets
   above; #3 dropped by user 2026-12-10, note below):

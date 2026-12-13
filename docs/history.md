@@ -62,6 +62,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 4: all-module sweep - boot EXE sprite sequencer, deep RE closed (2026-12-12)](#ffwd-skip-revival-phase-4-all-module-sweep---boot-exe-sprite-sequencer-deep-re-closed-2026-12-12)
 - [ffwd skip revival phase 5: the early-out lever tested - inert; the wait is not the pacer (2026-12-12)](#ffwd-skip-revival-phase-5-the-early-out-lever-tested---inert-the-wait-is-not-the-pacer-2026-12-12)
 - [ffwd skip revival phase 6: the beat/callback contract mapped - the state machine and its state word (2026-12-12)](#ffwd-skip-revival-phase-6-the-beatcallback-contract-mapped---the-state-machine-and-its-state-word-2026-12-12)
+- [Timer/Haste tick-rate QA closeout: config sweep, writer hunt, verdicts (2026-12-13)](#timerhaste-tick-rate-qa-closeout-config-sweep-writer-hunt-verdicts-2026-12-13)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1870,3 +1871,32 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
   pump. The state word is recorded as a lead for any future skip-to-end attempt, not a shippable
   mechanism. The skip family stays shelved. Evidence: `docs/ffwd-re-findings.md` ("Beat/callback
   contract: mapping").
+
+## Timer/Haste tick-rate QA closeout: config sweep, writer hunt, verdicts (2026-12-13)
+- Closes the per-setting tick-rate question the 2026-12-09 hunk QA left open
+  (`work/qa_timerrate/NOTES.md`, probe `tools/qa/probe_timerrate.lua`, sweep
+  `tools/qa/run_spdsweep.sh`). PHASE-C runs C0/C128/C254 + the PHASE-D watchpoint runs (runD4 is
+  the decisive one), disc-1 cold boot.
+- **PHASE-C (config->SPD map):** the old blocker ("the game owns the SPD word 0x800F7DA6; the
+  harness cannot win the race") dissolves once the poke target moves: the Battle Speed config
+  input byte `0x8009D7BC` is poked every frame (route-reachable); the boot exe computes SPD from
+  it at battle init. All three settings live on-screen: SPD 273/91/54 for X=0/128/254, formula
+  `floor(65536 / (2*(floor(X*480/256)+120)))` confirmed (the old "272" was off-by-one); T0 =
+  2*SPD exactly (546/182/108), CLK advances SPD/frame, the gauge fills in T0 units. The hunk's
+  gauge side works as shipped at every setting.
+- **PHASE-D (who writes the sustained triple):** run 2 arms watchpoints at f=17500 with a TC
+  canary (0x800F49A0). The canary fires 456x; the hunk runs exactly once for e0 (battle init,
+  dead path, writes 0); then T0=182/TA=91 appear between samples with zero CPU writes - sh and
+  sw stores to the same addresses were caught earlier, so not a width blind spot. The sustained
+  values come from the engine's own init (a non-CPU writer). The hunk's real role: the
+  status-change recalculation path (re-runs via the 0x800AA434 caller).
+- **Haste lands exactly; the base TA does not:** runB's windows - onset T0 182->273, TA 91->136
+  (both 1.5x, the hunk's haste pair); clear returns T0->182 but TA->91 (=SPD, the engine value),
+  never the hunk base 45 (=SPD>>1). So the DS/Slow-numb ratio claim (`SPD>>1` vs retail const 34
+  -> 4.00x/1.32x/0.79x) stays arithmetic-only: the base-path TA landing has never been observed,
+  and whether the countdown consumes TA at all is un-RE'd. The one observed base re-run (clear)
+  lands the engine value - either the clear bypasses the hunk or the party-entity helper call
+  clobbers `$s3` before the store; indistinguishable from logs alone.
+- Docs: `docs/status.md` bullet + release-table row updated to the closeout wording (gauge side
+  empirical per setting; DS-rate side static-only, Open); NOTES.md result summary + ratio table
+  refreshed (273 not 272; blocker section marked resolved, kept as history).
