@@ -63,6 +63,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 5: the early-out lever tested - inert; the wait is not the pacer (2026-12-12)](#ffwd-skip-revival-phase-5-the-early-out-lever-tested---inert-the-wait-is-not-the-pacer-2026-12-12)
 - [ffwd skip revival phase 6: the beat/callback contract mapped - the state machine and its state word (2026-12-12)](#ffwd-skip-revival-phase-6-the-beatcallback-contract-mapped---the-state-machine-and-its-state-word-2026-12-12)
 - [Timer/Haste tick-rate QA closeout: config sweep, writer hunt, verdicts (2026-12-13)](#timerhaste-tick-rate-qa-closeout-config-sweep-writer-hunt-verdicts-2026-12-13)
+- [ffwd skip revival phase 7: the step code resolved - display builder, not pacer; avenue closes (2026-12-13)](#ffwd-skip-revival-phase-7-the-step-code-resolved---display-builder-not-pacer-avenue-closes-2026-12-13)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1900,3 +1901,31 @@ screen; qa_ffwd23-25 (cold boot, chord held in the battle windows) showed why it
 - Docs: `docs/status.md` bullet + release-table row updated to the closeout wording (gauge side
   empirical per setting; DS-rate side static-only, Open); NOTES.md result summary + ratio table
   refreshed (273 not 272; blocker section marked resolved, kept as history).
+
+## ffwd skip revival phase 7: the step code resolved - display builder, not pacer; avenue closes (2026-12-13)
+
+- Scoped RE session closing the last open avenue phase 6 named ("deep RE of the script
+  interpreter"). The `0x800Dxxxx` step PCs resolve to **BATTLE.X** (load base `0x800A0000`,
+  gunzipped `0x538AC`, range to `0x800F38AB`; raw pull `work/ffwd_re_battle.bin`, decoded with
+  `tools/psx_disasm.py --base 0x800A0000`).
+- The trace region `0x800D29D4`-`0x800D32B0` is one function: the cutscene's **per-frame
+  display-list builder**. Prologue loads a persistent halfword pair at `0x800D3544/46` (`lhu
+  $s7/$fp` @ `0x2A04/08`); the body walks stream records (repeat counter `$t8`, back-edge
+  `bnez $t8, 0x800D30D8`), emits GPU packets (LWC2/MTC2), accumulates `$s7` from the record count
+  and `$fp` +2 per record (`addiu $fp,$fp,2` @ `0x3268`); the epilogue stores the pair back
+  (`sh` @ `0x3274`+) and returns the advanced output pointer (`move $v0,$a3`). A range-checked
+  record-type dispatch (`jr $at` default) sits at `0x32B4`+. An exhaustive `lui`+`ori` scan finds
+  exactly two references to `0x800D3544/46` module-wide: that load and that store.
+- Callers (`jal` scan - call targets were outside the Findings 1-3 data-reference scans): six
+  in-module update sites call the builder (`0x800BA3EC/BA9C4/BAC9C/BB240/C149C/D63E4`); a wrapper
+  (`0x800D2980`, five sites) delegates to sub-builders `0x800D2710/2828`; the phase handler
+  `0x800D8D78` is reached by `jal` from boot EXE `0x800115AC`, confirming the phase-6 callback
+  case. No data-pointer table references any of these (direct `jal` only).
+- **Verdict: shelve, scope narrowed.** The builder pair is display-side state - the class the
+  cluster-pump refutation already condemned (display counters run parallel to the critical path) -
+  and the beat machine never reads it (phase state is `0x80095DD4`). The episode step index is
+  register-resident (stream pointer + repeat counter + caller struct walk): no RAM-resident
+  skip-to-end write target exists on this path. Every avenue in `docs/ffwd-re-findings.md` has now
+  been tested or characterized negative - tick pump (desync), RAM timer shapes (parallel), static
+  injection (none), writer trace (harness-blocked), early-out (inert), display accumulation (this
+  section). The skip family stays shelved. Evidence: `docs/ffwd-re-findings.md` ("Phase 7").

@@ -28,6 +28,15 @@
 > to 2973), yet the episode is byte-identical (cutscene 3576, climax 4533, resume 4862). **Every RAM
 > timer shape is now pump-tested and dead**; the cutscene timeline has no RAM injection point in any
 > direction. See "Sawtooth beat-duration timer pump".
+>
+> **PHASE 7 (2026-12-13, scoped RE of the step code): the interpreter avenue is characterized and
+> closed - the step code is a display builder, not a pacer.** The `0x800Dxxxx` step PCs resolve to
+> BATTLE.X (base `0x800A0000`); the trace region is the cutscene's per-frame display-list builder,
+> and its only persistent per-episode words (`0x800D3544/46`, a halfword accumulator pair read at
+> entry / written at exit of every call) are display-side state the beat machine never reads. No
+> RAM-resident episode step index exists on this path - skip-to-end still lacks a write target.
+> Verdict: shelve, scope narrowed; every avenue in this document is now tested or characterized
+> negative. See the "Phase 7" section.
 
 **Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
 (tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE
@@ -1033,3 +1042,69 @@ lacks a write target.
 loop's, and running the dispatcher/callbacks faster than real time is the same desync class as the
 tick pump. The state word is recorded as the concrete lead for any future skip-to-end attempt, not
 as a shippable mechanism. The skip family stays shelved.
+
+## Phase 7 (2026-12-13): the step code resolved - display builder, not pacer; avenue closes
+
+The beat/callback section named the remaining RE target: "the overlay module that populates the
+callback table `0x80051548` and those `0x800Dxxxx` PCs." This section resolves that module,
+characterizes the step code, and closes the avenue.
+
+### Module identity: BATTLE.X
+
+The `0x800Dxxxx` region is **BATTLE.X**: load base `0x800A0000`, gunzipped size `0x538AC`, range
+`0x800A0000`-`0x800F38AB` (container: 8-byte prefix then one gzip member; a second `1f8b` magic
+inside the stream is coincidental deflate data, not a second member). Raw pull
+`work/ffwd_re_battle.bin`, decoded with `tools/psx_disasm.py --base 0x800A0000`.
+
+### The step code: a per-frame display-list builder
+
+The trace-PC region `0x800D29D4`-`0x800D32B0` is one function - the cutscene's per-frame
+display-list builder:
+
+- **Prologue `0x800D29D4`:** saves `$s0`-`$s7`/`$fp`/`$ra` (-4..-0x28); builds `0x800D3544`
+  (`lui $v0,0x800D; ori $v0,$v0,0x3544` @ `0x29FC`) and **loads** the persistent pair
+  (`lhu $s7,0($v0); lhu $fp,2($v0)` @ `0x2A04/08`); reads episode parameters from the caller's
+  struct (`lw 4($a0)`, `lhu 8/0xa/0xc/0xe($a0)`).
+- **Body:** walks stream records - repeat counter `$t8` (back-edge `bnez $t8, 0x800D30D8` @
+  `0x326C`), each repeat reading record halfwords off the stream base, emitting GPU packets
+  (LWC2/MTC2), accumulating `$s7` from the record's count (`addu $s7,$s7,$t8` in the body) and
+  `$fp` by 2 per record (`addiu $fp,$fp,2` @ `0x3268`), advancing the output pointer; a
+  range-checked record-type dispatch (sign / `< 0x140` bounds on `$t0`-`$t2`, handler `0x800D3308`,
+  default `jr $at`) sits at `0x32B4`+.
+- **Epilogue `0x800D3274`:** **stores** the pair back (`sh $s7,0($v0); sh $fp,2($v0)`), restores,
+  `jr $ra` with `move $v0,$a3` - returns the advanced output pointer.
+
+So `0x800D3544/46` is a **persistent per-episode display-progress accumulator pair** (two
+halfwords), read at entry and written at exit of every builder call. An exhaustive `lui`+`ori`
+scan finds exactly two references module-wide: the prologue load and the epilogue store. Callers
+(`jal` scan - call targets were outside Findings 1-3's data-reference scope): six in-module update
+sites call the builder (`0x800BA3EC`, `0x800BA9C4`, `0x800BAC9C`, `0x800BB240`, `0x800C149C`,
+`0x800D63E4`); a wrapper (`0x800D2980`, five sites) delegates to sub-builders `0x800D2710`/
+`0x800D2828`; the phase handler `0x800D8D78` is reached by `jal` from boot EXE `0x800115AC`,
+confirming the phase-6 callback case. No data-pointer table references any of these (direct `jal`
+only), and the boot EXE text holds no inline `lui`+`ori` reference to them.
+
+### Verdict: no skip write target on this path; the avenue closes
+
+The builder is **display output**, not pacing - the class the empirical tests already condemned:
+
+- The cluster pump (`qa_pump`) proved display-side beat counters run **parallel** to the
+  script-gated critical path; shortening them contributes ~0% to episode duration. `0x800D3544/46`
+  is exactly such a counter - it accumulates display units per record, and the beat machine never
+  reads it (the phase machine's state is `0x80095DD4`; the pair has no EXE-side reader).
+- Writing or pumping the pair would desync the display from the episode's real state without
+  touching its duration - the `qa_ffwd_u` desync lesson in a new location.
+- The episode's **step index is register-resident**: the builder's stream pointer, the repeat
+  counter `$t8`, and the caller's struct walk. No RAM-resident "which step is the episode on" word
+  exists on this path - skip-to-end still lacks a write target, as phase 6 concluded.
+
+**Phase 7 verdict: SHELVE, scope narrowed.** The module question is resolved (BATTLE.X), the step
+code is characterized (per-frame display-list builder + persistent display accumulators), and the
+last open avenue - "deep RE of the script interpreter" - is mapped negative: the interpreter's
+RAM-visible state is display-side, and the pacer (the beat/callback machine, phase 6) is
+register/table-resident with no writable step index. Every avenue named in this document has now
+been tested or characterized: tick pump (desync, `qa_ffwd_u`), all RAM timer shapes (parallel,
+`qa_pump*`/`qa_saw`), static injection (none, Findings 1-3 + sweeps), writer trace
+(harness-blocked), early-out (inert, `qa_earlyout*`), display accumulation (this section -
+output-side, not a pacer). The skip family stays shelved; reviving it would need a mechanism
+outside every mapped path, and none is known.

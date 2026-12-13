@@ -156,7 +156,13 @@ change (gotchas 2026-12-10).
   $v0,$zero,0`) - was tested 2026-12-12 (`qa_earlyout*`, probe + route committed) and is inert:
   all three arms' verdicts are byte-identical (`t0=3414 consumed=true clk_end=0000453c`) and the
   clk column is identical on every sampled F-line; the battle gauges shift mid-window (F2600-4730)
-  and reconverge, so the patched code ran but the wait is not what paces the episode. No safe
+  and reconverge, so the patched code ran but the wait is not what paces the episode. Phase 7
+  (2026-12-13, scoped RE) resolved the last open avenue - the `0x800Dxxxx` step code - as
+  **BATTLE.X** (base `0x800A0000`): the trace region is the cutscene's per-frame display-list
+  builder, and its only persistent per-episode words (`0x800D3544/46`, a halfword accumulator pair
+  read at entry / written at exit of every call) are display-side state the beat machine never
+  reads; the episode step index is register-resident (stream pointer + repeat counter + caller
+  struct walk), so no RAM-resident skip-to-end write target exists on this path. No safe
   acceleration point exists on any mapped path. Verdict and evidence:
   `docs/ffwd-re-findings.md`.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
