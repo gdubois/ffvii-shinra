@@ -66,6 +66,7 @@ section in order; a new entry adds its own line there.
 - [ffwd skip revival phase 7: the step code resolved - display builder, not pacer; avenue closes (2026-12-13)](#ffwd-skip-revival-phase-7-the-step-code-resolved---display-builder-not-pacer-avenue-closes-2026-12-13)
 - [ffwd handler decompilation: corroborates the closure - no RAM-resident step index (2026-12-13)](#ffwd-handler-decompilation-corroborates-the-closure---no-ram-resident-step-index-2026-12-13)
 - [ffwd dispatcher pump: ruled out by mechanism - display-side fields, not episode steps (2026-12-13)](#ffwd-dispatcher-pump-ruled-out-by-mechanism---display-side-fields-not-episode-steps-2026-12-13)
+- [ffwd restart handoff: next step documented - the cutscene script data is the one untraced layer (2026-12-13)](#ffwd-restart-handoff-next-step-documented---the-cutscene-script-data-is-the-one-untraced-layer-2026-12-13)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1960,3 +1961,14 @@ tally. All display-side; none is the episode's beat position - register-resident
 pump advances display machinery, not the script-gated critical path: dead by mechanism, not just by
 analogy. The skip family stays closed; v1.6.2 (limits/counters pause the battle clock) is the
 shipped answer. Evidence: `docs/ffwd-re-findings.md` ("Dispatcher pump - ruled out by mechanism").
+
+## ffwd restart handoff: next step documented - the cutscene script data is the one untraced layer (2026-12-13)
+
+The deep-RE push closed with the verdict "no safe lever" (every mapped path tested or characterized
+negative; the skip family stays shelved, v1.6.2 ships without it). For a fresh start, this records
+the restart handoff in `docs/ffwd-re-findings.md` ("Next step (fresh start)"): the dead ends not to
+re-walk, and the one genuinely untraced layer - the cutscene episode's script DATA (the beat
+schedule blob in the disc containers), which no runtime avenue ever examined. First action: locate +
+decode the script data; if data-driven, prototype a compressed schedule and QA against a legitimate
+limit; if compiled, shelve for good. Exploratory, uncertain payoff - the verdict stands until the
+script data is examined.

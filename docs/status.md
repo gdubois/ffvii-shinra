@@ -168,7 +168,9 @@ change (gotchas 2026-12-10).
   `0x80022BF0-0x80022DE0`): every dispatcher-written field is display-side (`gp+0x214` 0/1 toggle
   feeding a two-buffer ping-pong, `gp+0x94` five-value sub-phase cycle, `gp+0x2A8` wrapping byte
   tally), none is the episode's beat position. No safe acceleration point exists on any mapped
-  path. Verdict and evidence: `docs/ffwd-re-findings.md`.
+  path. Verdict and evidence: `docs/ffwd-re-findings.md`. The restart handoff for a fresh pass is
+  in the findings doc's "Next step (fresh start)" section: the one untraced avenue is the cutscene
+  script data; the feature stays shelved until that is examined.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

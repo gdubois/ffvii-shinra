@@ -1182,4 +1182,48 @@ Windows glob normalization is kept (unrelated).
 Suite green after the pull (112 tools tests). **v1.6.2 (limits/counters pause the battle clock)
 remains the shipped answer.**
 
+## Next step (fresh start, 2026-12-13)
+
+**State at restart.** The deep-RE push is closed. Verdict: **no safe mechanism exists** for
+on-demand ffwd skip/acceleration; every mapped path is tested or characterized negative, and the
+skip family stays shelved (v1.6.2 ships without it). A fresh start should not re-walk the dead ends
+below - each is closed with hardware or static evidence.
+
+**Dead ends (closed - do not re-investigate):**
+- battle-tick pump desyncs the battle (section 1 / `qa_ffwd_u`);
+- every RAM timer shape runs parallel to the script-gated critical path - episode-locked ramps
+  (`0x800F1998`, `0x80062D18`), the cluster beats, the sawtooth beat-duration timer
+  (`0x800F7F04`) (`qa_pump*`, `qa_saw`);
+- no static injection point: the display/sprite writer is runtime-computed - zero built immediates,
+  zero static pointers, all-module reference sweep negative (Findings 1-3 + container/deep sweeps);
+- the writer trace is harness-blocked (`--debugger` freezes the cutscene pre-episode; the JIT
+  cannot hardware-watchpoint);
+- the early-out / delay-helper is inert on hardware (`qa_earlyout*`);
+- the display accumulators, the phase machine and the handlers are display-side; the episode step
+  index is register-resident with no RAM write target, so skip-to-end has nothing to write
+  (Phase 7 + closing note);
+- the dispatcher pump and the ffwd_amp amplifier advance display machinery only, not the
+  script-gated critical path (ruled out by mechanism; ffwd_amp pulled).
+
+**The one genuinely untraced layer: the cutscene script DATA.** Every avenue above attacked the
+*runtime* - the interpreter's code and its RAM-resident state. The script *data* itself, the
+limit-break episode's beat schedule (the durations, holds and beat sequence the interpreter reads),
+has never been located or decoded. The verdict names the hold as living in "the cutscene script's
+register/stack-resident internal timing" - i.e., the interpreter computes it *from* the script. If
+that script is a data blob in the disc containers (`.DAT`/`.LZS`/`.BIN`) rather than compiled into a
+module, patching its durations is a mechanism outside every closed runtime path: it edits the
+cutscene's own schedule without touching the battle clock, so it cannot desync the battle the way
+the tick pump did.
+
+**Concrete first action for the fresh pass.** Locate the limit-break episode's script data in the
+disc containers and decode its format (beat durations, hold lengths, beat sequence). Two outcomes:
+- *Data-driven* (durations live in the blob): prototype a compressed schedule, rebuild, and QA
+  against a legitimate limit-break episode (the user's endgame save + the four-circle recipe,
+  `qa_limitrun3-5`) - the episode must still trigger, complete, and hand back to battle cleanly.
+- *Compiled / not a blob*: this avenue closes too; the feature stays shelved for good.
+
+**Honest risk.** The script format is unknown and the timing may be compiled rather than data. This
+is exploratory with uncertain payoff; the "no safe lever" verdict stands until the script data is
+examined. Budget it as a bounded probe (locate + decode), not a committed build.
+
 
