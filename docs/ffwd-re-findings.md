@@ -1,5 +1,14 @@
 # ffwd skip revival - RE findings (live investigation)
 
+> **USER RULING (2026-12-14): this feature is NEVER to be shelved.** The "shelve / INVESTIGATION
+> CLOSED" disposition in the notes below is overridden. The dead-end evidence stands (every
+> RAM-resident lever is empirically dead; the battle-tick pump desyncs), but shelving is no longer
+> an available outcome: the animation speed-up / skip stays an active work item and the §7 code-hook
+> path is greenlit. Continue toward a working solution; do not re-close as shelved, and document
+> findings as they are made. (The desync-safe bar for *shipping* a hook still applies - an
+> engineering gate, not a reason to shelve.) Record: `docs/history.md` "User ruling: the animation
+> speed-up and skip feature is not shelvable (2026-12-14)".
+>
 > **HANDOFF (2026-12-14): organized fresh-session reference - `docs/ffwd-re-handoff.md`.** That doc
 > synthesizes this chronological log into a single entry point: the verdict, the dead-end evidence
 > map, the RAM/code address maps, the harness constraints, the reproduction toolchain, and the one

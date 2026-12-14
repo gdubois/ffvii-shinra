@@ -95,6 +95,12 @@ card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A
 the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
 change (gotchas 2026-12-10).
 
+- **USER RULING (2026-12-14): the animation speed-up / skip (feature #2) is NEVER shelved.** Every
+  "shelve / closed for good" disposition in these bullets is overridden: the RAM-lever evidence
+  stands, but the feature stays active and the §7 code-hook path (handoff) is greenlit, with
+  findings documented as they are made. Record: history "User ruling: the animation speed-up and
+  skip feature is not shelvable (2026-12-14)".
+
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
   pump was never cleanly observed on hardware - every code hold overlapping the walk killed the
@@ -225,11 +231,12 @@ change (gotchas 2026-12-10).
   `analyze_bit9.py`. Caveat: the bit is RAM-forced, not a natural cast; the hunk base-path
   TA=SPD>>1 remains never-observed (engine init owns the sustained base pair) and is not part of
   the claim.
-- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 shelved and never
-  released, 2026-12-11 - the deep-RE push to revive it closed 2026-12-12, see the ffwd bullets
-  above; #3 dropped by user 2026-12-10, note below):
-  - **#2 Fast-forward hold for limits/summons - SHELVED, never released (qa_ffwd_u proved the
-    pump dead on hardware, 2026-12-11; the deep-RE push to revive it closed 2026-12-12 - see the
+- Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 NEVER shelved per user
+  ruling 2026-12-14 - active, the RAM-lever push is closed but the §7 code-hook path is greenlit,
+  see the ffwd bullets above; #3 dropped by user 2026-12-10, note below):
+  - **#2 Fast-forward hold for limits/summons - ACTIVE, never shelved (user ruling 2026-12-14;
+    qa_ffwd_u proved the RAM pump dead on hardware 2026-12-11 and the RAM-lever push closed
+    2026-12-12, but shelving is forbidden - the §7 code-hook path is the go-forward, see the
     ffwd bullets above).** The 2026-12-10 design record follows; its qa_ffwd26 release gate never
     ran:
     `tools/ffwd_port.py` (edit 5, 91-word cave at 0x800D152C in the asserted-zero padding):

@@ -73,6 +73,7 @@ section in order; a new entry adds its own line there.
 - [r07 release image: Dec 13 experimental overwrite, non-reproducible rebuild, delta-applied recovery (2026-12-14)](#r07-release-image-dec-13-experimental-overwrite-non-reproducible-rebuild-delta-applied-recovery-2026-12-14)
 - [ffwd display-emitter map: the five unmapped builder call sites are stateless per-frame emitters; BATTLE.X half of the §7 hook target closed (2026-12-14)](#ffwd-display-emitter-map-the-five-unmapped-builder-call-sites-are-stateless-per-frame-emitters-battlex-half-of-the-7-hook-target-closed-2026-12-14)
 - [PHASE-E bit-9 landing: the DS/Slow-numb rate claim lands in RAM - tick-rate QA fully closed (2026-12-14)](#phase-e-bit-9-landing-the-dsslow-numb-rate-claim-lands-in-ram---tick-rate-qa-fully-closed-2026-12-14)
+- [User ruling: the animation speed-up and skip feature is not shelvable (2026-12-14)](#user-ruling-the-animation-speed-up-and-skip-feature-is-not-shelvable-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2152,3 +2153,27 @@ item closes; status.md's "DS-rate scaling static-only (Open)" row and the "Remai
 sentence are updated. Fidelity caveat, flagged since the start: the bit is RAM-forced, not a
 natural Death Sentence / Slow-numb cast - the hunk reads the game's own bit, so the recompute path
 is the game's, but no natural cast was sampled. Detail: `work/qa_timerrate/NOTES.md` (addendum 3).
+
+## User ruling: the animation speed-up and skip feature is not shelvable (2026-12-14)
+
+**Decision (user, 2026-12-14).** The L1+R1 animation speed-up / skip feature (queued improvement
+#2; `tools/ffwd_port.py` edit 5 and its successors) is **never to be shelved**. Every prior
+"shelve / INVESTIGATION CLOSED" disposition in `docs/ffwd-re-findings.md`, `docs/ffwd-re-handoff.md`
+and `docs/status.md` is overridden by this ruling. The user has not given up on the feature and
+wants a working solution found. The handoff's former "Honest recommendation: shelve" is withdrawn;
+its §7 code-hook path is now the greenlit go-forward.
+
+**What changes, and what does not.** The dead-end evidence stands unchanged: every RAM-resident
+lever is empirically dead on hardware (battle-tick pump desyncs - `qa_ffwd_u`; the beat cluster,
+sawtooth, script-VM wait counter and builder accumulator pair all pump parallel to the episode -
+`qa_pump*` / `qa_saw` / `qa_waitpump` / `qa_ffwd_acc`), and the display writer is runtime-computed
+with a harness-blocked trace. What changes is the **disposition**: shelving is no longer an
+available outcome. The feature stays an active work item; the §7 code hook into the boot-EXE
+beat/display machine's register-resident step index is greenlit rather than opt-in, and RE work
+continues on it with findings documented as they are made.
+
+**Standing constraint (unchanged).** "Not shelvable" is not "ship anything." The desync-safe
+verification bar still governs any built hook: a legitimate limit episode must still trigger,
+complete, and hand back to battle cleanly (damage numbers shown, menu reopens, no victory
+mid-fight), with the episode visibly shorter. A hook is not shipped as a patch feature without
+hardware proof it is desync-safe. That gate is an engineering requirement, not a reason to shelve.

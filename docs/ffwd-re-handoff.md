@@ -8,12 +8,14 @@
 > and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
 > closed with hardware or static evidence.
 
-**State as of 2026-12-14 (commit `f735ca3`):** INVESTIGATION CLOSED. No safe mechanism exists to
-skip or accelerate the cutscene animations. Every RAM-resident lever is empirically dead on
-hardware. The feature stays **shelved**; **v1.6.2 ships without it**. The only remaining path is a
-code hook into the register-resident beat/display step index — deep, open-ended Ghidra RE with a
-harness-blocked trace and residual desync risk (§7). It is not shippable as a patch feature without
-hardware proof of safety.
+**State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
+RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
+empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
+forbids shelving the animation speed-up / skip.** It stays an active work item; **v1.6.2 ships
+without it** (a fact about the current build, not an abandonment). The go-forward is the §7 code
+hook into the register-resident beat/display step index — deep Ghidra RE, harness-blocked trace,
+residual desync risk — now **greenlit** rather than opt-in. A hook is still not shippable without
+hardware proof of safety (that verification bar stands; it is not a reason to shelve).
 
 ---
 
@@ -376,12 +378,11 @@ d3_junon, control vs hooked, identical state/route/disc) must still **trigger, c
 battle cleanly** (damage numbers shown, menu reopens, no victory mid-fight), with the episode
 visibly shorter/faster. Anything less is the `qa_ffwd_u` failure mode.
 
-**Honest recommendation.** Shelve. The feature is a non-essential convenience, every cheap lever is
-proven dead with evidence, and the sole remaining path is deep, uncertain RE whose result could only
-be verified coarsely. v1.6.2's limits/counters clock-pause already removes the player-visible harm
-(the clock running for minutes). If the user opts into the deep-RE investment anyway, budget it as
-open-ended Ghidra pointer-provenance RE with a coarse-verification playtest gate — and do not ship it
-as a patch feature without hardware proof it is desync-safe.
+**Disposition (user ruling 2026-12-14): do NOT shelve.** The user has ruled the animation speed-up /
+skip is never shelvable and wants a solution found, so the deep-RE investment above is greenlit:
+budget it as open-ended Ghidra pointer-provenance RE with a coarse-verification playtest gate, and
+do not ship it as a patch feature without hardware proof it is desync-safe. The former "shelve"
+recommendation is withdrawn; the dead-end evidence in §3 stands and must not be re-walked.
 
 ---
 
