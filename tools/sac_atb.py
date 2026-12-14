@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
 import cfgwait
 import dmgcap
+import ffwd_amp
 import winfont
 
 from psxkit import codecs, iso
@@ -42,6 +43,7 @@ DATDIR = sys.argv[sys.argv.index("--dat") + 1] if "--dat" in sys.argv else None
 MEMBERDIR = (
     sys.argv[sys.argv.index("--members") + 1] if "--members" in sys.argv else None
 )
+FFWD_AMP = "--ffwd-amp" in sys.argv
 # BATINI.X damage limit (tools/dmgcap.py): the ARMs DMB half the CTBplus archive omits.
 # SymphoniC's PAL Damage Break patch vs a clean PAL BATINI.X = these two immediates.
 # DMGCAP=8 builds a causal-test image (every hit then lands at 8).
@@ -160,6 +162,8 @@ if __name__ == "__main__":
         exe_in = cfgwait.find(tree)
         exe_name = os.path.basename(exe_in)
         exe_out = cfgwait.patch(read_bytes(exe_in))
+        if FFWD_AMP:
+            exe_out = ffwd_amp.patch_exe(exe_out)
         write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
             os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)
@@ -180,6 +184,7 @@ if __name__ == "__main__":
             + (" + R06g text colors" if DATDIR else "")
             + (" + R07 kernel wording" if MEMBERDIR else "")
             + ("" if CAP == 9999 else f" + damage cap {CAP}")
+            + (" + ffwd-amp scratch" if FFWD_AMP else "")
             + f")[Disc {disc}]"
         )
         outpath = os.path.join(OUTDIR, stem + ".bin")

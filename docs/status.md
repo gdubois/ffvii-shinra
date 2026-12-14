@@ -168,9 +168,19 @@ change (gotchas 2026-12-10).
   `0x80022BF0-0x80022DE0`): every dispatcher-written field is display-side (`gp+0x214` 0/1 toggle
   feeding a two-buffer ping-pong, `gp+0x94` five-value sub-phase cycle, `gp+0x2A8` wrapping byte
   tally), none is the episode's beat position. No safe acceleration point exists on any mapped
-  path. Verdict and evidence: `docs/ffwd-re-findings.md`. The restart handoff for a fresh pass is
-  in the findings doc's "Next step (fresh start)" section: the one untraced avenue is the cutscene
-  script data; the feature stays shelved until that is examined.
+  path. Verdict and evidence: `docs/ffwd-re-findings.md`. The script-data avenue - the one untraced
+  layer at the restart handoff - was then located, decoded and pump-tested (2026-12-14,
+  `qa_ffwd_script` + `qa_waitpump`): the episode's cutscene script is a data-driven `f5 NN f4` wait
+  blob, but pinning its wait counter to 0 (holds=0, the extreme of compression) races the script VM
+  ~18x while the episode window and 33/34 episode screenshots stay byte-identical - the display is
+  frame-locked, not script-paced, so patching the blob's durations cannot help either. The display
+  builder's accumulator pair (`0x800D3544/46`) - the last untested RAM lever - was then pump-tested
+  rate-matched (`qa_ffwd_acc`, 2026-12-14): doubling its climb rate moves the episode window zero
+  frames and leaves all 44 episode screenshots byte-identical, so the counter is consumed by neither
+  pacing nor display. **Every RAM-resident lever is now empirically dead**; the only remaining path
+  is a code hook into the beat/display machine (deep, open-ended Ghidra RE, residual desync risk).
+  Feature stays shelved; v1.6.2 ships without it. Detail: `docs/ffwd-re-findings.md` ("Wait-counter
+  pump test", "Accumulator pair pump test").
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

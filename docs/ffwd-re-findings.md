@@ -37,6 +37,38 @@
 > RAM-resident episode step index exists on this path - skip-to-end still lacks a write target.
 > Verdict: shelve, scope narrowed; every avenue in this document is now tested or characterized
 > negative. See the "Phase 7" section.
+>
+> **SCRIPT-BLOB DECODE (2026-12-14, `qa_ffwd_script`): the beat durations are data-driven, and the
+> script VM's wait counter is a RAM injection point `qa_saw` never tested.** The duration loader
+> (op `f5`, `0x800BD248`) reads ONE byte from the script blob into the wait counter (`0x8015184E` +
+> slot); the wait decrementer (op `f4`, `0x800BD29C`) burns it down, moving the script cursor only
+> at zero. The blob is a coherent cutscene script of `f5 NN f4` wait pairs - the durations are
+> patchable data bytes, not compiled. `qa_saw` pumped the sawtooth (`0x800F7F04`, the beat machine's
+> parallel timer), never this wait counter; the "no RAM injection point" verdict does not cover it.
+> See "Script-blob decode".
+>
+> **WAIT-COUNTER PUMP TEST (2026-12-14, `qa_waitpump`): the script VM is NOT the wall-clock pacer -
+> the script-data avenue closes.** Pumping the wait counter (`0x8015184E`) to 0 pins it at zero for
+> the whole episode and races the slot-0 cursor ~18x (0x0c->0x5e in ~50 frames vs ~900 control), yet
+> the episode window is unchanged (F3580->F4510) and 33 of 34 episode screenshots are byte-identical
+> to the control (md5). The display-rebuild path is frame-locked and independent of the script
+> cursor. Since holds=0 is the extreme of duration compression, blob `NN` patching cannot help
+> either. The beat/display machine (register-resident step index, Phase 7) paces the episode. No safe
+> RAM lever remains. See "Wait-counter pump test".
+>
+> **ACCUMULATOR-PAIR PUMP TEST (2026-12-14, `qa_ffwd_acc`): the last RAM lever dies empirically -
+> INVESTIGATION CLOSED.** The display builder's accumulator pair (`0x800D3544/46`, read at entry /
+> written at exit of every `0x800D29D4` call) was rate-matched and pumped inside the episode window
+> (doubling the builder's climb, `+1500`/`+630` per frame). The pump lands and is read back - the
+> pair diverges to ~2600/frame vs the control's ~1500 - yet the episode window moves zero frames
+> (EPEND F4864 in both runs, every MENU/PAUSE transition identical) and all 44 episode screenshots
+> are byte-identical (md5) over real cutscene content. The counter is consumed by neither pacing nor
+> display: a dead-end tally. Together with `qa_waitpump` (script VM races, does not pace), `qa_saw`
+> (parallel sawtooth), `qa_pump*` (parallel ramps) and `qa_ffwd_u` (tick pump desyncs), **every
+> RAM-resident lever is now empirically dead on hardware.** The only remaining path is unchanged -
+> a code hook into the beat/display machine's register-resident step index (runtime-computed writer,
+> harness-blocked trace): deep, open-ended Ghidra RE with residual desync risk. Verdict: shelve;
+> v1.6.2 ships without the skip family. See "Accumulator pair pump test".
 
 **Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
 (tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE
@@ -1182,6 +1214,112 @@ Windows glob normalization is kept (unrelated).
 Suite green after the pull (112 tools tests). **v1.6.2 (limits/counters pause the battle clock)
 remains the shipped answer.**
 
+## Script-VM decode (2026-12-13): the step player is live; its cursor is RAM-resident
+
+A re-decode of the boot-EXE script-step player (`0x800BCB1C`) - the layer the dead-ends list above
+does not cover - confirms it is reachable code and surfaces a RAM-resident write target the
+"register-resident step index" verdict does not reach (that verdict was about the beat machine).
+
+**It is live, with a caller.** `0x800BC870` does `jal 0x800BCB1C` from a driver (`0x800BC81C`) that
+gates on `[0x801590DC]` and loops **idx 0-2**, calling the VM once per slot. So the interpreter runs
+**three script slots**. The `0x1F80` control block is referenced ~20x statically (`lui $*, 0x1f80`
+at `0x800BCB2C` and through the handlers), and a `sawbp2` breakpoint caught the VM's exit region
+(`0x800BE7EC`) executing at runtime with `s5/s6/s7 = 0x1F800004/8/C` live in registers - so this
+code really runs during an episode, using that block.
+
+**Control block `0x1F800020`, not `0x8001F820`.** The prologue (`0x800BCB2C-30`) sets
+`$s2 = 0x1F800020`; `[0x1F800020]` is the episode-active flag, `[0x1F800024]` the script-blob base
+pointer (loaded from a pointer table). The earlier "blob base reads `0x1443006f` (invalid)" was
+reading the wrong address (`0x8001F820`), which is why it looked invalid.
+
+**The cursor is RAM-resident.** Per step the VM reads a u16 script cursor from a table at
+`0x8015184C` (indexed per slot), increments it, fetches the opcode at `[cursor + blob_base]`,
+range-checks `0xD5-0xFF`, and dispatches through the jump table at `0x800A0674`. Out-of-range falls
+to the episode-exit path that clears the active flag.
+
+**Why this matters for the lever.** Phase 7 closed skip-to-end because "the episode step index is
+register-resident with no RAM write target" - but that was the **beat/display machine**
+(`0x8003D828` / `0x8001155C`). This is a **different** system, the script interpreter, and its
+position **is** RAM-resident. Two levers follow from the same decode:
+- *Skip*: advance/jump the cursor (e.g. on a held chord) toward the slot's end marker.
+- *Accelerate*: compress the script blob's own beat durations - the script-DATA avenue the Next
+  step below already names, reached here through the blob-base pointer.
+
+**Caveats - not yet a proven lever.** (1) Unverified whether this VM paces the *limit-break/summon*
+animation specifically; the `sawbp2` hit was frame 57, before the limit menu is reached, so it may
+serve another cutscene class. (2) The `0x1F800000` block is not main RAM; the runtime hit shows it
+in use, but its mapping is unconfirmed. (3) Cursor-skipping script steps risks leaving
+battle/display state inconsistent - the same hazard that shelved the key-skip family. Treat as a
+candidate requiring the legitimate-episode QA (`qa_limitrun3-5`) before any build claim.
+
+## Script-blob decode (2026-12-14): the beat durations are data-driven
+
+The "Script-VM decode" section above named the lever - "compress the script blob's own beat
+durations" - and the Next step asked to decode the blob format. This is that decode. Result: the
+durations are **data-driven single bytes in the script blob**, not compiled. The mechanism is real;
+the wall-clock payoff is not yet measured (see the close).
+
+### The pacing loop: op f5 loads, op f4 paces
+
+Two handlers in the script VM (`0x800BCB1C`, dispatch table `0x800A0674`) form the wait loop:
+
+- **op `f5` -> `0x800BD248` (duration loader).** Reads the script cursor (`0x8015184C` + slot),
+  increments it, loads the byte at `[blob_base + cursor]` into the **wait counter**
+  (`0x8015184E` + slot), returns. One data byte = one hold length.
+- **op `f4` -> `0x800BD29C` (wait decrementer).** While the wait counter is nonzero it decrements
+  it, *undoes* the cursor increment (stalls on the current step), and yields; at zero it falls
+  through to the advance path. The script cursor moves only when the wait reaches zero.
+
+A cutscene step is therefore `[f5][NN][f4 ...]`: `f5` loads the hold, `f4` burns it one frame at a
+time. **The episode's pacing is a countdown of blob-resident bytes.**
+
+### The blob is a coherent script of wait pairs
+
+Dumping the blob region (`0x801a0010-0x801a15a4`, 64 entries off the `0x801A0000` pointer table)
+from the mid-episode RAM dumps shows every blob is a run of `f5 NN f4` pairs interleaved with
+operand opcodes (`e4`/`e5`/`f6`/`ff`/`d4`/`d8` + 4-byte operands). Blob[0] (`0x801a0010`), partial:
+
+```
+... f9 | f5 0a f4 | e4 00 78 05 | d1 fb 1c | f5 1c f4 | e5 00 5a 08 | c8 fb a0 | f6 26 | f5 26 f4 | ff ...
+```
+
+i.e. `f5 0a f4` (hold 10), `f5 1c f4` (hold 28), `f5 26 f4` (hold 38). The `NN` byte is the hold
+length; across the 64 blobs the values are small single bytes (a few to a few dozen frames),
+consistent with per-beat holds. **This is the cutscene's beat schedule, in the clear.**
+
+### The cursor walks the blob during the limit episode
+
+In the `qa_ffwd_script` mine/ run (the four-circle recipe - a *legitimate* limit trigger) the slot-0
+cursor (`0x8015184C`) climbs through the episode window: `0x0c` @F3600 -> `0x18` @F3800 -> `0x51`
+@F4000 -> `0x5d` @F4200-4400 (hold), then resets as the episode ends (~F4600, matching the known
+resume-at-4862). The wait counter (`0x8015184E`) varies in step (`0x04`, `0x0f`, `0x1d`, `0x45`,
+`0x13`). So the VM is live and walking a script blob through the limit episode - strong evidence it
+paces the limit-break animation. Caveat: the `sawbp2` VM hit was frame 57 (pre-limit), so the VM also
+serves other cutscene classes; the slot/type binding to the limit specifically is not yet isolated.
+
+### Correction: `qa_saw` tested the wrong timer
+
+The "RAM CLOSURE" verdict (`qa_saw`, 2026-12-12) pumped the sawtooth beat-duration timer
+(`0x800F7F04`) and concluded "the cutscene timeline has no RAM injection point in any direction."
+But `0x800F7F04` is the **beat/display machine's** timer (the dispatcher/phase system Phase 7
+closed) - it runs parallel to the script-gated path, which is why pumping it did nothing. The script
+VM's wait counter (`0x8015184E`) is a **different** timer, on the critical path (it gates the
+cursor), and was **never pump-tested**. The "no RAM injection point" verdict does not cover it.
+
+### What this opens (and what it does not yet prove)
+
+The durations are patchable data. Two levers follow:
+- **Patch the blob** (disc or RAM): rewrite each `NN` duration byte smaller -> shorter holds ->
+  faster episode. Edits the cutscene's own schedule; never touches the battle clock.
+- **Pump the wait counter** (`0x8015184E` + slot) to 0 while a chord is held -> `f4` advances
+  immediately -> the script runs at max step rate.
+
+Not yet proven: (1) whether patching/pumping shortens the *episode wall-clock* - the visual
+display-rebuild path (section 4) may be an independent bottleneck; (2) the blob's disc source
+(patchable container asset vs RAM-built); (3) the slot/type that binds this VM to the limit break
+specifically. These are the next bounded steps. The mechanism is real; the payoff is not yet
+measured, so the "no safe lever" verdict stands until a QA run shows the episode shortens cleanly.
+
 ## Next step (fresh start, 2026-12-13)
 
 **State at restart.** The deep-RE push is closed. Verdict: **no safe mechanism exists** for
@@ -1215,8 +1353,12 @@ module, patching its durations is a mechanism outside every closed runtime path:
 cutscene's own schedule without touching the battle clock, so it cannot desync the battle the way
 the tick pump did.
 
-**Concrete first action for the fresh pass.** Locate the limit-break episode's script data in the
-disc containers and decode its format (beat durations, hold lengths, beat sequence). Two outcomes:
+**Concrete first action for the fresh pass - UPDATED 2026-12-14.** The script-data format is now
+decoded and **data-driven** (see "Script-blob decode" above): each beat hold is a single `NN` byte
+in an `f5 NN f4` wait pair the VM reads from the blob, and the VM's wait counter (`0x8015184E`) is
+an untested RAM injection point. The remaining action is the *Data-driven* branch: locate the
+blob's disc source (patchable container asset vs RAM-built), prototype a compressed schedule or a
+wait-counter pump, rebuild, and QA against a legitimate limit-break episode. Two outcomes:
 - *Data-driven* (durations live in the blob): prototype a compressed schedule, rebuild, and QA
   against a legitimate limit-break episode (the user's endgame save + the four-circle recipe,
   `qa_limitrun3-5`) - the episode must still trigger, complete, and hand back to battle cleanly.
@@ -1225,5 +1367,86 @@ disc containers and decode its format (beat durations, hold lengths, beat sequen
 **Honest risk.** The script format is unknown and the timing may be compiled rather than data. This
 is exploratory with uncertain payoff; the "no safe lever" verdict stands until the script data is
 examined. Budget it as a bounded probe (locate + decode), not a committed build.
+
+## Wait-counter pump test (2026-12-14, `qa_waitpump`): the script VM races, the display does not - the script-data avenue closes
+
+The "Script-blob decode" section left two unproven levers: patch the blob's `NN` duration bytes, or
+pump the wait counter (`0x8015184E`) to 0. `probe_waitpump` tested the pump branch directly - the
+extreme case of duration compression (every hold -> 0) - against a legitimate limit episode (the
+four-circle recipe on d3_junon; control vs. pump, identical state/route/disc, `route_ffwd_clock`).
+
+**The pump works on the script VM and nowhere else.** With `PUMP=1` the wait counter is pinned at 0
+for the whole episode (`pumped=1501` frames) and the slot-0 cursor (`0x8015184C`) races from 0x0c to
+its end marker 0x5e in ~50 frames (F3580->F3630) versus ~900 frames in the control (F3580->F4490) -
+an ~18x script acceleration. The mechanism is exactly as decoded: `f4` sees 0 and advances the
+cursor immediately.
+
+**But the episode wall-clock does not move, and the animation is byte-identical.** The actor=3
+episode window is F3580->F4510 in both runs (~930 frames). Episode screenshots every 30 frames
+(`ep_f3570`..`ep_f4560`, both dirs) are **byte-identical between control and pump for 33 of 34
+frames** (md5; only the post-episode frame differs, by idle-animation phase). At every frame number
+the two runs render the same pixels: the display plays the same beats at the same frames regardless
+of where the script cursor is.
+
+**Interpretation: the script VM is not the wall-clock pacer.** Racing the cursor to the end (F3630)
+leaves the episode running until F4510 - the script arrives early and sits at its end marker while
+the display keeps playing. The display-rebuild path (section 4) is an independent, frame-locked
+bottleneck, and the beat/display machine that drives it (Phase 7: register-resident step index;
+`qa_saw`: the sawtooth timer runs parallel) is what paces the episode. The script VM's wait counter
+is real and pumpable, but it sits on a parallel setup path, not the critical path.
+
+**Consequence: the script-data avenue closes.** holds=0 (the pump) is the extreme of duration
+compression, so patching the blob's `NN` bytes smaller cannot help either - the milder case of a
+maneuver already shown ineffective. The "one genuinely untraced layer" (the cutscene script DATA) is
+now traced and characterized: it paces the script VM, not the episode wall-clock. Combined with the
+dead-ends list (battle-tick pump desyncs; every RAM timer runs parallel; the display writer is
+runtime-computed with zero static injection points; the writer trace is harness-blocked; the
+beat-machine step index is register-resident), **no safe RAM-resident lever exists.** The feature's
+only remaining path is a code hook into the beat/display machine or the display-rebuild writer to
+advance its frame state faster - deep, open-ended Ghidra RE (the writer is runtime-computed, so no
+static xref reaches it; the hardware trace is harness-blocked) with residual desync risk. Verdict
+stands: shelve.
+
+## Accumulator pair pump test (2026-12-14, `qa_ffwd_acc`): the display builder's counter paces nothing and renders nothing - the last RAM lever dies empirically
+
+Phase 7 characterized `0x800D3544/46` as the display builder's persistent per-episode accumulator
+pair (read at entry / written at exit of every `0x800D29D4` call). An exhaustive `lui`+`ori` scan
+found exactly two references module-wide (prologue load + epilogue store) and no boot-EXE-side
+reader, so the static verdict was "output-side counter: pumping desyncs the display without touching
+the episode duration." That verdict was reasoned from the scan. `qa_ffwd_acc` tests it on hardware -
+the last RAM-resident injection point the findings had characterized but never pump-tested.
+
+**Setup.** `tools/qa/probe_ffwd_acc.lua`; four-circle recipe on d3_junon (r07 Disc 3,
+`route_ffwd_clock`), fresh control + pump pair (identical state/route/disc, both runs exit 0). The
+control reproduced the recorded baseline exactly: cutscene F3576, climax F4535, resume F4864 (EPEND).
+Measured the pair's natural climb inside the episode: `s7` ~1500/frame, `fp` ~630/frame (the
+builder's own per-frame accumulation). The pump arm adds a rate-matched increment per frame in the
+episode window (`+1500` to `s7`, `+630` to `fp` - doubling the builder's climb), stopping at episode
+end so the resumed battle stays clean.
+
+**Result: the pump lands, and nothing consumes it.**
+- *Timing unchanged.* EPEND F4864 in both runs; every MENU/PAUSE transition identical
+  frame-for-frame. Doubling the accumulator's climb rate moves the episode window zero frames.
+- *Display unchanged.* All 44 episode screenshots (`ep_f3570`..`ep_f4860`, every 30 frames) are
+  byte-identical between control and pump (md5) - and they show real cutscene content (the limit
+  energy-sphere over the battle HUD), so the comparison is not vacuous.
+- *The pair diverged.* In the window the pump arm's `s7` climbs ~2600/frame vs the control's ~1500,
+  and matched-frame values differ - the write lands and the builder reads it back (the carry is
+  real). Post-episode the pair freezes at the pump's last value (`00bb8/004ec`) vs the control's
+  game-zeroed `00000/00000`: the pair is per-episode, reset at the episode boundary.
+
+**Interpretation.** The accumulator is the display builder's record tally: the builder loads it,
+accumulates and stores it every frame, but neither the episode's pacing nor its rendered output ever
+consumes the value. It is a dead-end counter - not even "display-side" in the sense of driving
+pixels. This corroborates Phase 7's reasoned verdict ("display-side state the beat machine never
+reads") with hardware evidence and closes the last untested RAM lever.
+
+**Consequence.** Together with `qa_waitpump` (the script VM races but does not pace), `qa_saw`
+(parallel sawtooth), `qa_pump*` (parallel ramps), `qa_ffwd_u` (tick pump desyncs) and the
+zero-static-injection-point sweep, **every RAM-resident lever is now empirically dead on hardware.**
+The verdict stands, with one more closure: shelve. The only remaining path is unchanged - a code
+hook into the beat/display machine's frame-advance code (register-resident step index,
+runtime-computed writer, harness-blocked trace), which is deep, open-ended Ghidra RE with residual
+desync risk.
 
 

@@ -67,6 +67,8 @@ section in order; a new entry adds its own line there.
 - [ffwd handler decompilation: corroborates the closure - no RAM-resident step index (2026-12-13)](#ffwd-handler-decompilation-corroborates-the-closure---no-ram-resident-step-index-2026-12-13)
 - [ffwd dispatcher pump: ruled out by mechanism - display-side fields, not episode steps (2026-12-13)](#ffwd-dispatcher-pump-ruled-out-by-mechanism---display-side-fields-not-episode-steps-2026-12-13)
 - [ffwd restart handoff: next step documented - the cutscene script data is the one untraced layer (2026-12-13)](#ffwd-restart-handoff-next-step-documented---the-cutscene-script-data-is-the-one-untraced-layer-2026-12-13)
+- [ffwd script-data avenue: decode + wait-counter pump - the script VM races, the display does not; avenue closes (2026-12-14)](#ffwd-script-data-avenue-decode--wait-counter-pump---the-script-vm-races-the-display-does-not-avenue-closes-2026-12-14)
+- [ffwd accumulator pair pump: decoupled from timing and display - the last RAM lever dies (2026-12-14)](#ffwd-accumulator-pair-pump-decoupled-from-timing-and-display---the-last-ram-lever-dies-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -1972,3 +1974,71 @@ schedule blob in the disc containers), which no runtime avenue ever examined. Fi
 decode the script data; if data-driven, prototype a compressed schedule and QA against a legitimate
 limit; if compiled, shelve for good. Exploratory, uncertain payoff - the verdict stands until the
 script data is examined.
+
+## ffwd script-data avenue: decode + wait-counter pump - the script VM races, the display does not; avenue closes (2026-12-14)
+
+The restart handoff named the cutscene script DATA as the one genuinely untraced layer. Two decode
+phases (`qa_ffwd_script`, 2026-12-13/14) characterized it, and the empirical pump test closed it.
+
+**Decode.** The boot-EXE script-step player (`0x800BCB1C`; driver `0x800BC81C` loops idx 0-2, one VM
+call per slot) is live during the episode with a RAM-resident slot-0 cursor (`0x8015184C`) and wait
+counter (`0x8015184E`); the blob base reads from the `0x1F800024` control block. The blob
+(`0x801a0010+`) is a coherent cutscene script of `f5 NN f4` wait pairs - op `f5` (`0x800BD248`) loads
+one blob byte (the hold length) into the wait counter, op `f4` (`0x800BD29C`) burns it down and moves
+the cursor only at zero. The durations are data-driven single bytes, not compiled. This corrects the
+`qa_saw` verdict: `0x800F7F04` is the beat machine's *parallel* timer; the wait counter is a
+different timer that had never been pump-tested.
+
+**Pump test (`qa_waitpump`).** The wait counter is the extreme case of duration compression (every
+hold -> 0), so pumping it tests the pump lever and the blob-patch lever at once. Control vs. pump
+(four-circle recipe on d3_junon, identical state/route/disc, `route_ffwd_clock`): with `PUMP=1` the
+wait counter pins at 0 (`pumped=1501`) and the cursor races ~18x (0x0c->0x5e in ~50 frames vs ~900
+control) - but the episode window is unchanged (actor=3, F3580->F4510) and 33 of 34 episode
+screenshots (`ep_f3570`..`ep_f4560`) are byte-identical between the two runs (md5; only the
+post-episode frame differs, by idle-animation phase). The script VM reaches its end marker early and
+sits there while the display keeps playing.
+
+**Verdict.** The script VM paces a parallel setup path, not the episode wall-clock; the display is
+frame-locked, paced by the beat/display machine's register-resident step index (Phase 7). holds=0 is
+the extreme of compression, so patching the blob's `NN` bytes smaller cannot help either. The "one
+genuinely untraced layer" is now traced and negative. With the battle-tick desync (`qa_ffwd_u`),
+every parallel RAM timer (`qa_pump*`, `qa_saw`), the runtime-computed display writer (zero static
+injection points), the harness-blocked writer trace, and the register-resident step index all
+closed, **no safe RAM-resident lever exists.** The only remaining path is a code hook into the
+beat/display machine or the display-rebuild writer to advance its frame state faster - deep,
+open-ended Ghidra RE with residual desync risk. Verdict stands: shelve; v1.6.2 ships without the
+skip family. Detail: `docs/ffwd-re-findings.md` ("Wait-counter pump test").
+
+## ffwd accumulator pair pump: decoupled from timing and display - the last RAM lever dies (2026-12-14)
+
+Phase 7's display-builder accumulator pair (`0x800D3544/46`, read at entry / written at exit of every
+`0x800D29D4` call) was the one RAM-resident injection point the findings had characterized but never
+pump-tested; its "output-side counter" verdict was reasoned from an exhaustive two-reference scan
+(two module-wide refs, no boot-EXE reader). `qa_ffwd_acc` tests it on hardware.
+
+**Setup.** `tools/qa/probe_ffwd_acc.lua`; four-circle recipe on d3_junon (r07 Disc 3,
+`route_ffwd_clock`), fresh control + pump pair (identical state/route/disc, both exit 0). The control
+reproduced the recorded baseline: cutscene F3576, climax F4535, resume F4864. Measured the pair's
+natural climb inside the episode: `s7` ~1500/frame, `fp` ~630/frame (the builder's own per-frame
+accumulation). The pump arm adds rate-matched increments per frame in the episode window (`+1500` to
+`s7`, `+630` to `fp` - doubling the builder's climb), stopping at episode end so the resumed battle
+stays clean.
+
+**Result: the pump lands, and nothing consumes it.** EPEND F4864 in both runs - every MENU/PAUSE
+transition identical frame-for-frame; doubling the climb rate moves the episode window zero frames.
+All 44 episode screenshots (`ep_f3570`..`ep_f4860`, every 30 frames) are byte-identical between the
+runs (md5), and they show real cutscene content (the limit energy-sphere over the battle HUD), so the
+comparison is not vacuous. Yet the pump arm's `s7` climbs ~2600/frame vs the control's ~1500 and
+matched-frame values differ - the write lands and the builder reads it back (the carry is real).
+Post-episode the pair freezes at the pump's last value (`00bb8/004ec`) vs the control's game-zeroed
+`00000/00000`: the pair is per-episode, reset at the episode boundary.
+
+**Verdict.** The accumulator is the display builder's record tally - loaded, accumulated and stored
+every frame, but consumed by neither the episode's pacing nor its rendered output. Not even
+display-side in the sense of driving pixels; a dead-end counter. This corroborates Phase 7's reasoned
+verdict ("display-side state the beat machine never reads") with hardware evidence and closes the last
+untested RAM lever. With `qa_waitpump` (script VM races, does not pace), `qa_saw` (parallel sawtooth),
+`qa_pump*` (parallel ramps), `qa_ffwd_u` (tick pump desyncs) and the zero-static-injection-point
+sweep, **every RAM-resident lever is now empirically dead on hardware.** Verdict stands: shelve; the
+only remaining path is a code hook into the beat/display machine (open-ended Ghidra RE, residual
+desync risk). Detail: `docs/ffwd-re-findings.md` ("Accumulator pair pump test").
