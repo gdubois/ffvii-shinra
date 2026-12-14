@@ -84,6 +84,19 @@
 > a code hook into the beat/display machine's register-resident step index (runtime-computed writer,
 > harness-blocked trace): deep, open-ended Ghidra RE with residual desync risk. Verdict: shelve;
 > v1.6.2 ships without the skip family. See "Accumulator pair pump test".
+>
+> **QA_BEAT + PRE-FLIGHT (2026-12-14, `qa_beat`): supersedes the shelve verdict above.** The
+> "register-resident step index" premise is false: the beat position is the RAM word `0x80095EA8`
+> (gp+0x168), fully mapped (see "Beat machine decode"). But it is **dormant** in the tested episode
+> family: the start path that arms `delta` never runs there, state 2 dwells the whole episode, and
+> forcing the beat word changes nothing (EPEND 4864, 44/44 shots identical across three arms). This
+> episode is paced BATTLE.X-side (`0x800B37EC` start, `0x800D8D78` state-2 handler); the episode-end
+> state=4 writer is pointer-resident and unidentified. The two ranked RAM candidates died pre-flight
+> the same day, without an emulator run: the member bytes +0x19/1A/1B feed a virtual color setter
+> (`0x80043F6C`), and `0x800F1990` is a mirror re-synced from `0x800F8368` (`0x800D90E0`), which has
+> no direct-form writer. What remains is one hardware step: a watchpoint on `0x80095DD4` under
+> `--debugger` in a recipe that tolerates it. Per the user ruling the feature is NOT shelved.
+> See "qa_beat verdict".
 
 **Status: VERDICT reached 2026-12-11; static-scan phase CLOSED 2026-12-11** - the planned mechanism
 (tick pump) is dead and the writer-trace path is blocked by the harness; the user greenlit **static RE

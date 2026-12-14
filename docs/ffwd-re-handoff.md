@@ -12,10 +12,13 @@
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
 forbids shelving the animation speed-up / skip.** It stays an active work item; **v1.6.2 ships
-without it** (a fact about the current build, not an abandonment). The go-forward is the §7 code
-hook into the register-resident beat/display step index — deep Ghidra RE, harness-blocked trace,
-residual desync risk — now **greenlit** rather than opt-in. A hook is still not shippable without
-hardware proof of safety (that verification bar stands; it is not a reason to shelve).
+without it** (a fact about the current build, not an abandonment). The go-forward is the §7 path —
+identify the BATTLE.X-side episode-end writer (watchpoint on `0x80095DD4` under `--debugger` in a
+recipe that tolerates it), then decide the hook — **greenlit** rather than opt-in. The earlier
+"register-resident step index" premise is corrected: the beat position is the RAM word
+`0x80095EA8`, **dormant** in the tested recipe (findings "qa_beat verdict"). A hook is still not
+shippable without hardware proof of safety (that verification bar stands; it is not a reason to
+shelve).
 
 ---
 
@@ -28,12 +31,15 @@ afterward. Originally designed as `tools/ffwd_port.py` "edit 5" (a 91-word cave 
 pump was never cleanly observed; the deep-RE push (2026-12-11 → 2026-12-14) then tried to find a
 *safe* mechanism and closed every avenue.
 
-**Verdict.** The episode's wall-clock is gated by a **frame-locked beat/display machine whose step
-index is register-resident** — it never touches RAM, so there is no address to patch and no counter
-you can pump to shorten it. Every RAM-resident timer, accumulator and script state that was
-candidate-identified runs **parallel** to that critical path: pumping it moves the counter and
+**Verdict (superseded 2026-12-14; open question moved to §7).** The episode's wall-clock was
+attributed to a frame-locked beat/display machine "whose step index is register-resident". That
+premise is corrected: the beat position **is** a RAM word (`0x80095EA8`), but it is **dormant** in
+the tested episode family — its start path never arms the beat loop — and this episode is paced
+BATTLE.X-side. Every RAM-resident timer, accumulator and script state that was
+candidate-identified runs **parallel** to the critical path: pumping it moves the counter and
 leaves the episode byte-identical. The one RAM word that *is* on a shared path — the battle tick —
-**desyncs the battle** when pumped. Conclusion: **no safe skip/accelerate lever exists.**
+**desyncs the battle** when pumped. Conclusion for the shipped build: **no safe skip/accelerate
+lever found yet**; the open question is the BATTLE.X-side episode-end writer (§7).
 
 **What did ship (the real win).** v1.6.2 makes **limits and counters pause the battle clock** during
 their animations (`tools/atb_port.py` edit 4, a 148-byte rewrite of the ATB pause-check at BATTLE.X
@@ -43,8 +49,8 @@ clock while it does. Unit-tested and pinned byte-for-byte in all six images by `
 
 ```mermaid
 flowchart LR
-    subgraph gated["Episode wall-clock — gated by"]
-        BEAT["Beat / display machine<br/>frame-locked, REGISTER-resident step index<br/>dispatcher 0x8003D828 · phase 0x8001155C"]
+    subgraph gated["Episode wall-clock — pacer (corrected 2026-12-14: BATTLE.X-side)"]
+        BEAT["Beat / display machine<br/>RAM word 0x80095EA8, DORMANT in tested recipe<br/>pace lives BATTLE.X-side (0x800B37EC)"]
     end
     subgraph parallel["Run in PARALLEL — not the pacer"]
         VM["Script VM 0x800BCB1C<br/>blob f5 NN f4 · wait 0x8015184E"]
@@ -71,9 +77,12 @@ Three subsystems are easy to confuse. Keep them separate:
    the cutscene clock `0x80051568` and fires the 8 callbacks in table `0x80051548`. The one live
    callback, `0x8001155C`, is a 5-state phase machine reading halfword `0x80095DD4` and
    jump-table-dispatching to per-phase handlers (one calls BATTLE.X `0x800D8D78`). This machine
-   decides *when each beat ends*. Its **episode step index is register-resident** (a stream pointer,
-   a repeat counter, and a caller struct walk inside the BATTLE.X display builder) — there is **no
-   RAM word that says "which step is the episode on."** This is why skip-to-end has no write target.
+   decides *when each beat ends*. Its beat position **is** a RAM word (`0x80095EA8`, gp+0x168; the
+   "register-resident" claim is corrected 2026-12-14, findings "Beat machine decode") — but it is
+   **dormant** in the tested episode family: the start path that arms the beat loop never runs
+   there, so the word is not the skip-to-end write target either. The "stream pointer / repeat
+   counter" story was the BATTLE.X display builder's, which is stateless per-frame output
+   (dead-end #16).
    The BATTLE.X half was completed 2026-12-14: the "caller struct walk" is the party-member
    iteration (stride-`0x74` display structs `0x8015120C`, stride-`0xB9C` state structs `0x80151909`),
    and all five previously unmapped builder call sites are stateless per-frame emitters (§4.2;
@@ -400,7 +409,7 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
 ## 8. Pointers / artifact index
 
 - **`docs/ffwd-re-findings.md`** — the live RE record: full chronological evidence, disassembly
-  listings, every probe's setup and result, the banner revision history. ~1515 lines.
+  listings, every probe's setup and result, the banner revision history. ~1645 lines.
 - **`docs/history.md`** — the phase log; the ffwd entries are `qa_ffwd26` onward through
   `qa_ffwd accumulator pair pump` (2026-12-10 → 2026-12-14). Its TOC block at the top is the one
   maintained region.
@@ -410,10 +419,12 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
   stale-state gotchas cited above).
 - **Commits:** `f735ca3` (investigation CLOSED — every RAM lever empirically dead; v1.6.2 ships
   without it), `bd22ea3` (restart handoff), `d90a7b6` (ffwd_amp pull), `6daaeb8` (handler
-  decompilation), and the 2026-12-14 display-emitter map closeout (subject "ffwd RE:
-  display-emitter map ..."; see `git log --oneline`).
+  decompilation), the 2026-12-14 display-emitter map closeout (subject "ffwd RE:
+  display-emitter map ..."), and the qa_beat verdict + pre-flight closeout (`f558b6d`, `fc62bc7`,
+  `a14e8e4`; see `git log --oneline`).
 - **Shelved modules (records, applied by no build):** `tools/ffwd_port.py`, `tools/ffwd_amp.py`.
-- **Key probes:** `probe_ffwd_acc.lua` (accumulator pump), `probe_ffwd_pump.lua` (cluster pump),
+- **Key probes:** `probe_beatforce.lua` (beat-word force, qa_beat), `probe_ffwd_acc.lua`
+  (accumulator pump), `probe_ffwd_pump.lua` (cluster pump),
   `probe_ffwd_saw.lua` (sawtooth), `probe_earlyout.lua` (delay-helper early-out),
   `probe_ffwd_clock.lua` (wide RAM diff), `probe_limitpause.lua` (the shipped pause confirmation),
   `probe_ffwd_capture_trace.lua` (the writer trace). Routes: `route_ffwd_clock.txt`,

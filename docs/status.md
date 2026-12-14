@@ -201,7 +201,10 @@ change (gotchas 2026-12-10).
   builder call sites and their caller chain shows every one is a stateless per-frame emitter - no
   step index exists anywhere in the display path. Feature stays shelved; v1.6.2 ships without it.
   Detail: `docs/ffwd-re-findings.md` ("Wait-counter pump test", "Accumulator pair pump test",
-  "Display-emitter map").
+  "Display-emitter map"). **Corrected same day (qa_beat + pre-flight, 2026-12-14):** the
+  "register-resident step index" claim in this bullet is false - the beat position is RAM word
+  `0x80095EA8`, dormant in the tested recipe - and "shelved" is withdrawn by the user ruling; see
+  the qa_beat bullet above.
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

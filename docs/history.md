@@ -2200,3 +2200,13 @@ pointer-resident store, statically indistinguishable. Ranked next candidates: wa
 `0x80095DD4` under `--debugger` on the Disc 1 opening-battle recipe (traces fine per handoff §5);
 pump-test the member bytes `[0x801517C0]`+0x19/1A/1B; the gate handshake words. Detail: findings
 "qa_beat verdict"; disassembly `work/ffwd_re_battle_pacer.txt`.
+
+Same session, later: the two ranked follow-up candidates died pre-flight, without an emulator run.
+`0x80043F6C` packs the member bytes +0x19/1A/1B into one RGB word for a virtual color setter (disasm
+`0x80043FBC-0x80043FD8`) - pumping recolors, cannot pace. And `0x800F1990` is a mirror: the sync
+routine `0x800D90B0-0x800D90E8` re-stores `0x800F8368` into it on mismatch (`sw` at `0x800D90E0`),
+and `0x800F8368` has no direct-form writer in EXE or BATTLE.X under an aligned-word xref (lui-imm +
+signed offset, base-agnostic). Address fix in this entry: the gate word is `0x800F8368`
+(`lui 0x8010; lw -0x7C98`); it was first written `0x80088368`. The ranked path reduces to the
+watchpoint on `0x80095DD4` under `--debugger`, Disc 1 opening-battle recipe. Commits `fc62bc7`,
+`a14e8e4`.
