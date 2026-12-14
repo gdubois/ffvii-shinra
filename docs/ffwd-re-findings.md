@@ -1455,4 +1455,59 @@ hook into the beat/display machine's frame-advance code (register-resident step 
 runtime-computed writer, harness-blocked trace), which is deep, open-ended Ghidra RE with residual
 desync risk.
 
+## Display-emitter map (2026-12-14): the five unmapped builder call sites - stateless per-frame emitters
 
+The handoff left five `jal 0x800D29D4` call sites in BATTLE.X uncharacterized (`0x800BA3EC`,
+`0x800BA9C4`, `0x800BAC9C`, `0x800BB240`, `0x800C149C`) and named "the BATTLE.X display builder
+(`0x800D29D4`) and its callers" as the last untraced surface. This session mapped all five plus the
+caller chain above them, statically: function boundaries by backward `jr $ra` scan, callers by
+whole-module `jal` xref + word-reference scan, then per-function disassembly (capstone, LE). No
+emulator run - the question was structural.
+
+**The map.**
+
+- `0x800BA360` - generic record emitter (builder call `0x800BA3EC`; `a0` = sprite/object index).
+  Loads the record-pointer pair `0x801590E8/E4` (index -> pointer; a negative index flips to the
+  alternate base), writes a six-field descriptor into scratchpad `0x1F800320` (+0 pointer, +4 flags
+  = sign<<3 | 0x180, +8 = 0, +0xA = `[0x800F5B74]`, +0xC = 0x20, +0xE = 0), calls the builder with
+  `a1 = [0x801517C0] + 0x70`, `a2 = 0xC`, `a3 = [0x80163C74]`, and stores the return back into
+  `[0x80163C74]` - the display-list chain head.
+- `0x800B9568` - sprite-record TYPE dispatcher, called every frame from the top of the mode
+  dispatcher `0x800B8438` (site `0x800B8440`). Dereferences the current record-pointer pair, reads
+  its type byte, jump-table dispatches (table `0x800A065C`, 6 cases) into ~48 emitter sites
+  (`0x800B965C`-`0x800BA220`), each passing an object index (1, 5, 6, 7, 0xB, ...) to `0x800BA360`.
+- `0x800BA40C` / `0x800BA4C8` - the two party-member walk loops, both called from the party-HUD
+  gate `0x800B83C4`. `0x800BA40C`: members 0-2, state stride `0xB9C` over `0x80151909`; flag bit 1
+  skips the member, calls `0x800C1908(idx)` + `0x800BA598(idx)`, flag bit 7 adds the second layer
+  `0x800BB2A8` + `0x800BB030`. `0x800BA4C8`: members `4 .. [0x800F7E04]+4`, same stride from
+  offset `0x2E70`; renders only members with bit 7 set and bit 1 clear.
+- `0x800B83C4` - per-frame party-HUD gate: `lhu [0x8015120C + i*0x74] & 1` for i = 0..2; any bit
+  set -> (`0x800BA4C8`, `0x800BA40C`) then exit, else (`0x800BA40C`, `0x800BA4C8`).
+- `0x800B8438` - display-mode dispatcher: reads `[0x801635FC]` (decrement when nonzero) and the
+  mode word `[0x80163C7C]` (0-6); absolute-address jump table `0x800A0614`: modes 0/1/6 ->
+  `0x800B84F8`, mode 2 -> `0x800B8498`, modes 3/4/5 -> `0x800B84B8` (contains the party-HUD gate).
+  Called from `0x800B80B0` in `0x800B7FDC`, the display driver, which 17 sites across three scene
+  functions call (`0x800B30E4`, `0x800B33A4`, `0x800B6D6C`); `0x800B6D6C` is reached from the
+  battle-main-loop region (`0x800A3404`, `0x800A4B0C`), the other two have no static BATTLE.X
+  callers.
+- `0x800BA598` - per-member renderer (builder calls `0x800BA9C4`, `0x800BAC9C`): member index ->
+  `a2 = 116*idx`; gate `lhu [0x8015120C + 116*idx] & 0x20`, position/scale halves at
+  `0x80151238/3A/3C` multiplied against the `0x801518EA` array, scratchpad blocks `0x1F800320`/
+  `0x1F800220`, and a call to the texture/palette setup `0x800C14C0` at `0x800BA7AC`.
+- `0x800BB030` - per-member second layer (builder call `0x800BB240`, gated by `[0x80151909+idx] &
+  4`): reads `0x8015190C/D/E`, `0x80151A24`, `0x8010A714 + 64*idx`.
+- `0x800C14C0` -> `0x800C1394` (builder call `0x800C149C`) - per-member texture/palette setup:
+  flag bit 4, palette words `0x801636C4 + 16*idx`, bytes `0x801636BA/BB`, calls `0x800C2150`/
+  `0x800C2000`.
+
+**Verdict: all five call sites are stateless per-frame display emitters.** Every one reads current
+battle/member/sprite state and writes display records into the list at `[0x801517C0]+0x70`
+(chained through `[0x80163C74]`); none holds an episode step, beat position, or frame counter. The
+"caller struct walk" of the handoff §2.1 is now precisely identified: it is the party-member
+iteration (stride-`0x74` display structs at `0x8015120C`, stride-`0xB9C` state structs at
+`0x80151909`) - member-by-member, not beat-by-beat.
+
+This corroborates dead-end #11 (the accumulator tally), the handler decompilation and the script-VM
+decode from a fourth angle, and completes the BATTLE.X half of the §7 hook target: there is no
+frame-advance site on the display side to hook. The remaining unknown is unchanged and unchanged
+in kind - the boot-EXE phase machine's register-resident beat position.

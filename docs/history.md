@@ -71,6 +71,7 @@ section in order; a new entry adds its own line there.
 - [ffwd accumulator pair pump: decoupled from timing and display - the last RAM lever dies (2026-12-14)](#ffwd-accumulator-pair-pump-decoupled-from-timing-and-display---the-last-ram-lever-dies-2026-12-14)
 - [ffwd RE handoff: organized reference for the shelved animation-skip investigation (2026-12-14)](#ffwd-re-handoff-organized-reference-for-the-shelved-animation-skip-investigation-2026-12-14)
 - [r07 release image: Dec 13 experimental overwrite, non-reproducible rebuild, delta-applied recovery (2026-12-14)](#r07-release-image-dec-13-experimental-overwrite-non-reproducible-rebuild-delta-applied-recovery-2026-12-14)
+- [ffwd display-emitter map: the five unmapped builder call sites are stateless per-frame emitters; BATTLE.X half of the §7 hook target closed (2026-12-14)](#ffwd-display-emitter-map-the-five-unmapped-builder-call-sites-are-stateless-per-frame-emitters-battlex-half-of-the-7-hook-target-closed-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2082,3 +2083,35 @@ release folder. Gates after: `verify_final` 15 OK, `check_release` 0 mismatches,
 6/6 round-trips ok (under WSL python3 - the ELF xdelta3 does not run from Windows Python). The
 scratch rebuild was removed; the Dec 13 experimental image is gone (its hook family is documented
 dead end territory - `docs/ffwd-re-handoff.md`).
+
+## ffwd display-emitter map: the five unmapped builder call sites are stateless per-frame emitters; BATTLE.X half of the §7 hook target closed (2026-12-14)
+
+The handoff named "the BATTLE.X display builder (`0x800D29D4`) and its callers" as the last untraced
+surface, and five of its builder call sites had never been characterized (`0x800BA3EC`,
+`0x800BA9C4`, `0x800BAC9C`, `0x800BB240`, `0x800C149C`). This session mapped all five plus the
+caller chain above them, statically (capstone: backward `jr $ra` boundary scan, whole-module `jal`
+xref + word-ref scan, per-function disassembly). No emulator run was needed - the question was
+structural, and the answer closes the BATTLE.X half of the §7 hook target.
+
+**Result.** Every one of the five is a stateless per-frame display emitter: `0x800BA360` (generic
+record emitter, called from ~48 sites in the sprite-record type dispatcher `0x800B9568`),
+`0x800BA598` (per-member renderer, two builder calls), `0x800BB030` (per-member second layer),
+`0x800C1394` (texture/palette record emitter, called from `0x800C14C0`). They read current
+battle/member/sprite state - the party-member walks (stride `0x74` over `0x8015120C`, stride `0xB9C`
+over `0x80151909`, gated by per-member flag bits) and the sprite-record type dispatch - and write
+display records into the list at `[0x801517C0]+0x70`, chained through `[0x80163C74]`. Above them:
+the party-HUD gate `0x800B83C4`, the display-mode dispatcher `0x800B8438` (mode word
+`[0x80163C7C]`, jump table `0x800A0614`), the display driver `0x800B7FDC` (17 sites from scene
+functions `0x800B30E4`/`0x800B33A4`/`0x800B6D6C`), the last reached from the battle-main-loop
+region (`0x800A3404`/`0x800A4B0C`).
+
+**No episode step, beat position, or frame counter exists anywhere in this chain.** The "caller
+struct walk" the handoff attributed to the display builder is member-by-member iteration, not
+beat-by-beat. This corroborates dead-end #11 (the accumulator tally), the handler decompilation and
+the script-VM decode from a fourth angle.
+
+**Consequence.** There is no frame-advance site on the display side to hook, and the display output
+path is now fully mapped (base `[0x801517C0]+0x70`, chain `[0x80163C74]`). The remaining path is
+unchanged and unchanged in kind - the boot-EXE phase machine's register-resident beat position -
+deep, open-ended Ghidra RE, coarse verification only, residual desync risk. Verdict stands: shelve.
+Detail: `docs/ffwd-re-findings.md` ("Display-emitter map"); handoff §2.1/§3 #16/§4/§7 updated.

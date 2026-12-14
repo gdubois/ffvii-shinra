@@ -179,8 +179,11 @@ change (gotchas 2026-12-10).
   frames and leaves all 44 episode screenshots byte-identical, so the counter is consumed by neither
   pacing nor display. **Every RAM-resident lever is now empirically dead**; the only remaining path
   is a code hook into the beat/display machine (deep, open-ended Ghidra RE, residual desync risk).
-  Feature stays shelved; v1.6.2 ships without it. Detail: `docs/ffwd-re-findings.md` ("Wait-counter
-  pump test", "Accumulator pair pump test").
+  The BATTLE.X half of that path closed 2026-12-14: a static map of the five unmapped display
+  builder call sites and their caller chain shows every one is a stateless per-frame emitter - no
+  step index exists anywhere in the display path. Feature stays shelved; v1.6.2 ships without it.
+  Detail: `docs/ffwd-re-findings.md` ("Wait-counter pump test", "Accumulator pair pump test",
+  "Display-emitter map").
 - The visual gate for speaker-name color is the user's playtest: no scripted route triggers a field
   dialog box from a cold boot (the reactor-dialog route's blue frames are the battle menu), so
   headless QA cannot show a name at all.

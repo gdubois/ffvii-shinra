@@ -72,6 +72,10 @@ Three subsystems are easy to confuse. Keep them separate:
    decides *when each beat ends*. Its **episode step index is register-resident** (a stream pointer,
    a repeat counter, and a caller struct walk inside the BATTLE.X display builder) — there is **no
    RAM word that says "which step is the episode on."** This is why skip-to-end has no write target.
+   The BATTLE.X half was completed 2026-12-14: the "caller struct walk" is the party-member
+   iteration (stride-`0x74` display structs `0x8015120C`, stride-`0xB9C` state structs `0x80151909`),
+   and all five previously unmapped builder call sites are stateless per-frame emitters (§4.2;
+   findings "Display-emitter map"; dead-end #16).
 
 2. **The cutscene script VM (a parallel setup path).** A script interpreter at `0x800BCB1C` walks a
    data blob of `f5 NN f4` wait pairs (op `f5` = `0x800BD248` loads one duration byte into the wait
@@ -121,6 +125,7 @@ emulator run or a Ghidra session re-opening it. Addresses are the injection poin
 | 13 | Script-blob duration bytes | blob `f5 NN f4` | implied by #12 | **NO PAYOFF** | holds=0 (#12) is the extreme of duration compression; a milder `NN` patch is a maneuver already shown ineffective. |
 | 14 | Dispatcher / phase pump | `0x8003D828` / `0x8001155C` | mechanism ruling (disasm `0x80022BF0–DE0`) | **DISPLAY-SIDE** | Every dispatcher-written field is display/sub-phase (`gp+0x214` 0/1 toggle, `gp+0x94` 5-value cycle, `gp+0x2A8` wrapping byte); none is the episode beat position. |
 | 15 | ffwd_amp dispatcher amplifier | cave on `0x8003D828` | `qa_ffwd_amp` + mechanism | **DEAD, PULLED** | Empirically no acceleration (limit never triggered in any arm); mechanistically amplifies exactly the dispatcher #14 condemns. Module stays committed as a record; build applies no edit 6. |
+| 16 | Display-emitter caller chain | builder call sites `0x800BA3EC`/`0x800BA9C4`/`0x800BAC9C`/`0x800BB240`/`0x800C149C` | static map 2026-12-14 | **STATELESS EMITTERS** | All five mapped to per-frame member/sprite emitters reading current battle state and writing the display list at `[0x801517C0]+0x70` (chained via `[0x80163C74]`); none holds an episode step or frame counter. The BATTLE.X half of §7 is closed. |
 
 **Also closed (structural, no single injection point):** the writers' caller chain (drawer
 `0x80026F44`, display driver `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter
@@ -164,6 +169,9 @@ display counters — all display-side.
 | `0x8015184C` / `0x8015184E` | script cursor / wait counter (per slot) | Script VM state, 3 slots. Wait counter pumpable but parallel (#12). |
 | `0x1F800020` / `0x1F800024` | script control block | Episode-active flag / blob-base pointer. Not main RAM; mapping unconfirmed. |
 | `0x801A0000` | script-blob pointer table | 64 entries; blobs are coherent `f5 NN f4` scripts. |
+| `0x80163C7C` | display-mode word (0-6) | Read by mode dispatcher `0x800B8438` (jump table `0x800A0614`). Battle display mode; not episode state. |
+| `0x80163C74` | display-list chain head | Builder return stored here after every emitter call; feeds the next call's `a3`. |
+| `0x8015120C` / `0x80151909` | member display / state structs | Stride `0x74` / `0xB9C`; the per-member walk arrays of the display emitters (findings "Display-emitter map"). |
 | `0x800F3896` / `0x800F7DE8` / `0x800F7DAA` | menu / pause / mode words | Battle-state words the QA probes log every frame. |
 
 ### 4.2 Code map
@@ -183,7 +191,14 @@ display counters — all display-side.
 | `0x80026F44` | boot exe | Drawer: record-list renderer, 43 call sites. Advances nothing. |
 | `0x800BCB1C` | boot exe | Script-VM step player (3 slots; dispatch table `0x800A0674`). |
 | `0x800BD248` / `0x800BD29C` | boot exe | Op `f5` duration loader / op `f4` wait decrementer. |
-| `0x800D29D4` | BATTLE.X | Per-frame display-list builder (prologue load `0x800D2A04/08`, epilogue store `0x800D3274`). |
+| `0x800D29D4` | BATTLE.X | Per-frame display-list builder (prologue load `0x800D2A04/08`, epilogue store `0x800D3274`). Writes the list at `[0x801517C0]+0x70`, chained via `[0x80163C74]`. |
+| `0x800BA360` | BATTLE.X | Generic record emitter (builder call `0x800BA3EC`): scratchpad `0x1F800320` descriptor -> builder; ~48 dispatch sites in `0x800B9568`. |
+| `0x800B9568` | BATTLE.X | Sprite-record type dispatcher (table `0x800A065C`); called every frame from `0x800B8438`. |
+| `0x800B8438` | BATTLE.X | Display-mode dispatcher: mode word `[0x80163C7C]`, absolute jump table `0x800A0614`. |
+| `0x800B83C4` | BATTLE.X | Party-HUD gate; calls the member walks `0x800BA40C` (members 0-2) / `0x800BA4C8` (members 4..N+3). |
+| `0x800BA598` / `0x800BB030` | BATTLE.X | Per-member renderers (three of the five builder call sites); flag-gated layers. |
+| `0x800C14C0` -> `0x800C1394` | BATTLE.X | Per-member texture/palette setup -> builder call `0x800C149C`. |
+| `0x800B7FDC` | BATTLE.X | Display driver; 17 call sites from scene functions `0x800B30E4`/`0x800B33A4`/`0x800B6D6C` (last reached from `0x800A3404`/`0x800A4B0C`). |
 | `0x800D8D78` | BATTLE.X | Phase handler reached by `jal` from boot exe `0x800115AC`. |
 | `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
 
@@ -334,9 +349,11 @@ If a future session genuinely wants to revive the feature, this is the whole of 
 is **not a small job**:
 
 **Target.** A code hook into the beat/display machine's **register-resident step index** — the
-frame-advance code that says "move the episode to the next beat/frame." Concretely: the BATTLE.X
-display builder (`0x800D29D4`) and its callers, or the boot-EXE phase handlers, advanced faster (or
-jumped to the end state) on a held chord.
+frame-advance code that says "move the episode to the next beat/frame." Concretely: the boot-EXE
+phase handlers, advanced faster (or jumped to the end state) on a held chord. The BATTLE.X half is
+no longer a candidate: the 2026-12-14 map (findings "Display-emitter map"; §3 #16) shows every
+builder caller is a stateless per-frame emitter, and the display output path is now fully known
+(`[0x801517C0]+0x70`, chained via `[0x80163C74]`) — output, not pacing.
 
 **Why it is hard.**
 - The step index is **register-resident** — there is no RAM word to write, so the hook must be baked
@@ -371,7 +388,7 @@ as a patch feature without hardware proof it is desync-safe.
 ## 8. Pointers / artifact index
 
 - **`docs/ffwd-re-findings.md`** — the live RE record: full chronological evidence, disassembly
-  listings, every probe's setup and result, the banner revision history. ~1450 lines.
+  listings, every probe's setup and result, the banner revision history. ~1515 lines.
 - **`docs/history.md`** — the phase log; the ffwd entries are `qa_ffwd26` onward through
   `qa_ffwd accumulator pair pump` (2026-12-10 → 2026-12-14). Its TOC block at the top is the one
   maintained region.
@@ -381,7 +398,8 @@ as a patch feature without hardware proof it is desync-safe.
   stale-state gotchas cited above).
 - **Commits:** `f735ca3` (investigation CLOSED — every RAM lever empirically dead; v1.6.2 ships
   without it), `bd22ea3` (restart handoff), `d90a7b6` (ffwd_amp pull), `6daaeb8` (handler
-  decompilation).
+  decompilation), and the 2026-12-14 display-emitter map closeout (subject "ffwd RE:
+  display-emitter map ..."; see `git log --oneline`).
 - **Shelved modules (records, applied by no build):** `tools/ffwd_port.py`, `tools/ffwd_amp.py`.
 - **Key probes:** `probe_ffwd_acc.lua` (accumulator pump), `probe_ffwd_pump.lua` (cluster pump),
   `probe_ffwd_saw.lua` (sawtooth), `probe_earlyout.lua` (delay-helper early-out),
