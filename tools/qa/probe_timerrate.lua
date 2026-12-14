@@ -5,6 +5,10 @@
 --   after Phase A reveals the config->speed-modifier mapping).
 -- PHASE=C (input-byte sweep): pokes the SPD input byte 0x8009D7BC every frame
 --   (--var SPD_X=0|128|254) and samples the consumption chain per battle frame.
+-- PHASE=E (bit-9 landing): PHASE-C's SPD control + forcing status-word bit 9
+--   (0x200, the hunk's DS/Slow-numb branch) on e0; waits for the SIDE-flip
+--   recompute event and samples the landing. One run per setting (SPD is
+--   computed from x only at battle init): --var SPD_X=<0|128|254>.
 --
 -- Anchors (from static analysis of BATTLE.X @ 0x800A0000, work/qa_timerrate/engine_disasm.txt):
 --   status word SW[e]   = word  @ 0x800F83E0 + 104*e   (hunk fn 0x800AE954 reads it)
@@ -337,5 +341,112 @@ if PHASE == "D" then
         rd32(0x800F83E0), rd16(HEAD + 68 + 0xA),
         rd16(HEAD + 68 * 4), rd16(HEAD + 68 * 4 + 0xA), total, canary))
     end
+  end))
+end
+
+-- PHASE=E (bit-9 landing test). The hunk fn 0x800AE954 recomputes a triple
+--   only on battle events (SIDE flips - runB showed e0's triple recompute on
+--   every side change, ~4 frames apart in the opening battle), reading SPD and
+--   SW at run time. Decoded patched paths (delay slots 0xEA04/0xEA14 execute
+--   on both arms): bit9 set -> (T0,T2,TA) = (SPD, delta, SPD>>1); base ->
+--   (2*SPD, delta, SPD); Haste (bit 8) -> (3*SPD, delta, (3*SPD)>>1).
+--   Sequence per run: base window (30 f, bit kept clear, record the base
+--   triple) -> force bit9 every frame -> wait for the triple to change (LAND)
+--   -> hold 60 f -> clear -> wait for the base return (RETURN). NOLAND after
+--   120 f keeps poking up to 240 f (LAND-LATE) before GIVEUP.
+--   Predicted landing: T0=SPD, TA=SPD>>1; TA vs retail const 34 gives the
+--   module's claimed ratios SPD/68 = 4.00x/1.32x/0.79x at SPD 273/91/54.
+if PHASE == "E" then
+  local BC, SPD, DIV, MODE, SIDE = 0x8009D7BC, 0x800F7DA6, 0x800F7DA8,
+    0x800F7DAA, 0x800F499C
+  local TRI, SWB, TC = 0x800F5BB8, 0x800F83E0, 0x800F49A0
+  local X = SPD_X or 128
+  local ENEMY, CTRL = 0, 4
+  local B9 = 0x200
+  local function wr8(a, v) mem[a - 0x80000000] = v end
+  local function wr32(a, v) w[math.floor((a - 0x80000000) / 4)] = v end
+  wr8(BC, X)
+  local mcount, phase, battleF, gone = 0, "wait", 0, 0
+  local step, stepF = "base", 0
+  local baseT0, baseTA, landF = 0, 0, 0
+  L.on_frame(L.safe(function(n)
+    wr8(BC, X)
+    local m = rd16(MODE)
+    if phase == "wait" then
+      if m == 2 or m == 3 then mcount = mcount + 1 else mcount = 0 end
+      if mcount >= 5 then
+        phase = "run"; battleF = n; stepF = n
+        L.log(string.format("E BATTLE f=%d X=%d BC=%02X SPD=%04X DIV=%04X MODE=%d",
+          n, X, mem[BC - 0x80000000], rd16(SPD), rd16(DIV), m))
+      end
+      return
+    end
+    if phase == "done" then return end
+    if m ~= 2 and m ~= 3 then gone = gone + 1 else gone = 0 end
+    if n - battleF > 700 or gone > 60 then
+      L.log(string.format("E END f=%d X=%d landF=%d step=%s", n, X, landF, step))
+      phase = "done"; return
+    end
+    local eb = SWB + 104 * ENEMY
+    local t0 = rd16(TRI + 68 * ENEMY)
+    local t2 = rd16(TRI + 68 * ENEMY + 2)
+    local ta = rd16(TRI + 68 * ENEMY + 0xA)
+    local sw = rd32(eb)
+    if step == "base" then
+      if sw & B9 ~= 0 then wr32(eb, sw & ~B9) end
+      if n - stepF >= 30 then
+        baseT0, baseTA = t0, ta
+        step = "on"; stepF = n
+        L.log(string.format("E BASE f=%d T0=%04X T2=%04X TA=%04X SW=%08X SPD=%04X -> forcing bit9",
+          n, t0, t2, ta, sw, rd16(SPD)))
+      end
+    elseif step == "on" then
+      wr32(eb, rd32(eb) | B9)
+      if t0 ~= baseT0 or ta ~= baseTA then
+        landF = n; step = "landed"; stepF = n
+        L.log(string.format(("E LAND f=%d T0=%04X T2=%04X TA=%04X SW=%08X SIDE=%d " ..
+          "(base T0=%04X TA=%04X SPD=%04X; predict T0=%04X TA=%04X)"),
+          n, t0, t2, ta, rd32(eb), rd16(SIDE), baseT0, baseTA, rd16(SPD),
+          rd16(SPD), math.floor(rd16(SPD) / 2)))
+      elseif n - stepF > 120 then
+        step = "noland"; stepF = n
+        L.log(string.format("E NOLAND f=%d T0=%04X TA=%04X SW=%08X", n, t0, ta, rd32(eb)))
+      end
+    elseif step == "landed" then
+      wr32(eb, rd32(eb) | B9)
+      if n - stepF >= 60 then
+        step = "off"; stepF = n
+        L.log(string.format("E CLEAR f=%d T0=%04X TA=%04X", n, t0, ta))
+      end
+    elseif step == "noland" then
+      wr32(eb, rd32(eb) | B9)
+      if t0 ~= baseT0 or ta ~= baseTA then
+        landF = n; step = "landed"; stepF = n
+        L.log(string.format("E LAND-LATE f=%d T0=%04X T2=%04X TA=%04X SW=%08X", n, t0, t2, ta, rd32(eb)))
+      elseif n - stepF > 240 then
+        step = "giveup"; stepF = n
+        L.log(string.format("E GIVEUP f=%d T0=%04X TA=%04X SW=%08X", n, t0, ta, rd32(eb)))
+      end
+    elseif step == "off" then
+      wr32(eb, rd32(eb) & ~B9)
+      if t0 == baseT0 and ta == baseTA then
+        step = "returned"; stepF = n
+        L.log(string.format("E RETURN f=%d T0=%04X TA=%04X (base restored)", n, t0, ta))
+      elseif n - stepF > 120 then
+        step = "noreturn"; stepF = n
+        L.log(string.format("E NORETURN f=%d T0=%04X TA=%04X SW=%08X", n, t0, ta, rd32(eb)))
+      end
+    end
+    if (step == "returned" or step == "giveup" or step == "noreturn")
+        and n - stepF > 30 then
+      L.log(string.format("E END f=%d X=%d landF=%d", n, X, landF))
+      phase = "done"; return
+    end
+    L.log(string.format(("E %s f=%d SPD=%04X SIDE=%d TC=%08X " ..
+      "e0:T0=%04X T2=%04X TA=%04X SW=%08X e4:T0=%04X TA=%04X GB0=%08X GB1=%08X"),
+      step, n, rd16(SPD), rd16(SIDE), rd32(TC + 4 * rd16(SIDE)),
+      t0, t2, ta, rd32(eb),
+      rd16(TRI + 68 * CTRL), rd16(TRI + 68 * CTRL + 0xA),
+      rd32(0x800F49F8 + 4 * ENEMY), rd32(0x800F49F8 + 40 + 4 * ENEMY)))
   end))
 end

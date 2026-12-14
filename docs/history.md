@@ -72,6 +72,7 @@ section in order; a new entry adds its own line there.
 - [ffwd RE handoff: organized reference for the shelved animation-skip investigation (2026-12-14)](#ffwd-re-handoff-organized-reference-for-the-shelved-animation-skip-investigation-2026-12-14)
 - [r07 release image: Dec 13 experimental overwrite, non-reproducible rebuild, delta-applied recovery (2026-12-14)](#r07-release-image-dec-13-experimental-overwrite-non-reproducible-rebuild-delta-applied-recovery-2026-12-14)
 - [ffwd display-emitter map: the five unmapped builder call sites are stateless per-frame emitters; BATTLE.X half of the §7 hook target closed (2026-12-14)](#ffwd-display-emitter-map-the-five-unmapped-builder-call-sites-are-stateless-per-frame-emitters-battlex-half-of-the-7-hook-target-closed-2026-12-14)
+- [PHASE-E bit-9 landing: the DS/Slow-numb rate claim lands in RAM - tick-rate QA fully closed (2026-12-14)](#phase-e-bit-9-landing-the-dsslow-numb-rate-claim-lands-in-ram---tick-rate-qa-fully-closed-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2115,3 +2116,39 @@ path is now fully mapped (base `[0x801517C0]+0x70`, chain `[0x80163C74]`). The r
 unchanged and unchanged in kind - the boot-EXE phase machine's register-resident beat position -
 deep, open-ended Ghidra RE, coarse verification only, residual desync risk. Verdict stands: shelve.
 Detail: `docs/ffwd-re-findings.md` ("Display-emitter map"); handoff §2.1/§3 #16/§4/§7 updated.
+
+## PHASE-E bit-9 landing: the DS/Slow-numb rate claim lands in RAM - tick-rate QA fully closed (2026-12-14)
+
+The last open item of the timer-rate QA: the hunk's Death Sentence / Slow-numb branch (`$s3 =
+SPD>>1` at 0xEA04) had never been observed landing - sustained and haste-off TA both read the
+engine's SPD, never SPD>>1 (NOTES addendum 2). PHASE-E (`tools/qa/probe_timerrate.lua` PHASE=E;
+runner `tools/qa/run_bit9sweep.sh`; analyzer `work/qa_timerrate/analyze_bit9.py`) forces
+status-word bit 9 (0x200 - the hunk's DS/Slow-numb gate, decoded from the patched image: the dead
+gate is `(SW | state-forced) & 0x401`, bit 9 selects `(SPD, delta, SPD>>1)`) on e0 every frame and
+samples the triple through the recompute events. Three runs (SPD_X 0/128/254 -> SPD 273/91/54),
+disc-1 opening-battle route, all exit 0, ~135 s each (first runs on the Windows-native
+`tools/pcsx/pcsx-redux.exe` harness path; the runner falls back to it when the WSL extraction is
+absent).
+
+**Result.** Landing prediction HIT at every setting, on the identical frame (f=18264 - the first
+SIDE flip after the battle clock starts; the clock is frozen through the intro, then advances
++SPD/frame and flips SIDE every 4 frames): base pairs (546,273)/(182,91)/(108,54) = (2*SPD, SPD)
+exact; landings (273,136)/(91,45)/(54,27) = (SPD, SPD>>1) exact. The rate claim lands as gauge
+accumulation, live: the acting side's gauge word (0x800F49F8+40*SIDE+4*e) adds TA per running
+frame and resets on the flip - E0 raw 273/frame before landing, 136/frame after (f=18261-63:
+111/222/333; f=18265+: 88/110/198); E128 91 -> 45/frame. TA vs the retail $s3 constant 34:
+4.00x / 1.32x / 0.79x - the module's claimed 4x / 1.34x / 0.79x (1.34 = 91/68 untruncated; the
+measured TA is the truncated 45). Forcing the bit during the intro changes nothing (NOLAND 121 f,
+bit verifiably set): recompute is event-driven only. Clearing does not instantly restore: E0/E254
+returned to the engine base pair on the next flip (546/273, 108/54 - engine values, never the
+hunk base-path SPD>>1, consistent with addendum 2); E128's wheel entered a wait (SIDE=0 for 121 f
+while TC ran and the gauge kept the latched +45/frame) and the stale (91,45) persisted. e4 (bit
+never forced) stayed (182,91) through e0's landing - its recompute at the same flip takes the
+base path and is value-identical.
+
+**Verdict.** The v1.6.0 timer/Haste rebalance is now fully empirical: Haste 1.5x (runB),
+per-speed T0=2*SPD (PHASE-C), DS/Slow-numb rate at all three settings (PHASE-E). The tick-rate QA
+item closes; status.md's "DS-rate scaling static-only (Open)" row and the "Remaining open"
+sentence are updated. Fidelity caveat, flagged since the start: the bit is RAM-forced, not a
+natural Death Sentence / Slow-numb cast - the hunk reads the game's own bit, so the recompute path
+is the game's, but no natural cast was sampled. Detail: `work/qa_timerrate/NOTES.md` (addendum 3).

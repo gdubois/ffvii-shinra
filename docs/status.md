@@ -18,9 +18,10 @@ the full stack: **v1.6.1's Wait-by-default** (a new game starts on Wait: `tools/
 the boot exe's config-default immediate 0x41 -> 0x81, so the mode word is 2 from the first battle;
 Options -> ATB mode still toggles, existing saves untouched - proven headless, `work/qa_cfgwait_a`),
 **v1.6.0's timer/Haste rebalance** (Haste speeds status timers 1.5x not 2x, Death Sentence /
-Slow-numb tick with Battle Speed - 4x / 1.34x / 0.79x on the three settings; Haste 1.5x confirmed
-empirically, `work/qa_timerrate`), and **v1.5.0's CTB Wait fix** (in Wait mode the clock stops
-while any menu is open, including the main command menu - user playtest 2026-12-08). The user asked
+Slow-numb tick with Battle Speed - 4x / 1.34x / 0.79x on the three settings; Haste 1.5x +
+DS-rate landing confirmed empirically, `work/qa_timerrate`), and **v1.5.0's CTB Wait fix** (in
+Wait mode the clock stops while any menu is open, including the main command menu - user
+playtest 2026-12-08). The user asked
 to port as much of RoSoDude's "Comprehensive ATB Enhancement" / CTB Wait Plus as lands cleanly on
 SAC; triage (`work/atb_triage.py`) classifies every hunk. `tools/atb_port.py` `patch_engine` is
 the single source of truth for all four engine edits (0x1B4 Wait retarget, 0xEA04 timer/Haste
@@ -49,7 +50,7 @@ What ships, how each piece is pinned, and how far the proof goes. Mechanism deta
 |---|---|---|---|
 | CTB Wait: the clock freezes while any menu is open | BATTLE.X edits 1+3 (0x1B4 retarget, 0x3870 even-mode gate), `tools/atb_port.py` | `verify_final` engine pin; `test_atb_port` | user playtest; menu-hold route + `flow_check` PAUSED verdict |
 | Wait-by-default for a new game | boot exe config default 0x41 -> 0x81, `tools/cfgwait.py` | `verify_final` (boot exe) | headless run `work/qa_cfgwait_a` |
-| Haste 1.5x; Death Sentence / Slow-numb ticks with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x + per-speed gauge increment empirical (`work/qa_timerrate`); DS-rate scaling static-only (Open) |
+| Haste 1.5x; Death Sentence / Slow-numb ticks with Battle Speed | BATTLE.X edit 2 (0xEA04 hunk) | `verify_final`; `test_atb_port` | Haste 1.5x + per-speed gauge increment + DS-rate landing empirical (`work/qa_timerrate`: PHASE-C/E runs E0/E128/E254) |
 | Limits and counters queue a pause | BATTLE.X edit 4 (0x32C0 rewrite, module bytes) | `verify_final`; `test_atb_port` | ship gate PASS (`work/qa_limitforce`); **positive on-screen pause confirmed** from the user's endgame save (`work/qa_limitrun3/4`: frozen through a legitimate limit episode in Wait; mode-1 attribution 90/91 samples frozen, the one running frame = the confirm->queue gap) |
 | Damage cap 32000 | BATINI.X 4 bytes, `tools/dmgcap.py` | `verify_final` | cap-8 proven in RAM; a legitimate endgame limit put 9699 on screen (`work/qa_limitrun3`) - the 5-digit display path is still static-only (Open) |
 | R06g text colors on field text | colorfix pools, `tools/colorport.py` | the dump-level audit (`work/color-audit.md`) | user playtest confirmed colors present; the systematic name-color gate is a playtest (Open) |
@@ -206,7 +207,7 @@ change (gotchas 2026-12-10).
   LOADED, its block at 0xEA04 executing 232,960x, and its `lhu` at 0x800AE9F8 reading the Battle
   Speed modifier (0x800F7DA6) in the opening battle. It is pinned in every image (`verify_final`),
   unit-tested (`test_atb_port`, both edits + both drift rejections) and the disc-1 image boots and
-  runs clean with it. Tick-rate QA (2026-12-09..13, `work/qa_timerrate/NOTES.md`, probe
+  runs clean with it. Tick-rate QA (2026-12-09..14, `work/qa_timerrate/NOTES.md`, probe
   `tools/qa/probe_timerrate.lua`): **Haste = 1.5x confirmed empirically** - frame-sampled T0
   182->273 and TA 91->136 (both exactly 1.5x at SPD=91), replacing retail's 2x, and returning on
   clear. The old "game owns the SPD word" blocker is resolved (PHASE-C): the exe computes SPD from
@@ -215,11 +216,15 @@ change (gotchas 2026-12-10).
   SPD per running frame, the gauge fills in T0 units. PHASE-D watchpoints pinned the hunk's role:
   a status-change recalculation path (re-runs via the 0x800AA434 caller), not a per-frame writer -
   the sustained triple (T0=2*SPD, TA=SPD) comes from the engine's own init, invisible to the CPU
-  watchpoint (canary-proven alive). **Remaining open:** the Death Sentence / Slow-numb rate claim
-  (hunk base `$s3 = SPD>>1` = 136/45/27 vs retail const 34 -> 4.00x / 1.32x / 0.79x) is
-  arithmetic-confirmed, but the base-path TA landing has never been observed - sustained and
-  haste-off-returned TA both read SPD (the engine value), not SPD>>1. Closing it needs RE of the
-  countdown consumer or an in-game DS frame-sample.
+  watchpoint (canary-proven alive). **Closed 2026-12-14 (PHASE-E):** forcing status-word bit 9
+  (the hunk's DS/Slow-numb gate) on e0 lands the triple (SPD, SPD>>1) exactly at all three
+  settings - (273,136)/(91,45)/(54,27) at SPD 273/91/54 - on the first SIDE flip after the clock
+  starts (f=18264 in all three runs), and the acting side's gauge adds TA per running frame
+  (273 -> 136/frame at the fastest setting), i.e. the 4x / 1.34x / 0.79x claim lands as gauge
+  accumulation. Runs `work/qa_timerrate/runE0/runE128/runE254`, probe PHASE=E, analyzer
+  `analyze_bit9.py`. Caveat: the bit is RAM-forced, not a natural cast; the hunk base-path
+  TA=SPD>>1 remains never-observed (engine init owns the sustained base pair) and is not part of
+  the claim.
 - Queued improvements (user-approved 2026-12-09; #1 shipped in v1.6.2; #2 shelved and never
   released, 2026-12-11 - the deep-RE push to revive it closed 2026-12-12, see the ffwd bullets
   above; #3 dropped by user 2026-12-10, note below):
