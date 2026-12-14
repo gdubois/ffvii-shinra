@@ -1,5 +1,11 @@
 # ffwd skip revival - RE findings (live investigation)
 
+> **HANDOFF (2026-12-14): organized fresh-session reference - `docs/ffwd-re-handoff.md`.** That doc
+> synthesizes this chronological log into a single entry point: the verdict, the dead-end evidence
+> map, the RAM/code address maps, the harness constraints, the reproduction toolchain, and the one
+> remaining path with its verification bar. A fresh session should start there; this file remains
+> the evidence record behind it.
+>
 > **REVISION 2026-12-11 (RAM-mining reopen):** the "no per-episode counter" verdict below is
 > superseded. A full-RAM episode-locked sweep of the `qa_ffwd_clock` wide diff - the one angle
 > section 3's dismissal did not cover - found per-episode progression counters (`0x800F7F50-FA4`,

@@ -69,6 +69,7 @@ section in order; a new entry adds its own line there.
 - [ffwd restart handoff: next step documented - the cutscene script data is the one untraced layer (2026-12-13)](#ffwd-restart-handoff-next-step-documented---the-cutscene-script-data-is-the-one-untraced-layer-2026-12-13)
 - [ffwd script-data avenue: decode + wait-counter pump - the script VM races, the display does not; avenue closes (2026-12-14)](#ffwd-script-data-avenue-decode--wait-counter-pump---the-script-vm-races-the-display-does-not-avenue-closes-2026-12-14)
 - [ffwd accumulator pair pump: decoupled from timing and display - the last RAM lever dies (2026-12-14)](#ffwd-accumulator-pair-pump-decoupled-from-timing-and-display---the-last-ram-lever-dies-2026-12-14)
+- [ffwd RE handoff: organized reference for the shelved animation-skip investigation (2026-12-14)](#ffwd-re-handoff-organized-reference-for-the-shelved-animation-skip-investigation-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2042,3 +2043,22 @@ untested RAM lever. With `qa_waitpump` (script VM races, does not pace), `qa_saw
 sweep, **every RAM-resident lever is now empirically dead on hardware.** Verdict stands: shelve; the
 only remaining path is a code hook into the beat/display machine (open-ended Ghidra RE, residual
 desync risk). Detail: `docs/ffwd-re-findings.md` ("Accumulator pair pump test").
+
+## ffwd RE handoff: organized reference for the shelved animation-skip investigation (2026-12-14)
+
+The deep-RE push closed 2026-12-14 with every RAM-resident lever empirically dead; the user asked
+for full documentation ahead of launching a fresh session. `docs/ffwd-re-handoff.md` is that
+document: the organized fresh-session reference that synthesizes the chronological evidence in
+`docs/ffwd-re-findings.md`. Sections: the verdict and the pacing mental model (what actually paces
+the episode - the frame-locked beat/display machine with its register-resident step index, plus the
+critical-path-vs-parallel diagram); the complete dead-end table (15 levers, address, probe, verdict,
+why - the do-not-re-investigate map); the RAM and code address/structure maps; the harness
+constraints (what can and cannot be observed: the `--debugger` Junon freeze, the JIT watchpoint
+block, the dynarec poke-void, the crawl); the toolchain and reproduction (committed vs ephemeral
+artifacts - `work/` is gitignored - plus regenerating the boot exe, BATTLE.X pull, RAM dump, QA
+states, PCSX-Redux; `psx_disasm.py`, Ghidra-via-cmd.exe, the emu.py harness, the four-circle
+recipe, build/gate commands); the one remaining path (register-resident step-index code hook) with
+its risk and the verification bar any build must clear; and the artifact index.
+
+Pointer wiring: `AGENTS.md` Pointers gains the handoff line; `docs/ffwd-re-findings.md` gains a
+banner cross-reference. Docs-only change; no code, probes or build inputs touched.

@@ -1,0 +1,390 @@
+# ffwd skip / animation RE — handoff (fresh-session entry point)
+
+> **Read this first if you are picking up the "speed up / skip the limit-break & summon animation"
+> investigation (feature #2, the L1+R1 ffwd hold).** This document is the organized reference: the
+> verdict, the complete dead-end evidence map, the address/structure map, the harness constraints,
+> and the reproduction toolchain. It synthesizes; the raw chronological evidence lives in
+> `docs/ffwd-re-findings.md` (the live RE record, ~1450 lines), the phase log in `docs/history.md`,
+> and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
+> closed with hardware or static evidence.
+
+**State as of 2026-12-14 (commit `f735ca3`):** INVESTIGATION CLOSED. No safe mechanism exists to
+skip or accelerate the cutscene animations. Every RAM-resident lever is empirically dead on
+hardware. The feature stays **shelved**; **v1.6.2 ships without it**. The only remaining path is a
+code hook into the register-resident beat/display step index — deep, open-ended Ghidra RE with a
+harness-blocked trace and residual desync risk (§7). It is not shippable as a patch feature without
+hardware proof of safety.
+
+---
+
+## 1. The question, and the verdict
+
+**Goal.** Let the player hold L1+R1 in battle to fast-forward or skip the limit-break and summon
+cutscene animations, with the damage numbers still shown and the battle resuming cleanly
+afterward. Originally designed as `tools/ffwd_port.py` "edit 5" (a 91-word cave at BATTLE.X
+`0x800D152C` that pumps the battle clock 9× while the chord is held). Shelved 2026-12-10 when the
+pump was never cleanly observed; the deep-RE push (2026-12-11 → 2026-12-14) then tried to find a
+*safe* mechanism and closed every avenue.
+
+**Verdict.** The episode's wall-clock is gated by a **frame-locked beat/display machine whose step
+index is register-resident** — it never touches RAM, so there is no address to patch and no counter
+you can pump to shorten it. Every RAM-resident timer, accumulator and script state that was
+candidate-identified runs **parallel** to that critical path: pumping it moves the counter and
+leaves the episode byte-identical. The one RAM word that *is* on a shared path — the battle tick —
+**desyncs the battle** when pumped. Conclusion: **no safe skip/accelerate lever exists.**
+
+**What did ship (the real win).** v1.6.2 makes **limits and counters pause the battle clock** during
+their animations (`tools/atb_port.py` edit 4, a 148-byte rewrite of the ATB pause-check at BATTLE.X
+`0x32C0`). That kills the worst symptom — "limits and counters keep running for minutes" (the last
+player-visible piece of CTB Wait Plus). The animation still plays; it just no longer drains the ATB
+clock while it does. Unit-tested and pinned byte-for-byte in all six images by `verify_final`.
+
+```mermaid
+flowchart LR
+    subgraph gated["Episode wall-clock — gated by"]
+        BEAT["Beat / display machine<br/>frame-locked, REGISTER-resident step index<br/>dispatcher 0x8003D828 · phase 0x8001155C"]
+    end
+    subgraph parallel["Run in PARALLEL — not the pacer"]
+        VM["Script VM 0x800BCB1C<br/>blob f5 NN f4 · wait 0x8015184E"]
+        TMR["Beat cluster 0x800F7F50-FA4<br/>sawtooth 0x800F7F04"]
+        BLD["Builder accumulator 0x800D3544/46"]
+    end
+    subgraph separate["Separate subsystem"]
+        TICK["Battle tick 0x800F39E4"]
+    end
+    BEAT ==>|"sets episode duration"| EP["Episode end / battle resume"]
+    VM -.->|"race 18×, episode unchanged"| EP
+    TMR -.->|"pump, episode unchanged"| EP
+    BLD -.->|"pump, episode unchanged"| EP
+    TICK ==>|"pump = battle DESYNC"| BL["Battle logic / ATB"]
+```
+
+---
+
+## 2. The mental model — what actually paces the episode
+
+Three subsystems are easy to confuse. Keep them separate:
+
+1. **The beat/display machine (the pacer).** A boot-EXE dispatcher `0x8003D828` adds +1 per call to
+   the cutscene clock `0x80051568` and fires the 8 callbacks in table `0x80051548`. The one live
+   callback, `0x8001155C`, is a 5-state phase machine reading halfword `0x80095DD4` and
+   jump-table-dispatching to per-phase handlers (one calls BATTLE.X `0x800D8D78`). This machine
+   decides *when each beat ends*. Its **episode step index is register-resident** (a stream pointer,
+   a repeat counter, and a caller struct walk inside the BATTLE.X display builder) — there is **no
+   RAM word that says "which step is the episode on."** This is why skip-to-end has no write target.
+
+2. **The cutscene script VM (a parallel setup path).** A script interpreter at `0x800BCB1C` walks a
+   data blob of `f5 NN f4` wait pairs (op `f5` = `0x800BD248` loads one duration byte into the wait
+   counter `0x8015184E` + slot; op `f4` = `0x800BD29C` burns it down, moving the cursor `0x8015184C`
+   + slot only at zero). Three script slots are driven. This VM is real, live and pumpable — but
+   `qa_waitpump` proved that pinning its wait counter to 0 races the cursor ~18× while the episode
+   window and 33/34 screenshots stay byte-identical. **The script arrives early and waits; the
+   display keeps playing on the beat machine's clock.** It is not the wall-clock pacer, so
+   patching the blob's `NN` duration bytes cannot help either (holds=0 is the extreme of
+   compression).
+
+3. **The battle tick (a separate clock — do not touch).** The ATB/battle accumulator `0x800F39E4`,
+   accumulated behind the `bnez` gate on the current-actor word `0x800F39E0`, stored at
+   `0x800A3864`. It is the battle's own clock, decoupled from the cutscene. `qa_ffwd_u` proved that
+   pumping this one store runs the clock ~107/frame for ~120 frames, then the clock stops, the menu
+   never reopens, and the battle ends in victory mid-fight. **Every variant that pumps this store is
+   dead** (hold-to-skip, key-skip, any always-on clock multiplier).
+
+The cutscene's *visuals* ride a per-frame **display-rebuild path**: a sprite-record array at
+`0x800782F4–0x80078388` (~20-byte stride) plus the `0x80096xxx` sprite/GPU descriptor records
+(stride `0x108`), rebuilt every frame during the episode. The writer reloads the array base from the
+pointer variable `0x80062F24` on every write — **runtime-computed, never an immediate, never a static
+pointer** (Findings 1–3 + container/deep sweeps). This is display *output*; it is driven by state not
+reachable by any static reference scan.
+
+---
+
+## 3. Dead ends — DO NOT RE-INVESTIGATE
+
+Every lever below is closed. The "why" column is the reason a fresh session should not spend an
+emulator run or a Ghidra session re-opening it. Addresses are the injection point each test attacked.
+
+| # | Lever | Address | Probe / evidence | Verdict | Why it's dead |
+|---|-------|---------|------------------|---------|---------------|
+| 1 | Battle-tick pump | `0x800F39E4` (store `0x800A3864`) | `qa_ffwd_u` | **DESYNC** | Clock runs ~107/f for ~120 f, then stops; menu never reopens; battle ends mid-fight. The 91/f store is not the only tick path. |
+| 2 | Episode beat cluster | `0x800F7F50–FA4` | `qa_pump` vs `qa_pump_ctrl` | **PARALLEL** | Pump races ramps ~40–80 f ahead, yet cutscene 3576 / climax 4533 / resume 4862 byte-identical. Ramps ≈27% of episode; speedup contributes ~0%. |
+| 3 | Episode-locked ramp | `0x800F1998` | `qa_pump_words` | **PASSIVE** | Pumps to +9/f and resets at resume, but reached 12634 while the episode still ended at 4533 — not a gate. |
+| 4 | Global accumulator | `0x80062D18` (D18) | `qa_pump_words` | **GAME-OWNED** | Game rewrites it every frame (absolute store at `0x800462C8`); injected +8 is clobbered before the next sample. |
+| 5 | Sawtooth beat-duration timer | `0x800F7F04/F1C/F2C/F44` | `qa_saw` | **PARALLEL** | Remaining countdown pinned to floor, elapsed races (1757/2973), episode byte-identical; feeds only intra-episode beat-reload schedule. |
+| 6 | Episode-locked countdowns | 95-word sweep | `find_countdown.py` | **NONE** | Only DOWN bucket member is `0x800785D8`, a 4-event display word (modal step −31). No per-frame countdown gates the hold. |
+| 7 | Static injection (built immediate) | array `0x800782F4` | Findings 1–2 + container sweep | **ZERO** | No built-immediate access lands in `0x80078000–0x8007dfff` across the boot exe or any of 14 decodable modules; 318 other files are non-code asset containers. |
+| 8 | Static injection (base pointer) | array `0x800782F4` | Finding 3 | **ZERO** | No static/aligned pointer to the array in exe data, `.X` data, or the 2 MB RAM dump. Writer is runtime-computed. |
+| 9 | Writer trace (hardware watchpoint) | `0x800782F4` | tracing characterization | **HARNESS-BLOCKED** | `--debugger` freezes ~f2200 (Junon); JIT reaches the episode but cannot watchpoint. The two halves live in mutually exclusive modes. |
+| 10 | Early-out on delay helper | `0x8003D03C` (`slt`→`addiu $v0,$zero,0`) | `qa_earlyout*` | **INERT** | All three arms byte-identical (`t0=3414 consumed=true clk_end=0000453c`); the wait is not what paces the episode. |
+| 11 | Display-builder accumulator pair | `0x800D3544/46` | `qa_ffwd_acc` | **DEAD-END TALLY** | Rate-matched pump doubles the climb (~2600 vs ~1500/f), lands and is read back, yet episode window moves zero frames and 44/44 screenshots byte-identical. Consumed by neither pacing nor display. |
+| 12 | Script-VM wait counter | `0x8015184E` + slot | `qa_waitpump` | **PARALLEL** | Pinned to 0, cursor races ~18× (0x0c→0x5e in ~50 f vs ~900 f), episode window + 33/34 screenshots byte-identical. Display is frame-locked. |
+| 13 | Script-blob duration bytes | blob `f5 NN f4` | implied by #12 | **NO PAYOFF** | holds=0 (#12) is the extreme of duration compression; a milder `NN` patch is a maneuver already shown ineffective. |
+| 14 | Dispatcher / phase pump | `0x8003D828` / `0x8001155C` | mechanism ruling (disasm `0x80022BF0–DE0`) | **DISPLAY-SIDE** | Every dispatcher-written field is display/sub-phase (`gp+0x214` 0/1 toggle, `gp+0x94` 5-value cycle, `gp+0x2A8` wrapping byte); none is the episode beat position. |
+| 15 | ffwd_amp dispatcher amplifier | cave on `0x8003D828` | `qa_ffwd_amp` + mechanism | **DEAD, PULLED** | Empirically no acceleration (limit never triggered in any arm); mechanistically amplifies exactly the dispatcher #14 condemns. Module stays committed as a record; build applies no edit 6. |
+
+**Also closed (structural, no single injection point):** the writers' caller chain (drawer
+`0x80026F44`, display driver `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter
+`0x80026B14`) is display *output* only — no frame counter to pump; the driver's `0x80062C04/06`
+globals are clamp bounds, the current frame/position is register-resident. The all-module sweep
+found the boot exe's only episode-adjacent code is a display-side sprite-frame sequencer (slot
+counter `0x80062D04` mod 64 over stride-96 slots at `0x8009AD40`) — no lever. The handler-level
+decompilation (Ghidra, `work/qa_ffwd_clock/ffwd_phase2.java`) corroborates: episode progression
+lives in the resettable 5-value sub-phase word, GP-relative struct fields and bounded resetting
+display counters — all display-side.
+
+---
+
+## 4. Address & structure map (the RE knowledge base)
+
+### 4.1 RAM map
+
+| Address | What | Role in the investigation |
+|---|---|---|
+| `0x800F39E4` | battle tick accumulator | The battle clock. Pump = desync (§3 #1). Single copy in RAM. |
+| `0x800F39E0` | current-actor word | Gates tick accumulation (`bnez` at `0x800A3840`); zero while no actor acts. |
+| `0x800F39E8` | scene4 counter | +1/4 frames (15 fps). Ran continuously through the episode — not a per-episode clock. |
+| `0x800F1998` | scene1 counter | +1/frame, battle scene. Passive (#3). |
+| `0x80062D18` | global accumulator (D18) | +1/frame, runs past victory. Game-owned absolute write (#4). |
+| `0x800F7F50–FA4` | episode beat cluster | Paired +2/−2 ramp counters + phase flags. Parallel (#2). |
+| `0x800F49D0–EC`, `0x8009DCA4` | climax ramp | Late-phase effect accumulator, not the main driver. |
+| `0x800F7F04/F1C/F2C/F44` | sawtooth beat-duration timer | Per-beat remaining/elapsed pairs, ~4 f/unit. Parallel (#5). |
+| `0x800782F4–0x80078388` | sprite-record array | Display-rebuild target, ~20-byte stride. Rebuilt every frame during the episode. |
+| `0x80096xxx` (stride `0x108`) | sprite/GPU descriptor records | The visible animation; rewritten per frame. |
+| `0x80062F24` | display-array base pointer | Reloaded from here on every writer store — the runtime-computed base. |
+| `0x80062C04/06` | clamp bounds | Display-driver globals; current frame/position is a register temporary. |
+| `0x80062D04` / `0x80062D08` | sprite-sequencer slot counter / threshold | Boot-EXE display-side sequencer, mod 64. No lever. |
+| `0x8009AD40` | 96-byte slot base | Indexed by the sequencer counter (`counter*96`). |
+| `0x800F50AC` | dest struct base | Cluster `0x800F50B0–C` = its +4..+0x14 fields; +0x18 = `0xE6000000` VRAM tag. |
+| `0x800965F8` / `0x80096604` | flags / `0xE1`-tagged pointer | Read-modify-write entity words (`0x80048630/0x800486B8`). |
+| `0x80051568` | cutscene clock | Dispatcher +1/call; free-running, decoupled from animation. |
+| `0x80051548–0x80051564` | 8-entry callback table | Fired by the dispatcher; only slot0 live in this state. |
+| `0x80051534` | controller object | Vtable object; slot +0x14 = `set_callback` `0x8003D8A0`; +8 = registration handler. |
+| `0x80095DD4` | 5-state sub-phase word | Read by callback `0x8001155C`; zeroed by 7 init sites, set at `0x800144A0`/`0x800B3828`. |
+| `0x800D3544/46` | builder accumulator pair | Halfwords `s7`/`fp`; read at entry / stored at exit of every `0x800D29D4` call. Dead-end (#11). |
+| `0x8015184C` / `0x8015184E` | script cursor / wait counter (per slot) | Script VM state, 3 slots. Wait counter pumpable but parallel (#12). |
+| `0x1F800020` / `0x1F800024` | script control block | Episode-active flag / blob-base pointer. Not main RAM; mapping unconfirmed. |
+| `0x801A0000` | script-blob pointer table | 64 entries; blobs are coherent `f5 NN f4` scripts. |
+| `0x800F3896` / `0x800F7DE8` / `0x800F7DAA` | menu / pause / mode words | Battle-state words the QA probes log every frame. |
+
+### 4.2 Code map
+
+| Address | Module | Function |
+|---|---|---|
+| `0x80044AC0` | boot exe | Per-frame animation DISPLAY driver (reads source anim-def struct, writes dest `0x800F50AC`). Render callers only; advances nothing. |
+| `0x8003D828` | boot exe | Beat dispatcher: +1 to clock `0x80051568`, fires 8 callbacks. |
+| `0x8003D7D0` | boot exe | Init/reset: zeroes clock + callback table, registers dispatcher. |
+| `0x8003D0F0` | boot exe | Registration thunk → controller object `[0x80051534]` slot +8. |
+| `0x8003D8A0` | boot exe | `set_callback(index, fn)` vmethod (controller vtable +0x14); no direct `jal` reaches it. |
+| `0x8001155C` | boot exe | Live callback: 5-state phase machine on `0x80095DD4`, jump table `0x80010000`. |
+| `0x800144A0` | boot exe | State-word writer thunk (`*(u2*)(at+0x5DD4) = v0`). |
+| `0x80022B5C` | boot exe | Phase-machine core (`gp=0x80095D40`); writes `0x80095DD4=0` at phase 5. |
+| `0x8003D024` / `0x8003D03C` | boot exe | Delay helper (wait-on-clock loop) / early-out patch site. Inert (#10). |
+| `0x80026C5C` | boot exe | Per-frame display writer (contains writers `0x80026E18/E28/E5C`). |
+| `0x80026F44` | boot exe | Drawer: record-list renderer, 43 call sites. Advances nothing. |
+| `0x800BCB1C` | boot exe | Script-VM step player (3 slots; dispatch table `0x800A0674`). |
+| `0x800BD248` / `0x800BD29C` | boot exe | Op `f5` duration loader / op `f4` wait decrementer. |
+| `0x800D29D4` | BATTLE.X | Per-frame display-list builder (prologue load `0x800D2A04/08`, epilogue store `0x800D3274`). |
+| `0x800D8D78` | BATTLE.X | Phase handler reached by `jal` from boot exe `0x800115AC`. |
+| `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
+
+**Module bases:** boot exe `SCUS_941.63` loads `0x80010000` (text file offset `0x800`,
+little-endian). BATTLE.X loads `0x800A0000`. The `0x800Dxxxx` trace PCs are BATTLE.X.
+
+---
+
+## 5. Harness constraints — what can and cannot be observed
+
+These are the walls that shaped the investigation. They are measured facts, not opinions; re-testing
+them burns emulator hours for nothing.
+
+- **`--debugger` (interpreter) hard-freezes at ~f2200 on the Junon battle state** (`d3_junon`).
+  This is Junon-specific, not general: Disc 1's opening-battle region traces fine under `--debugger`
+  (`qa_ffwd_battletest`, 1590+ frames clean). But the opening battle has no limit cinematic, so it
+  cannot trace the cutscene writer. The freeze is not avoidable by dropping watchpoints (the 0-wp
+  run freezes too) and is not host contention (idle host, `qa_ffwd_rerun`/`qa_ffwd_nowp`).
+- **JIT/dynarec reaches the episode but cannot set hardware watchpoints.** The two halves of the
+  writer-trace requirement — reach the episode (~f3568), watchpoint a word there — live in mutually
+  exclusive PCSX-Redux modes. This is the harness block behind §3 #9.
+- **Watchpoint cost is per-hit, not per-register.** Per-frame watchpoints (e.g. GPU word
+  `0x8009665C`) drop throughput to ~1.3 fps — the episode is never reached. Rare-address watchpoints
+  (e.g. `0x800782F4`, quiet pre-episode) run at ~138 fps, near the 155 fps baseline.
+- **Poke evidence is VOID.** PCSX-Redux's dynarec does not invalidate cached blocks against raw RAM
+  pokes: a poked `jal` fires only when a block is retranslated, while original code keeps running
+  from cached blocks. Every "site never executed" conclusion from pokes is void; **the only valid
+  kind of hook evidence is a hook baked in at build time.**
+- **Restored-state `--debugger` runs crawl, they do not hang.** A zero-watchpoint per-frame probe
+  (`qa_ffwd_trace0b`) logs ~6 cutscene frames before a wall-clock timeout — cutscene frames run at
+  tens of seconds each under `-interpreter` (battle frames idle). Dynamic per-frame RE to the holds
+  is a days-long proposition. The frame-1 reserved-opcode crash in `qa_ffwd_trace0` was
+  non-deterministic (a fragile restore+debugger interaction), not the cutscene.
+- **`emu.py` forces the `-debugger -interpreter` pair with no passthrough**, so a bare
+  `-interpreter -no-debugger` control cannot be run through the harness.
+
+**Practical consequence:** any future hook can only be verified **coarsely** — JIT-run screenshots and
+save-state diffs of the `qa_limitrun3-5` limit scenario — never proven desync-safe by tracing. Given
+the §3 #1 desync lesson, shipping an unverifiable cutscene-clock hook is not defensible.
+
+---
+
+## 6. Toolchain & reproduction
+
+### 6.1 Committed vs ephemeral artifacts
+
+**`work/` is fully gitignored** (`.gitignore:23`). Everything under `work/` — the boot exe, the
+BATTLE.X raw pull, the 2 MB RAM dump, the QA states, every QA run's log/screenshots — is
+**ephemeral**: present on this machine, absent from a fresh clone. What is committed (and therefore
+survives) is:
+
+- **Docs:** `docs/ffwd-re-findings.md` (chronological evidence), this handoff, `docs/history.md`
+  (phase log), `docs/status.md` (shipped state + Open list).
+- **QA probes:** `tools/qa/probe_ffwd_*.lua`, `probe_earlyout.lua`, `probe_limitpause.lua`,
+  `probe_setlimit.lua`, and routes `tools/qa/route_ffwd*.txt`, `route_earlyout.txt`,
+  `route_limitrun*.txt`. Plus `tools/qa/analyze_ffwd.py`.
+- **Shelved modules (kept as records, applied by no build):** `tools/ffwd_port.py` (edit 5),
+  `tools/ffwd_amp.py` (edit 6, pulled). Their unit tests stay committed:
+  `tools/tests/test_ffwd_port.py`, `tools/tests/test_ffwd_amp.py`.
+- **Disassembly helper:** `tools/psx_disasm.py` (+ `tools/tests/test_psx_disasm.py`).
+- **Shipped ATB work:** `tools/atb_port.py`, `tools/cfgwait.py`, `tools/dmgcap.py`,
+  `tools/sac_atb.py`.
+
+### 6.2 Regenerating the ephemeral RE artifacts
+
+| Artifact | Path (ephemeral) | How to regenerate |
+|---|---|---|
+| Boot exe (original) | `work/colorfix_tree_d1/SCUS_941.63.orig` | Extract from a Disc 1 image (`psxkit.iso` / the prepare pipeline); it is the PS-X EXE `tools/psx_disasm.py` and `tools/cfgwait.py` patch. |
+| BATTLE.X raw pull | `work/ffwd_re_battle.bin` | Gunzip the BATTLE.X container (8-byte prefix, then one gzip member) from the disc; decode with `tools/psx_disasm.py --base 0x800A0000`. |
+| 2 MB RAM dump | `work/qa_ffwd_ramdump/ram.bin` | `emu.py --state-out` on a d3_junon run (d @ ~f10). |
+| QA states | `work/qa_states/d3_junon.state`, `save57_fully_prepared.mcd` | The user's endgame memory card; **recreate the state from a clean boot after any ISO change** (an older state carries old-build pointers — gotchas 2026-12-10). |
+| Disc images | `archeology_ctb_chicago_color_r07/` (set B), `archeology_ctb_chicago_color/` (set A) | `python tools/prepare_inputs.py` then `tools/sac_atb.py` (see AGENTS.md / README "Reproducing the images"). Gitignored. |
+| PCSX-Redux | `tools/pcsx/squashfs-root/usr/bin/pcsx-redux` | **Not in the repo** — fetch with the skill's `fetch_emu.py pcsx` (plus `pcsx psx-bios` for `tools/bios/scph*.bin`). |
+
+### 6.3 Disassembly
+
+- **`tools/psx_disasm.py`** — `<image> <ram_addr> [--len N] [--xrefs] [--base RAM]`. Auto-detects a
+  PS-X EXE (load base + text offset from the header), takes a raw gunzipped image with `--base`, and
+  `--xrefs` resolves `lui`(+`ori`/`addiu`)+memory pairs to absolute RAM addresses. Little-endian
+  MIPS. This is the bulk tool; use Ghidra for decompile/xref.
+- **Ghidra 12.2** at `C:\Ghidra` (WSL2 `/mnt/c/Ghidra`). **There is no JRE on the WSL side** — drive
+  the Windows headless analyzer through interop: `cmd.exe /c C:\Ghidra\support\analyzeHeadless.bat
+  ...` (the shell `support/analyzeHeadless` needs a WSL JRE, absent here). `cmd.exe` interop is
+  confirmed. Precedent script: `work/qa_ffwd_clock/ffwd_phase2.java` (handler decompilation).
+- **capstone 6.0.0** / **objdump** on the WSL side for scripted bulk disassembly.
+
+### 6.4 QA harness (emu.py)
+
+The skill harness is `.agents/skills/translate-retro-game/scripts/emu.py` (resolve the skill folder
+with `python tools/skill.py`; note: on this Windows host the working interpreter is `python`, the
+`python3` name is a broken WindowsApps alias). Interface:
+
+```
+python "<skill>/scripts/emu.py" "<disc .cue>" \
+  --emu "<abs path to pcsx-redux>" \
+  --out work/<run_dir> \
+  --route tools/qa/route_ffwd_clock.txt \
+  --state-in work/qa_states/d3_junon.state \
+  --sav work/qa_states/save57_fully_prepared.mcd \
+  --script tools/qa/probe_ffwd_acc.lua \
+  --var PUMP=1 --var EP_LO=3600 --var EP_HI=4900 \
+  --timeout 900 [--debugger] [--smoke]
+```
+
+- `--route` is the input timeline; `--script` is a Lua probe appended after the driver (repeatable);
+  `--var NAME=LUA` sets a probe global before the scripts. `--emu` must be an **absolute** path
+  (`emu.py` resolves a relative `--emu` against the skill's own directory). A route's idle line is
+  `<frames> -`.
+- **The legitimate-limit trigger (the "four-circle recipe"):** from the command menu, four circle
+  presses 150 frames apart; the fourth confirms the limit (~f3568). Menu words: `0003` command-menu
+  idle → `0001` LIMIT row selected → `0018`/`0000` submenu states → confirm → cinematic. During a
+  limit episode the menu word never reaches `ffff` (the menu overlay stays up under the cinematic),
+  so a menu-hold verdict alone cannot attribute a freeze. `route_ffwd_clock.txt` is this recipe
+  minus the Start press, for the wide RAM diff. Probes additionally poke the LIMIT gauge bytes to
+  `0xFF` and re-assert mode 2 (Wait).
+- **A Start press is rejected as the skip key** (`qa_limitrun5`): it raises the engine's native
+  Pause badge and stalls the episode (word pinned `0001`, pause pinned 1). A skip hook must not
+  reuse the engine's Start path.
+- **Recorded baseline for the d3_junon limit episode** (control runs): cutscene start ~F3576, climax
+  ~F4533/4535, battle resume (EPEND) ~F4862/4864. Use these to check a run reproduced the episode.
+- **Episode screenshots for byte-comparison:** probes capture `ep_f<frame>` PNGs every 30 frames;
+  md5-compare control vs experiment over the episode window (the `qa_waitpump`/`qa_ffwd_acc`
+  pattern). Real cutscene content (the limit energy-sphere over the battle HUD) confirms the
+  comparison is not vacuous.
+
+### 6.5 Build / gate commands
+
+From the repo root (`python -X utf8` for anything that prints Japanese; use `python`, not `python3`,
+on this host):
+
+```
+python tools/prepare_inputs.py                    # inputs -> work/sac, work/r06g
+DMGCAP=32000 python tools/sac_atb.py --font --dat work/colorfix_r07_dats --members work/r07_ov --out archeology_ctb_chicago_color_r07
+for N in 1 2 3; do python tools/verify_kernel.py "archeology_ctb_chicago_color_r07/*[Disc $N].bin" work/r07_dumps; done   # expect 1680/1680
+python tools/verify_final.py && python tools/verify_field_text.py
+python tools/check_release.py --roundtrip         # tables vs artifacts, deltas back to base
+```
+
+Check hook (per clone: `git config core.hooksPath tools/hooks`): docs-only commits run
+`tools/check_release.py`; code commits run `pytest tools/tests psxkit/tests` + `ruff` + `mypy`. The
+shelved ffwd modules' tests are part of `tools/tests` and stay green.
+
+---
+
+## 7. The only remaining path — and its risk
+
+If a future session genuinely wants to revive the feature, this is the whole of what is left, and it
+is **not a small job**:
+
+**Target.** A code hook into the beat/display machine's **register-resident step index** — the
+frame-advance code that says "move the episode to the next beat/frame." Concretely: the BATTLE.X
+display builder (`0x800D29D4`) and its callers, or the boot-EXE phase handlers, advanced faster (or
+jumped to the end state) on a held chord.
+
+**Why it is hard.**
+- The step index is **register-resident** — there is no RAM word to write, so the hook must be baked
+  into the code (a cave), and poke evidence is void (§5), so it can only be validated by a built
+  image.
+- The writer is **runtime-computed** — no static xref or address scan reaches it (Findings 1–3,
+  container/deep sweeps). Locating the exact frame-advance site needs **Ghidra pointer-provenance
+  analysis** of the cutscene renderer: which function computes the display-buffer base and the beat
+  position. Open-ended, uncertain payoff.
+- The hardware trace that would confirm the site is **harness-blocked** (§5): `--debugger` freezes
+  pre-episode on Junon, JIT cannot watchpoint. So the hook could only ever be checked **coarsely**
+  (JIT screenshots + save-state diffs), never proven desync-safe by tracing.
+- **Residual desync risk.** The §3 #1 lesson governs: a wrong guess desyncs the battle. Any hook that
+  advances the cutscene clock must also keep the post-cinematic battle state (damage applied, actor
+  positions, menu) consistent — the same hazard that shelved the key-skip family. A skip-to-end
+  variant additionally must reconstruct the battle's post-state, which needs the same script RE.
+
+**Verification bar before any build claim.** A legitimate limit episode (four-circle recipe on
+d3_junon, control vs hooked, identical state/route/disc) must still **trigger, complete, hand back to
+battle cleanly** (damage numbers shown, menu reopens, no victory mid-fight), with the episode
+visibly shorter/faster. Anything less is the `qa_ffwd_u` failure mode.
+
+**Honest recommendation.** Shelve. The feature is a non-essential convenience, every cheap lever is
+proven dead with evidence, and the sole remaining path is deep, uncertain RE whose result could only
+be verified coarsely. v1.6.2's limits/counters clock-pause already removes the player-visible harm
+(the clock running for minutes). If the user opts into the deep-RE investment anyway, budget it as
+open-ended Ghidra pointer-provenance RE with a coarse-verification playtest gate — and do not ship it
+as a patch feature without hardware proof it is desync-safe.
+
+---
+
+## 8. Pointers / artifact index
+
+- **`docs/ffwd-re-findings.md`** — the live RE record: full chronological evidence, disassembly
+  listings, every probe's setup and result, the banner revision history. ~1450 lines.
+- **`docs/history.md`** — the phase log; the ffwd entries are `qa_ffwd26` onward through
+  `qa_ffwd accumulator pair pump` (2026-12-10 → 2026-12-14). Its TOC block at the top is the one
+  maintained region.
+- **`docs/status.md`** — shipped-build state; the Open section carries the full shelved-feature
+  record and the resumption recipe.
+- **`docs/skill-gotchas.md`** — PS1/ff7tools/emulator traps (incl. the dynarec poke-void and
+  stale-state gotchas cited above).
+- **Commits:** `f735ca3` (investigation CLOSED — every RAM lever empirically dead; v1.6.2 ships
+  without it), `bd22ea3` (restart handoff), `d90a7b6` (ffwd_amp pull), `6daaeb8` (handler
+  decompilation).
+- **Shelved modules (records, applied by no build):** `tools/ffwd_port.py`, `tools/ffwd_amp.py`.
+- **Key probes:** `probe_ffwd_acc.lua` (accumulator pump), `probe_ffwd_pump.lua` (cluster pump),
+  `probe_ffwd_saw.lua` (sawtooth), `probe_earlyout.lua` (delay-helper early-out),
+  `probe_ffwd_clock.lua` (wide RAM diff), `probe_limitpause.lua` (the shipped pause confirmation),
+  `probe_ffwd_capture_trace.lua` (the writer trace). Routes: `route_ffwd_clock.txt`,
+  `route_limitrun3/4/5.txt`, `route_earlyout.txt`.
