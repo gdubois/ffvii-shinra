@@ -128,11 +128,14 @@ emulator run or a Ghidra session re-opening it. Addresses are the injection poin
 | 14 | Dispatcher / phase pump | `0x8003D828` / `0x8001155C` | mechanism ruling (disasm `0x80022BF0–DE0`) | **DISPLAY-SIDE** | Every dispatcher-written field is display/sub-phase (`gp+0x214` 0/1 toggle, `gp+0x94` 5-value cycle, `gp+0x2A8` wrapping byte); none is the episode beat position. |
 | 15 | ffwd_amp dispatcher amplifier | cave on `0x8003D828` | `qa_ffwd_amp` + mechanism | **DEAD, PULLED** | Empirically no acceleration (limit never triggered in any arm); mechanistically amplifies exactly the dispatcher #14 condemns. Module stays committed as a record; build applies no edit 6. |
 | 16 | Display-emitter caller chain | builder call sites `0x800BA3EC`/`0x800BA9C4`/`0x800BAC9C`/`0x800BB240`/`0x800C149C` | static map 2026-12-14 | **STATELESS EMITTERS** | All five mapped to per-frame member/sprite emitters reading current battle state and writing the display list at `[0x801517C0]+0x70` (chained via `[0x80163C74]`); none holds an episode step or frame counter. The BATTLE.X half of §7 is closed. |
+| 17 | Beat-word force | `0x80095EA8` (gp+0x168) | `qa_beat` ctrl/f1/f3 | **DORMANT** | The word is RAM-resident but the beat loop never runs in the tested recipe: `delta` = 0 (the start path gated on `0x80062D7C` never arms it), state 2 dwells the whole episode, the state-3 exit ignores beat; EPEND 4864 + 44/44 shots identical across arms. The machine paces a different episode family. |
 
 **Also closed (structural, no single injection point):** the writers' caller chain (drawer
 `0x80026F44`, display driver `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter
 `0x80026B14`) is display *output* only — no frame counter to pump; the driver's `0x80062C04/06`
-globals are clamp bounds, the current frame/position is register-resident. The all-module sweep
+globals are clamp bounds, the current frame/position is register-resident (corrected 2026-12-14:
+the phase machine's beat position is the RAM word `0x80095EA8`, findings "Beat machine decode";
+dormant in the tested recipe - #17). The all-module sweep
 found the boot exe's only episode-adjacent code is a display-side sprite-frame sequencer (slot
 counter `0x80062D04` mod 64 over stride-96 slots at `0x8009AD40`) — no lever. The handler-level
 decompilation (Ghidra, `work/qa_ffwd_clock/ffwd_phase2.java`) corroborates: episode progression
@@ -201,7 +204,9 @@ display counters — all display-side.
 | `0x800BA598` / `0x800BB030` | BATTLE.X | Per-member renderers (three of the five builder call sites); flag-gated layers. |
 | `0x800C14C0` -> `0x800C1394` | BATTLE.X | Per-member texture/palette setup -> builder call `0x800C149C`. |
 | `0x800B7FDC` | BATTLE.X | Display driver; 17 call sites from scene functions `0x800B30E4`/`0x800B33A4`/`0x800B6D6C` (last reached from `0x800A3404`/`0x800A4B0C`). |
-| `0x800D8D78` | BATTLE.X | Phase handler reached by `jal` from boot exe `0x800115AC`. |
+| `0x800D8D78` | BATTLE.X | State-2 handler (callback table[2], reached by `jal` from `0x800115AC`): gates on `[0x800F1990] == [0x80088368]`; equal path `0x800D8E58` toggles `[0x800F1994]` per frame; unequal path does per-frame member-struct display work + `0x800D8B60`. |
+| `0x800B37EC` | BATTLE.X | Episode START: byte 4 -> `0x80162094`, helper calls `0x800D8A78`/`0x800E15D8`/`0x800D9E0C`, then `sh 2, 0x80095DD4` - state 2 is entered from BATTLE.X. |
+| `0x800D8B60` / `0x800D8E58` | BATTLE.X | State-2 handler locals: mask-word writer (`0x800FF098`/`0x8010318C`) / equal-path blink toggle of `[0x800F1994]`. |
 | `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
 
 **Module bases:** boot exe `SCUS_941.63` loads `0x80010000` (text file offset `0x800`,
@@ -350,21 +355,23 @@ shelved ffwd modules' tests are part of `tools/tests` and stay green.
 If a future session genuinely wants to revive the feature, this is the whole of what is left, and it
 is **not a small job**:
 
-**Target.** A code hook into the beat/display machine's **register-resident step index** — the
-frame-advance code that says "move the episode to the next beat/frame." Concretely: the boot-EXE
-phase handlers, advanced faster (or jumped to the end state) on a held chord. The BATTLE.X half is
-no longer a candidate: the 2026-12-14 map (findings "Display-emitter map"; §3 #16) shows every
-builder caller is a stateless per-frame emitter, and the display output path is now fully known
-(`[0x801517C0]+0x70`, chained via `[0x80163C74]`) — output, not pacing.
+**Target (revised 2026-12-14, findings "qa_beat verdict").** Not the phase machine's step index:
+the beat word is RAM (`0x80095EA8`) but **dormant** in the tested recipe (§3 #17) - the EXE beat
+loop paces a different episode family. The remaining path is the **BATTLE.X-side episode pace**:
+identify the episode-end state=4 writer (pointer-resident store; watchpoint on `0x80095DD4` under
+`--debugger` on the Disc 1 opening-battle recipe, which traces fine), and/or pump-test the
+member-struct animation bytes `[0x801517C0]`+0x19/1A/1B the state-2 handler `0x800D8D78` feeds to
+`0x80043F6C`, and/or the gate handshake `0x800F1990`/`0x80088368`. The display output path stays
+closed (findings "Display-emitter map"; §3 #16): output, not pacing.
 
 **Why it is hard.**
-- The step index is **register-resident** — there is no RAM word to write, so the hook must be baked
-  into the code (a cave), and poke evidence is void (§5), so it can only be validated by a built
-  image.
-- The writer is **runtime-computed** — no static xref or address scan reaches it (Findings 1–3,
-  container/deep sweeps). Locating the exact frame-advance site needs **Ghidra pointer-provenance
-  analysis** of the cutscene renderer: which function computes the display-buffer base and the beat
-  position. Open-ended, uncertain payoff.
+- The candidate writers are **pointer-resident** — the episode-end state=4 store goes through a
+  RAM-loaded pointer, so no static xref or address scan reaches it (Findings 1–3, container/deep
+  sweeps, plus the 2026-12-14 thunk/`jal`/pointer word scans). Locating it needs a **hardware
+  watchpoint** on `0x80095DD4` in a recipe that tolerates `--debugger` (Disc 1 opening battle), or
+  **Ghidra pointer-provenance analysis** of the BATTLE.X episode code. Open-ended, uncertain payoff.
+- Poke evidence is void under dynarec (§5), so any lever found by poking can only be validated by a
+  built image plus the coarse verification bar below.
 - The hardware trace that would confirm the site is **harness-blocked** (§5): `--debugger` freezes
   pre-episode on Junon, JIT cannot watchpoint. So the hook could only ever be checked **coarsely**
   (JIT screenshots + save-state diffs), never proven desync-safe by tracing.

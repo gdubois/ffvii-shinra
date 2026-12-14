@@ -1520,3 +1520,108 @@ This corroborates dead-end #11 (the accumulator tally), the handler decompilatio
 decode from a fourth angle, and completes the BATTLE.X half of the §7 hook target: there is no
 frame-advance site on the display side to hook. The remaining unknown is unchanged and unchanged
 in kind - the boot-EXE phase machine's register-resident beat position.
+
+## Beat machine decode (2026-12-14, static): the frame index is a RAM word - the "register-resident" premise is false
+
+The closing line above is wrong, and the error is the one that kept §7 shut. A word-level xref
+sweep (EXE text + BATTLE.X, `lui`-tracked absolute form plus gp-relative, immune to data regions)
+over the gp struct (`gp = 0x80095D40`) plus disassembly of the core, both sub-handlers, the inner
+dispatch table and the episode-end tail decodes the whole phase machine. Its beat position is not
+register-resident: it is `gp+0x168` = `0x80095EA8`, a signed 16-bit RAM word the machine reads and
+writes every tick and emits into the display record every frame. Dead-end #14's enumeration
+("every dispatcher-written field is display-side: `gp+0x214` toggle, `gp+0x160` bufptr, `gp+0x94`
+state, `gp+0x2A8` tick byte") missed it because the beat word's writers are the sub-handlers and
+the episode-start path, not the dispatcher or core itself - and no pump test ever touched it
+(`qa_pump*`, `qa_saw`, `qa_ffwd_acc`, `qa_waitpump` all hit other words).
+
+**Machine map.** Callback `0x8001155C` reads the state word `gp+0x94` (`0x80011560`), bounds-checks
+`< 5`, and dispatches through the table at `0x80010000`: 0 -> tail `0x800115D4`, 1 -> `0x8001146C`,
+2 -> BATTLE.X `0x800D8D78`, 3 -> ticker `0x800140A4`, 4 -> core `0x80022B5C`. The core gates on
+`0x80043DD8` (busy/inactive -> early return), copies display records per tick by the `gp+0x214`
+toggle (stride-20 table `0x800775C`, stride-92 `0x80076A4`), then dispatches on state through the
+inner table at `0x8001032C`: `[0] = 0x80022CD4` (SUB_21F58), `[1] = 0x80022CE4` (SUB_21F58 then
+SUB_212A8), `[2] = [3] = 0x80022CEC` (SUB_212A8), `[4] = 0x80022CFC` (case C). Case C emits
+`gp+0x168` as bytes into the record struct at `0x80076904 + idx*16` (+4/+5/+6, +0xC = 0x180) and
+sets state = 5. The tail (`0x800115D4` -> `0x80011704`, and the core tail `0x80022DE0`) is the
+episode-end cleanup: zeroes three 5-slot spans of the `0x80076904` region, re-inits the budget
+`gp+0x164 = 0x64`, toggle = 0, state = 0.
+
+**The beat loop (SUB_212A8, `0x800212A8`, states 2/3).** Every tick: `beat += delta` where delta is
+`gp+0x2D4` (`0x80021350-60`). State-2 path (`0x800212AC-FC`): when `(0x80062D7E & 0x820)`,
+`beat == 0` and byte `0x800697F7 == 5` all hold, state := 3 and the delta flips sign (`-6` -> `+6`,
+`0x8002133C-4C`), plus a word move `0x8009D7E0` accumulated into `0x8009D260`. `beat <= 0` with
+state != 3 re-arms: state = 2, beat = 0, flag `gp+0x170` cleared (`0x80021380-94`). `beat > 0` or
+state == 3 takes the display path (`0x80021580`), which emits the beat word's bytes into the record
+at `0x800696FC + idx*16` every frame (`0x800215B4-C4`, `0x800215DC-FC`) - the beat word is on the
+visible path. State 3 with `beat >= 256` sets beat = 255 and state = 4 (`0x80021650-6C`), i.e. the
+state-3 count-up from 0 to 256 at +6/tick (~43 ticks) is one beat's pace; case C then finishes it.
+SUB_21F58 (`0x80021F58`, states 0/1) reads `gp+0x96` and divides the budget `gp+0x164` by 3 (the
+`0x66666667` magic). The episode-start path (`0x80022A00` region, gated on `0x80062D7C`) sets flag
+= 1, delta = -6, state = 1, beat = 0xFF and flips `gp+0x2B0`.
+
+**Word map (all RAM, all EXE-phase-machine-owned unless noted).**
+
+| word | RAM | writers | readers |
+|---|---|---|---|
+| state | `gp+0x94` = `0x80095DD4` | `0x80021344`(3), `0x80021384`(2), `0x8002166C`(4), `0x80022A34`(1), `0x80022DBC`(5), `0x80022EBC`(0), zero-sites `0x80011750/0x8001385C/0x800138BC/0x80013B34/0x80013DEC/0x80014124/0x80022C34`, thunk `0x800144A0`, BATTLE.X `0x800B3828` | callback `0x80011560`, core, sub-handlers, BATTLE.X `0x800B3194` |
+| beat | `gp+0x168` = `0x80095EA8` | `0x80021360` (+= delta), `0x80021388` (=0), `0x80021664` (=255), `0x80022A40` (=0xFF) | SUB_212A8, case C `0x80022D30`, display path `0x800215B4/DC/F0` |
+| delta | `gp+0x2D4` = `0x80096014` | `0x8002134C` (sign flip), `0x80022A2C` (=-6) | `0x80021354` |
+| budget | `gp+0x164` = `0x80095F24` | init `0x80022EA8` (=0x64), `+= gp+0x2B0` at `0x80022A5C`, also `0x80022A80/0x80022AE8/0x80024980/0x800249B4/0x80024B48` | SUB_21F58 `0x80021FA4` and others |
+| flag | `gp+0x170` = `0x80095EB0` | `0x80021394` (clear), `0x80022A24` (=1) | `0x80021380` |
+| tick | `gp+0x2A8` = `0x80095FE8` | core +1/tick `0x80022DC0-CC` | `0x8002155C` (bit 2) |
+| trigger byte | `0x800697F7` | `0x800214D8`, `0x80022FBC` | `0x800212F4` |
+| gate words | `0x80062D7E` / `0x80062D7C` | EXE `0x8001CC0C/0x8001CC1C/0x8001CC5C/0x8001CD64` | SUB_212A8/SUB_21F58 + ~40 BATTLE.X sites |
+
+**Consequence.** The per-beat pace is a RAM-resident threshold counter on the visible path, not a
+register-resident position: collapsing the state-3 count-up (force beat = 255 while state == 3) or
+arriving at the 2->3 trigger early (force beat = 0 while state == 2) should shorten the episode
+window if the phase machine paces it. `tools/qa/probe_beatforce.lua` (`qa_beat_ctrl` / `qa_beat_f1`
+/ `qa_beat_f3`, FORCE = 0/1/3) tests exactly that on the d3_junon four-circle recipe; the verdict
+is appended below the run results.
+
+## qa_beat verdict (2026-12-14): the beat machine is dormant in the tested episode; the pacer is BATTLE.X-side
+
+`tools/qa/probe_beatforce.lua` ran three arms on the d3_junon four-circle recipe (control FORCE=0;
+FORCE=1 writes beat=255 while state==3; FORCE=3 writes beat=0 while state==2; 7000 frames each,
+episode shots every 40 frames from F3560). All three arms ended the episode at EPEND 4864 and all
+44 episode screenshots are byte-identical across arms (per-frame md5 diff = 0; the harness is
+deterministic here). The force words landed as designed - the f1 arm's ST lines show beat=255
+inside state 3, the f3 arm's show the state-2 write - so this is a true negative, not a probe
+failure.
+
+The trajectory explains why. The state word dwells in state 2 from F2457 to F4796 - the whole
+episode window - and `delta` (gp+0x2D4 = `0x80096014`) reads 0 in every sample: the episode-start
+path that arms `delta = -6` (the `0x80022A00` region, gated on `0x80062D7C`) never runs in this
+recipe, so the beat loop (SUB_212A8's `beat += delta`) has nothing to accumulate and the beat word
+sits at 0 the whole time. The state-3 dwell (F2238->F2394, 156 frames) ends on the same frame in
+control and in f1 despite beat=255: the state-3 exit is not beat-gated here either (the f1 force
+wrote 255, one below the >=256 collapse threshold - moot, since the control's natural exit already
+ignores beat). The beat machine is real and fully mapped, but it paces a different episode family -
+the one whose start path runs - not this one.
+
+Where the pace actually lives, from the BATTLE.X disassembly (`work/ffwd_re_battle_pacer.txt`):
+
+- Episode START is a BATTLE.X function at `0x800B37EC`: stores byte 4 to `0x80162094`, calls
+  `0x800D8A78` (a0=4), `0x800E15D8`, `0x800D9E0C` (-1,-1,0), then `sh 2, 0x80095DD4` - state 2 is
+  entered from BATTLE.X, not from the EXE phase machine.
+- The state-2 handler (callback table[2]) `0x800D8D78` gates on `([0x800F1990] == [0x80088368])`.
+  The equal path `0x800D8E58` toggles `[0x800F1994] ^= 1` every frame (a blink) plus display calls.
+  The unequal path (the episode) does per-frame display work on the member struct `[0x801517C0]`
+  (EXE helpers `0x800444AC`/`0x800443B0`/`0x80043F6C`/`0x8004433C`; the member bytes +0x19/+0x1A/
+  +0x1B are passed to `0x80043F6C`) plus local `0x800D8B60`, which writes mask words to
+  `0x800FF098`/`0x8010318C` selected by `[0x80088368]`.
+- The state=4 write at F4796 (episode end) has no identified writer among the known forms: not EXE
+  `0x8002166C` (gated on state==3; state was 2), not the thunk `0x800144A0` (raw word scan finds no
+  `jal` caller and no data pointer to it in the EXE text or BATTLE.X), not `0x800B3828` (writes 2).
+  What remains is a pointer-resident store (`sh $rX, 0x94($reg)` through a RAM-loaded pointer),
+  statically indistinguishable; the in-emulator writer trace is harness-blocked on this recipe
+  (§5 / handoff #9: `--debugger` freezes ~f2200 on d3_junon).
+
+Verdict: the beat-word lever is dead in this recipe - dormant counter, BATTLE.X-side pacing. The
+"register-resident beat position" premise is now corrected twice over: the word is a RAM word (the
+section above), and in this episode family it is dormant. Ranked next candidates, all on the
+BATTLE.X side: (a) identify the episode-end state-4 writer by hardware watchpoint on `0x80095DD4`
+under `--debugger` on the Disc 1 opening-battle recipe, which §5 says traces fine (the d3_junon
+freeze is Junon-specific); (b) pump-test the member-struct animation bytes `[0x801517C0]`
++0x19/+0x1A/+0x1B the state-2 handler feeds to `0x80043F6C` - no prior pump touched them; (c) the
+gate handshake words `0x800F1990`/`0x80088368`.

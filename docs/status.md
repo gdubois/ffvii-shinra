@@ -101,6 +101,15 @@ change (gotchas 2026-12-10).
   findings documented as they are made. Record: history "User ruling: the animation speed-up and
   skip feature is not shelvable (2026-12-14)".
 
+- **qa_beat (2026-12-14): the beat-word lever is dead in the tested recipe.** The phase machine's
+  beat word `0x80095EA8` is RAM-resident (the "register-resident" premise is false) but DORMANT in
+  the d3_junon four-circle recipe: `delta` = 0 (the episode-start path never arms it), state 2
+  dwells the whole episode, and forcing beat changes nothing (EPEND 4864, 44/44 shots identical
+  across control + two force arms). The pace is BATTLE.X-side (episode start `0x800B37EC`, state-2
+  handler `0x800D8D78`); the episode-end state=4 writer is unidentified (pointer-resident store).
+  Next candidates ranked in findings "qa_beat verdict": Disc-1-recipe watchpoint on `0x80095DD4`,
+  member-byte pump `[0x801517C0]`+0x19/1A/1B, gate words `0x800F1990`/`0x80088368`.
+
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
   pump was never cleanly observed on hardware - every code hold overlapping the walk killed the

@@ -74,6 +74,7 @@ section in order; a new entry adds its own line there.
 - [ffwd display-emitter map: the five unmapped builder call sites are stateless per-frame emitters; BATTLE.X half of the §7 hook target closed (2026-12-14)](#ffwd-display-emitter-map-the-five-unmapped-builder-call-sites-are-stateless-per-frame-emitters-battlex-half-of-the-7-hook-target-closed-2026-12-14)
 - [PHASE-E bit-9 landing: the DS/Slow-numb rate claim lands in RAM - tick-rate QA fully closed (2026-12-14)](#phase-e-bit-9-landing-the-dsslow-numb-rate-claim-lands-in-ram---tick-rate-qa-fully-closed-2026-12-14)
 - [User ruling: the animation speed-up and skip feature is not shelvable (2026-12-14)](#user-ruling-the-animation-speed-up-and-skip-feature-is-not-shelvable-2026-12-14)
+- [qa_beat: the beat word is dormant in the tested episode; the pacer is BATTLE.X-side (2026-12-14)](#qa_beat-the-beat-word-is-dormant-in-the-tested-episode-the-pacer-is-battlex-side-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2177,3 +2178,25 @@ verification bar still governs any built hook: a legitimate limit episode must s
 complete, and hand back to battle cleanly (damage numbers shown, menu reopens, no victory
 mid-fight), with the episode visibly shorter. A hook is not shipped as a patch feature without
 hardware proof it is desync-safe. That gate is an engineering requirement, not a reason to shelve.
+
+## qa_beat: the beat word is dormant in the tested episode; the pacer is BATTLE.X-side (2026-12-14)
+
+The beat machine decoded in the previous entry (core `0x80022B5C`, sub-handlers `SUB_21F58`/
+`SUB_212A8`, inner table `0x8001032C`, word map in findings "Beat machine decode") got its hardware
+verdict this session: `tools/qa/probe_beatforce.lua` ran a control plus two force arms (FORCE=1
+beat=255 in state 3, FORCE=3 beat=0 in state 2) on the d3_junon four-circle recipe. All three arms
+ended the episode at EPEND 4864 with 44/44 episode screenshots byte-identical; the force words
+verifiably landed (ST lines show them), so the negative is real, and the harness proved
+deterministic (per-frame md5 diff 0 between arms).
+
+The trajectory shows why: state 2 dwells F2457->F4796 (the whole episode) with `delta` = 0 in every
+sample - the episode-start path that arms `delta = -6` never runs in this recipe, so the beat loop
+has nothing to accumulate - and the state-3 exit ignores beat in control too. The pace is
+BATTLE.X-side: episode start is `0x800B37EC` (writes state 2 from BATTLE.X), the state-2 handler
+`0x800D8D78` gates on `[0x800F1990] == [0x80088368]` and does per-frame display work on the member
+struct, and the episode-end state=4 write at F4796 has no known-form writer (no `jal` caller and no
+data pointer to the `0x800144A0` thunk in either module; not the state==3-gated `0x8002166C`) - a
+pointer-resident store, statically indistinguishable. Ranked next candidates: watchpoint on
+`0x80095DD4` under `--debugger` on the Disc 1 opening-battle recipe (traces fine per handoff §5);
+pump-test the member bytes `[0x801517C0]`+0x19/1A/1B; the gate handshake words. Detail: findings
+"qa_beat verdict"; disassembly `work/ffwd_re_battle_pacer.txt`.
