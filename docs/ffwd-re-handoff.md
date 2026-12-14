@@ -129,6 +129,7 @@ emulator run or a Ghidra session re-opening it. Addresses are the injection poin
 | 15 | ffwd_amp dispatcher amplifier | cave on `0x8003D828` | `qa_ffwd_amp` + mechanism | **DEAD, PULLED** | Empirically no acceleration (limit never triggered in any arm); mechanistically amplifies exactly the dispatcher #14 condemns. Module stays committed as a record; build applies no edit 6. |
 | 16 | Display-emitter caller chain | builder call sites `0x800BA3EC`/`0x800BA9C4`/`0x800BAC9C`/`0x800BB240`/`0x800C149C` | static map 2026-12-14 | **STATELESS EMITTERS** | All five mapped to per-frame member/sprite emitters reading current battle state and writing the display list at `[0x801517C0]+0x70` (chained via `[0x80163C74]`); none holds an episode step or frame counter. The BATTLE.X half of §7 is closed. |
 | 17 | Beat-word force | `0x80095EA8` (gp+0x168) | `qa_beat` ctrl/f1/f3 | **DORMANT** | The word is RAM-resident but the beat loop never runs in the tested recipe: `delta` = 0 (the start path gated on `0x80062D7C` never arms it), state 2 dwells the whole episode, the state-3 exit ignores beat; EPEND 4864 + 44/44 shots identical across arms. The machine paces a different episode family. |
+| 18 | Gate-handshake pump | `0x800F1990` / `0x800F8368` | aligned-word xref 2026-12-14 | **MIRROR** | `0x800F1990` is a mirror of `0x800F8368`: sync routine `0x800D90B0-0x800D90E8` re-stores the source on mismatch. The source has no direct-form writer in EXE or BATTLE.X (pointer-resident wall, same as #9/#17 path). No located word to pump. |
 
 **Also closed (structural, no single injection point):** the writers' caller chain (drawer
 `0x80026F44`, display driver `0x80044AC0`, state dispatcher `0x800212A8`, base-pointer setter
@@ -204,7 +205,7 @@ display counters — all display-side.
 | `0x800BA598` / `0x800BB030` | BATTLE.X | Per-member renderers (three of the five builder call sites); flag-gated layers. |
 | `0x800C14C0` -> `0x800C1394` | BATTLE.X | Per-member texture/palette setup -> builder call `0x800C149C`. |
 | `0x800B7FDC` | BATTLE.X | Display driver; 17 call sites from scene functions `0x800B30E4`/`0x800B33A4`/`0x800B6D6C` (last reached from `0x800A3404`/`0x800A4B0C`). |
-| `0x800D8D78` | BATTLE.X | State-2 handler (callback table[2], reached by `jal` from `0x800115AC`): gates on `[0x800F1990] == [0x80088368]`; equal path `0x800D8E58` toggles `[0x800F1994]` per frame; unequal path does per-frame member-struct display work + `0x800D8B60`. |
+| `0x800D8D78` | BATTLE.X | State-2 handler (callback table[2], reached by `jal` from `0x800115AC`): gates on `[0x800F1990] == [0x800F8368]`; equal path `0x800D8E58` toggles `[0x800F1994]` per frame; unequal path does per-frame member-struct display work + `0x800D8B60`. |
 | `0x800B37EC` | BATTLE.X | Episode START: byte 4 -> `0x80162094`, helper calls `0x800D8A78`/`0x800E15D8`/`0x800D9E0C`, then `sh 2, 0x80095DD4` - state 2 is entered from BATTLE.X. |
 | `0x800D8B60` / `0x800D8E58` | BATTLE.X | State-2 handler locals: mask-word writer (`0x800FF098`/`0x8010318C`) / equal-path blink toggle of `[0x800F1994]`. |
 | `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
@@ -361,8 +362,11 @@ loop paces a different episode family. The remaining path is the **BATTLE.X-side
 identify the episode-end state=4 writer (pointer-resident store; watchpoint on `0x80095DD4` under
 `--debugger` on the Disc 1 opening-battle recipe, which traces fine), and/or pump-test the
 member-struct animation bytes `[0x801517C0]`+0x19/1A/1B the state-2 handler `0x800D8D78` feeds to
-`0x80043F6C`, and/or the gate handshake `0x800F1990`/`0x80088368`. The display output path stays
-closed (findings "Display-emitter map"; §3 #16): output, not pacing.
+`0x80043F6C` - killed pre-flight 2026-12-14: `0x80043F6C` packs them into an RGB word for a
+virtual color setter, not a counter - and the gate handshake `0x800F1990`/`0x800F8368`, also
+killed pre-flight: `0x800F1990` is a mirror re-synced from `0x800F8368` (`0x800D90E0`), which has
+no direct-form writer (§3 #18). The display output path stays closed (findings
+"Display-emitter map"; §3 #16): output, not pacing.
 
 **Why it is hard.**
 - The candidate writers are **pointer-resident** — the episode-end state=4 store goes through a

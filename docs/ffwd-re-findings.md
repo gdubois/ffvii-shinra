@@ -1604,12 +1604,12 @@ Where the pace actually lives, from the BATTLE.X disassembly (`work/ffwd_re_batt
 - Episode START is a BATTLE.X function at `0x800B37EC`: stores byte 4 to `0x80162094`, calls
   `0x800D8A78` (a0=4), `0x800E15D8`, `0x800D9E0C` (-1,-1,0), then `sh 2, 0x80095DD4` - state 2 is
   entered from BATTLE.X, not from the EXE phase machine.
-- The state-2 handler (callback table[2]) `0x800D8D78` gates on `([0x800F1990] == [0x80088368])`.
+- The state-2 handler (callback table[2]) `0x800D8D78` gates on `([0x800F1990] == [0x800F8368])`.
   The equal path `0x800D8E58` toggles `[0x800F1994] ^= 1` every frame (a blink) plus display calls.
   The unequal path (the episode) does per-frame display work on the member struct `[0x801517C0]`
   (EXE helpers `0x800444AC`/`0x800443B0`/`0x80043F6C`/`0x8004433C`; the member bytes +0x19/+0x1A/
   +0x1B are passed to `0x80043F6C`) plus local `0x800D8B60`, which writes mask words to
-  `0x800FF098`/`0x8010318C` selected by `[0x80088368]`.
+  `0x800FF098`/`0x8010318C` selected by `[0x800F8368]`.
 - The state=4 write at F4796 (episode end) has no identified writer among the known forms: not EXE
   `0x8002166C` (gated on state==3; state was 2), not the thunk `0x800144A0` (raw word scan finds no
   `jal` caller and no data pointer to it in the EXE text or BATTLE.X), not `0x800B3828` (writes 2).
@@ -1624,4 +1624,22 @@ BATTLE.X side: (a) identify the episode-end state-4 writer by hardware watchpoin
 under `--debugger` on the Disc 1 opening-battle recipe, which §5 says traces fine (the d3_junon
 freeze is Junon-specific); (b) pump-test the member-struct animation bytes `[0x801517C0]`
 +0x19/+0x1A/+0x1B the state-2 handler feeds to `0x80043F6C` - no prior pump touched them; (c) the
-gate handshake words `0x800F1990`/`0x80088368`.
+gate handshake words `0x800F1990`/`0x800F8368`.
+
+Pre-flight kill of candidate (b), same session: `0x80043F6C` packs the three member bytes into one
+word (`(a3&0xff)<<16 | (a2&0xff)<<8 | (a1&0xff)`, disasm `0x80043FBC-0x80043FD8`) and hands it to a
+virtual call (`jalr` through `[vtable+8]` of the object at `[0x80062BF8]`) - a color/palette
+setter, not a counter. Pumping the bytes recolors the member; it cannot pace the episode. The
+candidate list loses (b) before any emulator run.
+
+Pre-flight of candidate (c), same session: the gate pair is a **mirror**, not two independent
+counters. An aligned-word xref (lui-imm + signed-offset form, base-agnostic, both modules) finds
+exactly one reader of `0x800F1990` outside the state-2 handler - the sync routine
+`0x800D90B0-0x800D90E8`, which compares it against `0x800F8368` and on mismatch stores
+`0x800F1990 := [0x800F8368]` (`sw` at `0x800D90E0`). `0x800F8368` itself has no direct-form
+writer in the boot exe or BATTLE.X under the same scan: the true gate lives behind a pointer or
+in a module not decoded here - the same wall as candidate (a). The sync routine's EXE helpers
+(`0x8001CB48`, `0x8001C980`) touch the `0x80062D78-99` gate family and the config word
+`0x8009D7BE`, not `0x800F8368`. Pumping the mirror is futile against the sync; there is no
+located word to pump for the source. Candidates (b) and (c) are dead pre-flight; the ranked path
+reduces to (a): a watchpoint on `0x80095DD4` in a `--debugger`-tolerant recipe.

@@ -107,8 +107,10 @@ change (gotchas 2026-12-10).
   dwells the whole episode, and forcing beat changes nothing (EPEND 4864, 44/44 shots identical
   across control + two force arms). The pace is BATTLE.X-side (episode start `0x800B37EC`, state-2
   handler `0x800D8D78`); the episode-end state=4 writer is unidentified (pointer-resident store).
-  Next candidates ranked in findings "qa_beat verdict": Disc-1-recipe watchpoint on `0x80095DD4`,
-  member-byte pump `[0x801517C0]`+0x19/1A/1B, gate words `0x800F1990`/`0x80088368`.
+  Of the ranked follow-ups, the member-byte pump and the gate handshake died pre-flight same day
+  (color-setter input; mirror re-synced from `0x800F8368`, no located source word - findings
+  "qa_beat verdict", handoff #18). What remains is the Disc-1-recipe watchpoint on `0x80095DD4`
+  under `--debugger` (the recipe §5 says traces fine) to identify the episode-end writer.
 
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
