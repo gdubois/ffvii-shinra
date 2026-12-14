@@ -376,6 +376,13 @@ virtual color setter, not a counter - and the gate handshake `0x800F1990`/`0x800
 killed pre-flight: `0x800F1990` is a mirror re-synced from `0x800F8368` (`0x800D90E0`), which has
 no direct-form writer (§3 #18). The display output path stays closed (findings
 "Display-emitter map"; §3 #16): output, not pacing.
+**Watchpoint run 2026-12-14 (`qa_watch_d1`, findings "qa_watch_d1"):** the Disc-1 recipe
+tolerates `--debugger` (24978 frames, no freeze - the Junon freeze is recipe-specific); the
+state-word writers are enumerated (BIOS init, BSS clear, zero sites, thunk, battle start
+`0x800B3828`), but the opening battle hosts **no episode** - no state=4 write to route end - and
+the forced-limit recipe is a vanilla artifact (SAC base identical: UI yes, cinematic never). The
+watchpoint is armed but recipe-less: an episode needs a legitimate limit (user save state or
+progression). That is the named blocker.
 
 **Why it is hard.**
 - The candidate writers are **pointer-resident** — the episode-end state=4 store goes through a
@@ -385,9 +392,12 @@ no direct-form writer (§3 #18). The display output path stays closed (findings
   **Ghidra pointer-provenance analysis** of the BATTLE.X episode code. Open-ended, uncertain payoff.
 - Poke evidence is void under dynarec (§5), so any lever found by poking can only be validated by a
   built image plus the coarse verification bar below.
-- The hardware trace that would confirm the site is **harness-blocked** (§5): `--debugger` freezes
-  pre-episode on Junon, JIT cannot watchpoint. So the hook could only ever be checked **coarsely**
-  (JIT screenshots + save-state diffs), never proven desync-safe by tracing.
+- The hardware trace that would confirm the site was **harness-blocked** (§5): `--debugger`
+  freezes pre-episode on Junon, JIT cannot watchpoint. Superseded 2026-12-14: the Disc-1 recipe
+  tolerates `--debugger` (`qa_watch_d1` ran 24978 frames under the interpreter with a Lua write
+  hook) - what blocks the trace now is the missing recipe, not the harness. The hook could only
+  ever be checked **coarsely** (JIT screenshots + save-state diffs), never proven desync-safe by
+  tracing.
 - **Residual desync risk.** The §3 #1 lesson governs: a wrong guess desyncs the battle. Any hook that
   advances the cutscene clock must also keep the post-cinematic battle state (damage applied, actor
   positions, menu) consistent — the same hazard that shelved the key-skip family. A skip-to-end

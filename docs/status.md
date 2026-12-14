@@ -110,7 +110,12 @@ change (gotchas 2026-12-10).
   Of the ranked follow-ups, the member-byte pump and the gate handshake died pre-flight same day
   (color-setter input; mirror re-synced from `0x800F8368`, no located source word - findings
   "qa_beat verdict", handoff #18). What remains is the Disc-1-recipe watchpoint on `0x80095DD4`
-  under `--debugger` (the recipe §5 says traces fine) to identify the episode-end writer.
+  under `--debugger` - **run 2026-12-14 (`qa_watch_d1`)**: the recipe tolerates the interpreter
+  (24978 frames, no freeze) and the state-word writers are enumerated (BIOS init, BSS clear, zero
+  sites, thunk, battle start), but the opening battle hosts **no episode** - no state=4 write to
+  route end - and the forced-limit recipe is a vanilla artifact (SAC base identical: UI yes,
+  cinematic never). An episode recipe needs a legitimate limit: user save state or progression.
+  Blocker named; feature stays open per the ruling.
 
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick

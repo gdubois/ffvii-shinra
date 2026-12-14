@@ -1656,3 +1656,35 @@ in a module not decoded here - the same wall as candidate (a). The sync routine'
 `0x8009D7BE`, not `0x800F8368`. Pumping the mirror is futile against the sync; there is no
 located word to pump for the source. Candidates (b) and (c) are dead pre-flight; the ranked path
 reduces to (a): a watchpoint on `0x80095DD4` in a `--debugger`-tolerant recipe.
+
+## qa_watch_d1 (2026-12-14): the watchpoint runs - the Disc-1 recipe tolerates --debugger; the opening battle has no episode
+
+`work/qa_watch_d1`: `watch.lua` on `0x80095DD4-5`, Disc 1 opening-battle route, `--debugger`
+(interpreter). The recipe tolerates it: final frame 24978, exit 0, no freeze - the ~f2200 Junon
+freeze (§5 #9) is recipe-specific, so the §7 watchpoint step is executable here. Distinct writers
+of the state word, in frame order:
+
+| frame | pc | size | identity |
+|---|---|---|---|
+| f102 | `BFC02B7C` | 1 | BIOS init byte |
+| f253 | `BFC0D864` | 4 | BIOS, kseg1 alias `A0095DD4` |
+| f420 | `0x800110D0` | 4 | boot BSS clear (`sw $zero` sweep `0x80062E0C-0x8009FE94`) |
+| f420 | `0x80011750` | 2 | zero site |
+| f17806 | `0x80014124` | 2 | zero site |
+| f17808 | `0x800144A0` | 2 | non-zero thunk |
+| f17964 | `0x80013DEC` | 2 | zero site |
+| f17995 | `0x800B3828` | 2 | BATTLE.X battle start, state 2 |
+
+No write after f17995 to route end: the opening battle contains **no cutscene episode** - there is
+no state=4 episode-end writer to catch in this recipe, and the episode machine is
+battle-cutscene-only (the opening field scenes never touch the word). `watch.lua` logs each PC
+once, so a state=4 write from an already-seen PC would be hidden - but no write at all followed
+f17995, so nothing was hidden.
+
+The forced-limit recipe (`work/qa_limitforce`) cannot supply an episode either: its sacbase
+control established the missing cinematic is a vanilla artifact - SAC v1.0.5 with the same forced
+bytes shows the LIMIT row and submenu, but confirming Braver leaves an orphaned window and no
+sequence; the executor reads something beyond the forced party-struct bytes. So the watchpoint is
+armed but recipe-less: an episode needs a legitimate limit (earned level + filled bar) - a user
+save state at a legit point, or progression to a battle where one exists. That is the named
+blocker; the feature stays open per the user ruling.

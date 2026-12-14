@@ -75,6 +75,7 @@ section in order; a new entry adds its own line there.
 - [PHASE-E bit-9 landing: the DS/Slow-numb rate claim lands in RAM - tick-rate QA fully closed (2026-12-14)](#phase-e-bit-9-landing-the-dsslow-numb-rate-claim-lands-in-ram---tick-rate-qa-fully-closed-2026-12-14)
 - [User ruling: the animation speed-up and skip feature is not shelvable (2026-12-14)](#user-ruling-the-animation-speed-up-and-skip-feature-is-not-shelvable-2026-12-14)
 - [qa_beat: the beat word is dormant in the tested episode; the pacer is BATTLE.X-side (2026-12-14)](#qa_beat-the-beat-word-is-dormant-in-the-tested-episode-the-pacer-is-battlex-side-2026-12-14)
+- [qa_watch_d1: watchpoint on the state word, Disc-1 recipe - debugger tolerated; the opening battle has no episode (2026-12-14)](#qa_watch_d1-watchpoint-on-the-state-word-disc-1-recipe---debugger-tolerated-the-opening-battle-has-no-episode-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2210,3 +2211,20 @@ signed offset, base-agnostic). Address fix in this entry: the gate word is `0x80
 (`lui 0x8010; lw -0x7C98`); it was first written `0x80088368`. The ranked path reduces to the
 watchpoint on `0x80095DD4` under `--debugger`, Disc 1 opening-battle recipe. Commits `fc62bc7`,
 `a14e8e4`.
+
+## qa_watch_d1: watchpoint on the state word, Disc-1 recipe - debugger tolerated; the opening battle has no episode (2026-12-14)
+The §7 watchpoint step ran on the Disc 1 opening-battle recipe (`work/qa_watch_d1`, `watch.lua`,
+`--debugger`, window `0x80095DD4-5`): the route tolerates the interpreter (final frame 24978,
+no freeze - the ~f2200 Junon freeze is recipe-specific) and the run enumerates every distinct
+writer of the state word in this recipe: BIOS init (`BFC02B7C` byte, `BFC0D864` kseg1-alias
+word), the boot BSS clear (`0x800110D0`, word sweep `0x80062E0C-0x8009FE94`), the zero sites
+(`0x80011750`, `0x80014124`, `0x80013DEC`), the non-zero thunk (`0x800144A0`) and the battle
+start (`0x800B3828`, state 2, f17995). No further write to route end: **the opening battle
+contains no cutscene episode** - there is no state=4 episode-end writer to catch here, and the
+episode machine is battle-cutscene-only (the opening field scenes never touch the word).
+The forced-limit recipe (`work/qa_limitforce`) cannot supply one either: its own control
+established the missing cinematic is a vanilla artifact (SAC v1.0.5 behaves identically -
+byte-forcing the party struct gets the UI but the executor never starts the sequence). So the
+watchpoint is armed but has no recipe: an episode requires a *legitimate* limit (earned level
+and a filled bar), i.e. a user save state at a legit point, or progression to a battle where
+one exists. Per the user ruling the feature stays open; this is the blocker, named.
