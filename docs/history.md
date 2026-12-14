@@ -70,6 +70,7 @@ section in order; a new entry adds its own line there.
 - [ffwd script-data avenue: decode + wait-counter pump - the script VM races, the display does not; avenue closes (2026-12-14)](#ffwd-script-data-avenue-decode--wait-counter-pump---the-script-vm-races-the-display-does-not-avenue-closes-2026-12-14)
 - [ffwd accumulator pair pump: decoupled from timing and display - the last RAM lever dies (2026-12-14)](#ffwd-accumulator-pair-pump-decoupled-from-timing-and-display---the-last-ram-lever-dies-2026-12-14)
 - [ffwd RE handoff: organized reference for the shelved animation-skip investigation (2026-12-14)](#ffwd-re-handoff-organized-reference-for-the-shelved-animation-skip-investigation-2026-12-14)
+- [r07 release image: Dec 13 experimental overwrite, non-reproducible rebuild, delta-applied recovery (2026-12-14)](#r07-release-image-dec-13-experimental-overwrite-non-reproducible-rebuild-delta-applied-recovery-2026-12-14)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2062,3 +2063,22 @@ its risk and the verification bar any build must clear; and the artifact index.
 
 Pointer wiring: `AGENTS.md` Pointers gains the handoff line; `docs/ffwd-re-findings.md` gains a
 banner cross-reference. Docs-only change; no code, probes or build inputs touched.
+
+## r07 release image: Dec 13 experimental overwrite, non-reproducible rebuild, delta-applied recovery (2026-12-14)
+
+The ffwd docs commit was blocked at the release gate: `check_release` flagged all three r07 image
+sha1s against the table. Diagnosis: the r07 folder had been overwritten on Dec 13 13:22 by an
+experimental build (`work/sac_atb_tree_d*` 13:21-13:23, no log kept) - `verify_final` caught it:
+BATTLE.X/font/DAT canonical but SCUS_941.63 not the Wait-default edit (381-byte diff; instructions
+written into the exe's zero padding at file offset 0x3c17c+, an exe-level hook cave). A clean
+rebuild (the AGENTS.md command; `verify_final` 15/15 OK) still missed the table sha1s: two
+consecutive same-day rebuilds produced different image bytes (d1 pre-fixedc `0d96c0fb...` vs
+`4cba822c...`) - the build is not byte-reproducible, so a table sha1 can only be met by the
+original bytes, which the published deltas encode. Recovery: built xdelta3 (jmacd/xdelta +
+liblzma dev headers extracted without sudo; LZMA secondary is required to decode - a plain build
+fails with "unavailable secondary compressor"), installed at the gitignored `tools/xdelta3`,
+applied each `dist/sac-ctb-chicago-color-r07-discN.xdelta` to its `work/sac` base over the
+release folder. Gates after: `verify_final` 15 OK, `check_release` 0 mismatches, `--roundtrip`
+6/6 round-trips ok (under WSL python3 - the ELF xdelta3 does not run from Windows Python). The
+scratch rebuild was removed; the Dec 13 experimental image is gone (its hook family is documented
+dead end territory - `docs/ffwd-re-handoff.md`).

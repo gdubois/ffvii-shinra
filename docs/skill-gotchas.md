@@ -412,3 +412,13 @@
   targeted (`--ignore=tools/bios` does not help). The full check is green under WSL python3
   (167 passed + ruff + mypy, 2026-12-13) - treat WSL as the check runtime on Windows hosts and
   do not "fix" the repo for it.
+- **`sac_atb` image builds are not byte-reproducible across runs**: two same-day rebuilds of the
+  same set (same inputs, same tools) produced different image sha1s, so a table sha1 can only be
+  met by the original bytes - never by "rebuild and hope". A partial cycle (the 2026-12-13
+  experimental overwrite of the r07 release folder) desyncs the folder from the published deltas
+  silently; `verify_final` + `check_release` are the catchers, and the recovery is to apply the
+  published deltas back onto the SAC base (`xdelta3 -d -s base delta image`), not to rebuild.
+  xdelta3 is not shipped: build it from jmacd/xdelta with `cmake -DXD3_LIB_LZMA=ON` (the deltas
+  use LZMA secondary - a plain build fails to decode with "unavailable secondary compressor");
+  on Windows hosts the ELF binary lives at the gitignored `tools/xdelta3` and runs under WSL, so
+  `check_release --roundtrip` needs WSL python3 too.
