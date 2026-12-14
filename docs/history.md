@@ -2193,7 +2193,7 @@ The trajectory shows why: state 2 dwells F2457->F4796 (the whole episode) with `
 sample - the episode-start path that arms `delta = -6` never runs in this recipe, so the beat loop
 has nothing to accumulate - and the state-3 exit ignores beat in control too. The pace is
 BATTLE.X-side: episode start is `0x800B37EC` (writes state 2 from BATTLE.X), the state-2 handler
-`0x800D8D78` gates on `[0x800F1990] == [0x80088368]` and does per-frame display work on the member
+`0x800D8D78` gates on `[0x800F1990] == [0x800F8368]` and does per-frame display work on the member
 struct, and the episode-end state=4 write at F4796 has no known-form writer (no `jal` caller and no
 data pointer to the `0x800144A0` thunk in either module; not the state==3-gated `0x8002166C`) - a
 pointer-resident store, statically indistinguishable. Ranked next candidates: watchpoint on
