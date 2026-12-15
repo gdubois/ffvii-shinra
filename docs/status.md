@@ -191,7 +191,10 @@ change (gotchas 2026-12-10).
   (`work/qa_nav4_1`/`_0`; history "ffwd session 5"). The arena negative is closed by
   `work/qa_nav7`: 800k frames (~28 min wall) and still in credits - episode QA cannot be met by
   playthrough on this host at all; hardware proof needs a frame-paced host/config or a state
-  captured from the image under test mid-episode.
+  captured from the image under test mid-episode. Release decision 2026-12-15: **hold** - images
+  keep the hook bytes, nothing tagged or published until that proof (user playtest offered);
+  version reserved as v1.7.0, and the README/release-notes tables stay the published v1.6.2
+  record until the publish rewrites them.
 - **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
   shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
   `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate

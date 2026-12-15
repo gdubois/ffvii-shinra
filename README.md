@@ -30,8 +30,12 @@ Wait fix, v1.6.0 for the timer hunk. v1.6.1 adds Wait-by-default for a new game:
 config-default immediate becomes 0x81, so a fresh game starts on Wait; Options -> ATB mode still
 toggles and existing saves are untouched. v1.6.2 adds the limits/counters pause (the CTB Wait
 Plus 0x32C0 function rewrite): a limit break or a counter now queues a clock pause too, so they
-no longer leave the battle clock running for minutes. The disc names and image sizes are unchanged
-from v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
+no longer leave the battle clock running for minutes. v1.7.0 is **reserved and held** (2026-12-15,
+unpublished): it adds the L1+R1 hold-to-accelerate hook - holding L1+R1 while a beat-driven episode
+(limit, counter, beat cutscene) runs multiplies that episode's clock by three, fast-forwarding it;
+the release waits on hardware episode proof, and the user playtest is that proof. The disc names
+carry "+ L1+R1 accel" from this candidate on; image sizes are unchanged from v1.5.0, so only the
+sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -49,7 +53,7 @@ Apply with [xdelta3](https://github.com/jmacd/xdelta):
 ```
 xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
         sac-ctb-chicago-color-r07-disc1.xdelta \
-       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
+       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000 + L1+R1 accel)[Disc 1].bin"
 ```
 
 For set A, swap in `sac-ctb-chicago-color-disc1.xdelta` and drop `R07 kernel wording + ` from the
@@ -60,18 +64,23 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `ce336504474fd499d103c5d9963b5123d9ed90f7` |
-| 2 | 728,122,752 | `602694a02e984e31b6595b67a8fda0997f7c0d36` |
-| 3 | 656,365,584 | `83b633891dd5c87e3d704467a997fe8715b07da0` |
+| 1 | 742,900,368 | `17fc4ae60ae1fcf584423f1bb56dec813ac7ee4e` |
+| 2 | 728,122,752 | `92a3cd000ffe13c65beaf689b5604a48f44b5f21` |
+| 3 | 656,365,584 | `db95661841e1d256a2a3be157f3cffe9a1de6206` |
 
-Set A's expected output (v1.6.2: the Wait fix, the timer/Haste hunk, Wait-by-default and the
-limits/counters pause in place; applying those three deltas reproduces these images byte-for-byte):
+These sha1s and the delta tables below are the **reserved v1.7.0 candidate** (2026-12-15: held,
+unpublished - the L1+R1 hold-to-accelerate hook is in the bytes; the release waits for hardware
+episode proof). The published v1.6.2 record is `dist/release_notes.md`'s v1.6.2 section.
+
+Set A's expected output (the v1.7.0 reserved candidate: the v1.6.2 stack - Wait fix, timer/Haste
+hunk, Wait-by-default, limits/counters pause - plus the L1+R1 hold-to-accelerate hook; applying
+those three deltas reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `37ca9021e7589b66bed6fd897193657964a6d832` |
-| 2 | 728,146,272 | `86d447d534e983e15de4b4367cbc14f8d9cb271e` |
-| 3 | 656,389,104 | `2e94e0e13fef0dcdbff1e987b391983e69275f5c` |
+| 1 | 742,923,888 | `0bbc06f16a0f1c04dbf47c4ba4172e719cc717b5` |
+| 2 | 728,146,272 | `478598f0165e080735a07f94a5f8202784470e9c` |
+| 3 | 656,389,104 | `982a66276f6d7a94609755074f80b68534093891` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

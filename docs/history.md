@@ -2389,6 +2389,12 @@ findings "Session 4 (2026-12-15)". Summary:
   2026-12-10 tuning host reached the menu at f18254), or a state captured from the image under
   test at a moment when an episode is live - and capturing that state needs one such moment
   once. The implementation, the build gates and the unit-level amplification proof are unchanged
+- **Release decision 2026-12-15 (user): HOLD, version reserved as v1.7.0.** The images keep the
+  hook bytes and both sets are rebuilt and gate-green, but nothing is tagged or published until the
+  hardware episode proof exists (a frame-paced host, or a mid-episode state captured from the
+  image under test); the user offered a manual playtest as that proof. The README/release-notes
+  tables stay the published v1.6.2 record, so their hashes against the current dist artifacts are
+  expected mismatches until the v1.7.0 publish rewrites them.
   by this; the ship decision is deferred, not shelved.
   real-episode run the arena allows.
   before it.
