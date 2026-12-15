@@ -1841,3 +1841,87 @@ EXE-side, the same phase-machine territory handoff §7 places the open question 
 pumpable: forcing or early-calling the gate reproduces the `qa_ep_skip` desync (state=4 early =
 frozen display, battle never resumes). The skip question stays open exactly where §7 puts it, on
 the EXE-side trigger, with the coarse verification bar standing.
+
+## Session 4 (2026-12-15): the episode-end handshake is fully mapped - BROM.X owns the phase words; the EXE-side trigger is condition-driven
+
+Session 3 left the open question as "the EXE-side trigger timing of the mode-5 dispatch". This
+session traced the whole EXE-side trigger chain statically (LE decode of `work/colorfix_tree_d1/
+SCUS_941.63` text and the gunzipped disc modules via `tools/psx_disasm.py` + capstone) and closed
+it: the trigger is a **condition-driven scene-phase handshake**, not a frame counter.
+
+**Module ownership.** The shared phase-word band is **BROM.X** territory: base `0x80090000`
+(text `0x80090000`-`0x800906CC`, 0x6CC bytes gunzipped; header word 1 = `0x4078` -> data at
+`0x80094078`; BSS covers `0x80095D40` gp struct, `0x80095DD4` subphase, `0x80095DDC` director
+flags, `0x80095EA8` beat/detail, `0x8009C560` C560, `0x800965EC` detail mirror, `0x8009D274`-
+`D286` episode snapshot). Ownership is by address range; the writers are cross-module - EXE
+(director + helpers), BROM (episode-end handler), BATTLE.X (gate tail; the BATRES writer stores
+through the `0x80090000` base).
+
+**C560 (`0x8009C560`) is the scene-phase handshake word; all ten writer sites are mapped.**
+Values: 1 = idle/normal, 2 = episode-end requested, 3 = transient, 4 = episode-end in progress
+(the state the `qa_ep_skip` force produced).
+
+| Site | Write | Condition |
+|---|---|---|
+| EXE director A `0x80012170` | =1 | bit14 set on `0x80095DDC` + subphase drained |
+| EXE director A `0x80012190` | =3 | bit14 clear / bit29 path |
+| EXE director B `0x80012200` | =2 | `[0x80071E28]==1` (episode-end request) |
+| EXE director B `0x800124FC` | =1 | `[0x80071E28]==0` |
+| EXE director B tail `0x8001272C` | =1 | default (`[0x80071E28]>=3`; 65EC=0xa path) |
+| EXE helper #2 `0x80011B08` | <-`[D278]` | snapshot sync |
+| EXE helper #2 `0x80011B28` | =1 if was 0 | snapshot sync |
+| BROM episode-end handler `0x8009012C` | =2 | `[0x800707BE]!=0` |
+| BROM episode-end handler `0x8009013C` | =1 | else (+`jal 0x80014540`) |
+| BATTLE.X gate tail `0x800A1760` | =1 | closes the handshake after the gate runs |
+
+**The EXE scene director `0x80011C1C`** (80-byte frame) is called from trampoline `0x80011160`:
+stack-switch prologue (`[0x80062D34]`, `$ra` save `0x80062E0C`, `jal 0x80042990`, restore), then
+`jal` director, `break 0,1` - a task-style scene entry; the director never returns to the
+trampoline. Register map: `$s1`=1, `$s5`=`0x800707BE`, `$s6`=`0x8009D588`, `$s7`=`0x20000000`,
+`$s3` = `$s0`-61 (scene-status byte; `addiu $s3,$16,-61` at `0x80011DA0`). Three blocks:
+
+- **Block A** (flags on `0x80095DDC`): bit29 -> `[0x800707BE]=0`, C560=3; bit14 -> spin until
+  subphase `[0x80095DD4]==0`, then C560=1; else C560=3.
+- **Block B**: helper #1 + `0x800112E8`, then a switch on `[0x80071E28]`: 1 -> 65EC=3, C560=2;
+  0 -> 65EC=0xC, C560=1; 2 -> `[0x8009ABF5]=2` (no C560 write); >=3 -> 65EC=0xa, C560=1.
+- **Tail `0x80012738`**: dispatch on the scene-status byte `[$s3]`: 5 -> `0x800127C8`; 0x1a ->
+  `0x80012774` (`jal 0x8002DA7C`, clear byte, `0x800A0C58`); 0xa -> `0x8001276C` -> `0x800127F8`
+  (clear byte); otherwise -> `0x80011DCC` (snapshot reset `0x80011BB4` via `0x80011DBC`) or
+  `0x80011E3C` (helper #2 via `0x80011E2C`).
+
+**Helpers.** #1 `0x800119E4` (callers `0x8001219C`/`0x8001224C`/`0x800123A0`): C560==3 ->
+`[D274]=2,[D278]=3`, else `[D274]=0,[D278]=1`; then fills `[D27A]`-`[D286]` from the member table
+`[0x80074EB0 + idx*132]` (`idx=[0x800965E0]`), syncing `[0x8009A05C]` (clamp <2 -> 1) into
+`[D27A]`. #2 `0x80011AEC` (caller `0x80011E2C`): C560 <- `[D278]`, `[0x80071E28]` <- `[D274]`
+(0 -> 1), then writes the snapshot values back to BATTLE.X-side words in the `0x8009ABF8`-
+`0x8009AD2C` band (stores at `-0x5408`/`-0x53A8`/`-0x5388`/`-0x5348`/`-0x5406`/`-0x53EA`/
+`-0x53E8`/`-0x52D4` from the `0x800A0000` base). Reset `0x80011BB4` (caller `0x80011DBC`, the
+tail default): zeroes the snapshot (`[D274]=0`, `[D278]=1`, `[D27A]=0x74`, rest 0), `[D588]=1`.
+Companion `0x800112E8` (caller `0x800121A4`, block B).
+
+**Scene body / convergence.** The big function `0x800111E4` (64 KiB frame; two `jal` sites in the
+director, `0x80011F70`/`0x80012090`) is the scene body: it copies words to `0x800707BC`/
+`0x800707BE` and runs the **convergence loop** `0x800146A4` (called at `0x80011254`): C560==2 ->
+`0x800140F4` (zeroes subphase `0x80095DD4`) + the episode-end gate path; C560==4 -> drain +
+cleanup `0x800A00CC`. The gate tail (BATTLE.X `0x800A1760`) copies `[0x80163790]` ->
+`[0x800ACBDC]` (4-byte) then sets C560=1 (`0x800A175C`), closing the handshake so the loop
+re-checks. The trampoline's `break 0,1` plus the body's internal loops imply the director is
+invoked once per scene, with the body looping per-frame internally.
+
+**Verdict: unchanged, and the §7 open question is answered.** The EXE-side trigger of the mode-5
+dispatch is the C560 handshake above: it transitions when **conditions** hold (episode-end request
+word `[0x80071E28]==1`, or the BROM `[0x800707BE]` flag, gated by the `0x80095DDC` bits) - there
+is no frame counter or pacing knob anywhere in the chain. Every C560 writer is condition code;
+forcing C560=2 early *is* forcing episode-end, which is exactly the `qa_ep_skip` desync (frozen
+display, battle never resumes) - already empirically demonstrated. The handshake exists to
+*transition* scenes, not to *pace* animation. The static map is now complete across every layer:
+display emitters (stateless; "Display-emitter map"), beat machine / script VM (paced BATTLE.X-side;
+"qa_beat verdict"), episode-end handshake (this section), gate, and module ownership (BROM.X).
+The remaining deep-RE target (§7) is unchanged: the BATTLE.X-side per-frame episode pacing under
+a legitimate episode recipe - whose named blocker still stands (no recipe with a legitimate limit;
+the opening battle hosts no episode).
+
+**Open items (non-critical, recorded):** writer of `[0x80071E28]==1` (a fixed-store scan for the
+`lui 0x8007 / addiu 0x1E28` pattern across EXE/BATTLE/BATRES/BROM found nothing - likely a
+pointer/memset write or a battle-logic indirect store); caller of BROM `0x800900CC`
+(pointer-resident - the last one in this subsystem); BATINI.X module base (unidentified).

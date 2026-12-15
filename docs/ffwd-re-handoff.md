@@ -4,7 +4,7 @@
 > investigation (feature #2, the L1+R1 ffwd hold).** This document is the organized reference: the
 > verdict, the complete dead-end evidence map, the address/structure map, the harness constraints,
 > and the reproduction toolchain. It synthesizes; the raw chronological evidence lives in
-> `docs/ffwd-re-findings.md` (the live RE record, ~1450 lines), the phase log in `docs/history.md`,
+> `docs/ffwd-re-findings.md` (the live RE record, ~1900 lines), the phase log in `docs/history.md`,
 > and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
 > closed with hardware or static evidence.
 
@@ -18,8 +18,10 @@ the episode-end writer is now identified (BATRES.X `0x801B0964`, base `0x801B000
 session 3, findings "Session 3 (2026-12-15)": EXE mode-5 dispatch `0x80014710`-`0x8001471C` ->
 `jalr` via `0x80014658` -> BATTLE.X gate `0x800A1158` -> static `jal 0x801B0000` at `0x800A172C`;
 the writer's store base is a static `lui` immediate, and there is no RAM pointer store to trace),
-so the open question narrows to the EXE-side trigger timing of the mode-5 dispatch; then decide
-the hook - **greenlit** rather than opt-in. The earlier
+so the EXE-side trigger is mapped too (2026-12-15 session 4, findings "Session 4 (2026-12-15)":
+the C560 scene-phase handshake - BROM.X-owned phase words, condition-driven, no frame counter);
+the remaining open question is the BATTLE.X-side per-frame episode pace under a legitimate recipe;
+then decide the hook - **greenlit** rather than opt-in. The earlier
 "register-resident step index" premise is corrected: the beat position is the RAM word
 `0x80095EA8`, **dormant** in the tested recipe (findings "qa_beat verdict"). A hook is still not
 shippable without hardware proof of safety (that verification bar stands; it is not a reason to
@@ -45,7 +47,9 @@ candidate-identified runs **parallel** to the critical path: pumping it moves th
 leaves the episode byte-identical. The one RAM word that *is* on a shared path - the battle tick -
 **desyncs the battle** when pumped. Conclusion for the shipped build: **no safe skip/accelerate
 lever found yet**; the caller gate of the identified BATRES.X episode-end writer is mapped
-statically (2026-12-15), so the open question is the EXE-side trigger timing of that gate (§7).
+statically (2026-12-15), and the EXE-side trigger is mapped too (session 4: the C560
+scene-phase handshake is condition-driven - §7), so the open question is the BATTLE.X-side
+per-frame episode pace (§7).
 
 **What did ship (the real win).** v1.6.2 makes **limits and counters pause the battle clock** during
 their animations (`tools/atb_port.py` edit 4, a 148-byte rewrite of the ATB pause-check at BATTLE.X
@@ -198,6 +202,13 @@ display counters — all display-side.
 | `0x80163C74` | display-list chain head | Builder return stored here after every emitter call; feeds the next call's `a3`. |
 | `0x8015120C` / `0x80151909` | member display / state structs | Stride `0x74` / `0xB9C`; the per-member walk arrays of the display emitters (findings "Display-emitter map"). |
 | `0x800F3896` / `0x800F7DE8` / `0x800F7DAA` | menu / pause / mode words | Battle-state words the QA probes log every frame. |
+| `0x8009C560` | C560 scene-phase handshake | Values 1=idle, 2=episode-end requested, 3=transient, 4=in progress. All writers mapped 2026-12-15 (findings "Session 4"): director, helper #2, BROM handler, gate tail. Condition-driven; not a pacing knob. |
+| `0x800965EC` | C560 detail mirror | Written alongside C560 (0xC / 0xa / 3 / 2 paths of director block B). |
+| `0x80095DDC` | director flags | bit29 / bit14 gate director block A (subphase drain spin). |
+| `0x8009D274`-`D286` | episode snapshot block | Helper #1 fills from the member table, helper #2 writes back to BATTLE.X-side words, reset `0x80011BB4` zeroes. |
+| `0x80071E28` | episode-end request word | Director block B switches on it; `==1` -> C560=2. Writer unresolved (pointer/memset suspected). |
+| `0x800707BE` | episode-end pending | BROM handler reads it (`!=0` -> C560=2); director writes `[0x800707BE]=0` on bit29. |
+| `0x8009D588` | reset flag | `$s6`; reset `0x80011BB4` sets it to 1. |
 
 ### 4.2 Code map
 
@@ -233,9 +244,16 @@ display counters — all display-side.
 | `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
 | `0x80014658` | boot exe | Mode dispatch helper: segment-setup triple (`0x80014578`/`0x800145BC`/`0x80015CA0`), then `jalr` the fn passed in `$a1`; mode-5 arm calls it with the gate `0x800A1158` (built inline at `0x80014710`-`0x8001471C`), mode-3 arm with `0x800A00CC`. |
 | `0x800A1158` | BATTLE.X | Episode-end gate (span to `0x800A1790`): segment-setup triple at `0x1700`-`0x1728` (handler `0x800A3354`), then `jal 0x801B0000` at `0x800A172C`. Scene-dispatcher cases `0x800D0DF0`/`0x800D0E10` also enter `0x801B0000` per-frame with member args. |
+| `0x80090000` | BROM.X | Module base of the shared phase words (text to `0x800906CC`, data `0x80094078`, BSS = `0x80095xxx`/`0x8009C560`/`0x8009D2xx`). Owner of the phase-word band; writers are cross-module. |
+| `0x800900CC` | BROM.X | Episode-end handler: spin subphase==0 -> reinit battle module -> C560=2/1. Caller pointer-resident (the last one in this subsystem). |
+| `0x80011160` | boot exe | Trampoline: stack switch, `jal 0x80042990`, `jal` director, `break 0,1`. Task-style scene entry. |
+| `0x80011C1C` | boot exe | Scene director: block A (flags `0x80095DDC`), block B (switch on `[0x80071E28]`), tail dispatch on the scene-status byte `$s3`=`$s0`-61. All C560 writer sites except the gate/BROM/helper-#2 ones. |
+| `0x800111E4` | boot exe | Scene body (64 KiB frame; director calls `0x80011F70`/`0x80012090`): convergence loop `0x800146A4` - C560==2 -> zero subphase + episode-end gate path; ==4 -> drain + cleanup `0x800A00CC`. |
+| `0x800119E4` / `0x80011AEC` / `0x80011BB4` / `0x800112E8` | boot exe | Director helpers: #1 snapshot sync (member table -> `D27A`-`D286`), #2 writeback (snapshot -> BATTLE.X-side words, C560<-`[D278]`), reset (zero snapshot), block-B companion. |
 
 **Module bases:** boot exe `SCUS_941.63` loads `0x80010000` (text file offset `0x800`,
-little-endian). BATTLE.X loads `0x800A0000`. The `0x800Dxxxx` trace PCs are BATTLE.X.
+little-endian). BATTLE.X loads `0x800A0000`. BROM.X loads `0x80090000` (owner of the shared
+phase-word band). The `0x800Dxxxx` trace PCs are BATTLE.X.
 
 ---
 
@@ -396,7 +414,8 @@ is **not a small job**:
 the beat word is RAM (`0x80095EA8`) but **dormant** in the tested recipe (§3 #17) - the EXE beat
 loop paces a different episode family. The remaining path is the **BATTLE.X-side episode pace**:
 identify the episode-end state=4 writer (identified 2026-12-14; its caller gate mapped 2026-12-15 -
-see findings "Session 3"; what remains is the EXE-side trigger timing, watchpoint on `0x80095DD4` under
+see findings "Session 3"; the EXE-side trigger mapped session 4 - condition-driven C560 handshake,
+no pacing knob; what remains is the BATTLE.X-side per-frame pace, watchpoint on `0x80095DD4` under
 `--debugger` on the Disc 1 opening-battle recipe, which traces fine), and/or pump-test the
 member-struct animation bytes `[0x801517C0]`+0x19/1A/1B the state-2 handler `0x800D8D78` feeds to
 `0x80043F6C` - killed pre-flight 2026-12-14: `0x80043F6C` packs them into an RGB word for a
@@ -418,10 +437,13 @@ progression). That is the named blocker.
   sweeps, plus the 2026-12-14 thunk/`jal`/pointer word scans). Locating it needs a **hardware
   watchpoint** on `0x80095DD4` in a recipe that tolerates `--debugger` (Disc 1 opening battle), or
   **Ghidra pointer-provenance analysis** of the BATTLE.X episode code. Open-ended, uncertain payoff.
-  **Superseded 2026-12-15:** the writer is located (BATRES.X `0x801B0964`), its store base is a
-  static `lui` immediate, and the caller gate is mapped statically (EXE mode-5 dispatch -> `jalr`
-  -> BATTLE.X `0x800A1158` -> `jal 0x801B0000`; findings "Session 3"). What remains open-ended is
-  the EXE-side trigger timing of the mode-5 dispatch, not pointer provenance.
+  **Superseded 2026-12-15 (twice):** the writer is located (BATRES.X `0x801B0964`), its store base
+  is a static `lui` immediate, and the caller gate is mapped statically (EXE mode-5 dispatch ->
+  `jalr` -> BATTLE.X `0x800A1158` -> `jal 0x801B0000`; findings "Session 3"). Session 4 then
+  mapped the EXE-side trigger itself: the C560 scene-phase handshake (director / helpers / BROM
+  handler / gate tail; findings "Session 4") is condition-driven - no frame counter, no pacing
+  knob. What remains open-ended is the BATTLE.X-side per-frame episode pace under a legitimate
+  recipe (blocker: no recipe), not pointer provenance and not the trigger.
 - Poke evidence is void under dynarec (§5), so any lever found by poking can only be validated by a
   built image plus the coarse verification bar below.
 - The hardware trace that would confirm the site was **harness-blocked** (§5): `--debugger`
@@ -451,7 +473,7 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
 ## 8. Pointers / artifact index
 
 - **`docs/ffwd-re-findings.md`** — the live RE record: full chronological evidence, disassembly
-  listings, every probe's setup and result, the banner revision history. ~1645 lines.
+  listings, every probe's setup and result, the banner revision history. ~1900 lines.
 - **`docs/history.md`** — the phase log; the ffwd entries are `qa_ffwd26` onward through
   `qa_ffwd accumulator pair pump` (2026-12-10 → 2026-12-14). Its TOC block at the top is the one
   maintained region.

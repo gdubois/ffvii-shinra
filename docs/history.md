@@ -78,6 +78,7 @@ section in order; a new entry adds its own line there.
 - [qa_watch_d1: watchpoint on the state word, Disc-1 recipe - debugger tolerated; the opening battle has no episode (2026-12-14)](#qa_watch_d1-watchpoint-on-the-state-word-disc-1-recipe---debugger-tolerated-the-opening-battle-has-no-episode-2026-12-14)
 - [ffwd session 2: writer census closed negative; gp struct mapped; watch recipes finished - the episode-end writer is BATRES.X `0x801B0964` (2026-12-14)](#ffwd-session-2-writer-census-closed-negative-gp-struct-mapped-watch-recipes-finished---the-episode-end-writer-is-batresx-0x801b0964-2026-12-14)
 - [ffwd session 3: the caller gate is mapped statically - no RAM pointer store exists to trace (2026-12-15)](#ffwd-session-3-the-caller-gate-is-mapped-statically---no-ram-pointer-store-exists-to-trace-2026-12-15)
+- [ffwd session 4: the episode-end handshake fully mapped; BROM.X owns the phase words; the EXE-side trigger is condition-driven (2026-12-15)](#ffwd-session-4-the-episode-end-handshake-fully-mapped-bromx-owns-the-phase-words-the-exe-side-trigger-is-condition-driven-2026-12-15)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2297,3 +2298,41 @@ is the `qa_ep_skip` desync. The open question is now exactly the EXE-side trigge
 mode-5 dispatch (when the dispatch loop invokes slot 5), which is handoff §7 territory; the
 greenlit deep-RE budget and the coarse verification bar stand. Docs synced: findings "Session 3
 (2026-12-15)", handoff head/§1/§4.1/§4.2/§5/§7, skill-gotchas endianness entry.
+
+## ffwd session 4: the episode-end handshake fully mapped; BROM.X owns the phase words; the EXE-side trigger is condition-driven (2026-12-15)
+
+Session 3 left the open question as "the EXE-side trigger timing of the mode-5 dispatch". This
+session traced the whole EXE-side trigger chain statically (LE decode of the Disc-1 boot-exe text
+and the gunzipped disc modules; `tools/psx_disasm.py` + capstone) and closed it. Full evidence:
+findings "Session 4 (2026-12-15)". Summary:
+
+- **BROM.X (base `0x80090000`) owns the shared phase-word band** (text to `0x800906CC`, data
+  `0x80094078`; BSS = `0x80095xxx` subphase/flags/beat + `0x8009C560` + `0x8009D274`-`D286`).
+  Ownership is by address range; writers are cross-module (EXE director/helpers, BROM handler,
+  BATTLE.X gate tail, the BATRES writer through the `0x80090000` base).
+- **C560 (`0x8009C560`) is the scene-phase handshake; all ten writer sites mapped:** director A
+  `0x80012170` (=1, bit14 + subphase drained) / `0x80012190` (=3), director B `0x80012200` (=2 on
+  `[0x80071E28]==1`) / `0x800124FC` (=1, ==0) / tail `0x8001272C` (=1, default), helper #2
+  `0x80011B08` (C560 <- `[D278]`) / `0x80011B28` (=1 if was 0), BROM handler `0x8009012C` (=2) /
+  `0x8009013C` (=1), gate tail `0x800A1760` (=1, closes the handshake).
+- **The EXE scene director `0x80011C1C`** (trampoline `0x80011160`, task-style entry ending
+  `break 0,1`; `$s3` = `$s0`-61 = scene-status byte): block A gates on the `0x80095DDC` bits
+  (bit14 spins subphase==0), block B switches on the episode-end request word `[0x80071E28]`
+  (1 -> C560=2), tail dispatches on `[$s3]` (5 / 0x1a / 0xa / default -> snapshot reset or
+  helper #2).
+- **Helpers:** #1 `0x800119E4` (member-table snapshot -> `D27A`-`D286`, `[0x8009A05C]` clamp),
+  #2 `0x80011AEC` (writeback to the `0x8009ABF8`-`0x8009AD2C` band, C560 <- `[D278]`), reset
+  `0x80011BB4` (zero snapshot), companion `0x800112E8`.
+- **Scene body `0x800111E4`** (64 KiB frame) runs the convergence loop `0x800146A4`: C560==2 ->
+  zero subphase + episode-end gate path; ==4 -> drain + cleanup `0x800A00CC`. The gate tail sets
+  C560=1, closing the handshake.
+- **Verdict: unchanged.** The trigger is condition code, not a frame counter - every C560 writer
+  is a condition; forcing C560=2 early is forcing episode-end = the `qa_ep_skip` desync
+  (empirically demonstrated). No new pumpable lever. The static map is now complete across every
+  layer (display emitters, beat machine/script VM, episode-end handshake, gate, module ownership).
+  The remaining deep-RE target per the 2026-12-14 ruling is unchanged: the BATTLE.X-side per-frame
+  episode pace under a legitimate recipe - blocker stands (no recipe; the opening battle hosts no
+  episode). Open items recorded (non-critical): writer of `[0x80071E28]==1` (not a fixed-store
+  pattern; pointer/memset suspected), caller of BROM `0x800900CC` (pointer-resident), BATINI.X
+  base. Docs synced: findings "Session 4", handoff head/§1/§4.1/§4.2/§7/§8, status session-4
+  bullet, TOC line above.

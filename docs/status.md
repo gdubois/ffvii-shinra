@@ -1,4 +1,4 @@
-# status - ffvii-shinra (current, 2026-12-09)
+# status - ffvii-shinra (current, 2026-12-15)
 
 **v1.6.2: limits and counters pause the clock.** SAC's native "ATB animation pause check" queued a
 pause only for normal attacks (move type 6), so limit breaks (type 5) and counters left the battle
@@ -139,6 +139,19 @@ change (gotchas 2026-12-10).
   per-member BATRES clusters. Verdict unchanged: the gate's trigger timing is EXE-side (handoff §7
   territory); forcing it is the `qa_ep_skip` desync. Feature stays open per the ruling. Detail:
   findings "Session 3 (2026-12-15)", history same-title entry, gotchas endianness entry.
+- **Session 4 (2026-12-15): the EXE-side trigger is mapped - the C560 scene-phase handshake, and
+  it is condition-driven.** The open question session 3 left ("trigger timing of the mode-5
+  dispatch") is answered statically: BROM.X (base `0x80090000`) owns the shared phase-word band;
+  C560 (`0x8009C560`) is the scene-phase handshake with every writer mapped (EXE scene director
+  `0x80011C1C` + helpers `0x800119E4`/`0x80011AEC`/`0x80011BB4`, BROM episode-end handler
+  `0x800900CC`, BATTLE.X gate tail `0x800A1760`); the EXE scene body's convergence loop
+  `0x800146A4` fires the episode-end gate on C560==2. The trigger is condition code (episode-end
+  request word `[0x80071E28]==1`, BROM `[0x800707BE]` flag, `0x80095DDC` bits) - no frame counter
+  anywhere in the chain, so there is no new pumpable lever; forcing C560=2 early is the
+  `qa_ep_skip` desync, already empirically demonstrated. Verdict unchanged; the static map is now
+  complete across every layer. Remaining deep-RE target per the ruling: the BATTLE.X-side per-frame
+  episode pace under a legitimate recipe (blocker unchanged: no recipe). Detail: findings
+  "Session 4 (2026-12-15)", history same-title entry.
 
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
