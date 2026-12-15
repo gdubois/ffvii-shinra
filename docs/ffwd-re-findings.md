@@ -1688,3 +1688,156 @@ sequence; the executor reads something beyond the forced party-struct bytes. So 
 armed but recipe-less: an episode needs a legitimate limit (earned level + filled bar) - a user
 save state at a legit point, or progression to a battle where one exists. That is the named
 blocker; the feature stays open per the user ruling.
+
+## Session 2 (2026-12-14, continued): second gp struct, three lever deaths, and the writer census
+
+**New probes (no debugger):** `tools/qa/probe_ep_nb.lua` (neighbors of the state word),
+`tools/qa/probe_ep_sample.lua` (cadence), `tools/qa/probe_gp_win.lua` (gp-window change-only
+sampler), `tools/qa/probe_ep_skip.lua` (early-termination lever), `tools/qa/probe_ep_ptr.lua`
+(pointer provenance by RAM diff). Route: d3_junon four-circle recipe; episode playback
+f2457 (state 0->2), episode end f3876 (2->4), cleanup f3944 (->0).
+
+**Second gp-relative struct (boot-EXE gp `0x80062D44`, set at `0x80011140-44`).** The phase-machine
+decode above runs at gp `0x80095D40`; the window sampler shows a second live struct at the boot-EXE
+gp base, active during episode playback:
+- `+0xCC..+0xD8` (`0x80062E10..E18`): 8-slot beat-event ring; index `gp+0xD4` incremented mod 8 by
+  push `0x80014B54` (`lw/addiu 1/andi 7/sw`), table base `0x80062E10` via `0x80014B70-7C`; reset
+  `0x80014C64` (`sw $zero`). Wrapper `0x80014BE4` increments a second index and calls push; the
+  wrapper has no static callers in any module of either disc (jal/j/data-ref scan) -> runtime
+  pointer table (the §7 provenance wall). The ring index advances at irregular 1-11 frame intervals
+  during playback: input-coupled, not a frame-counter pacer.
+- `+0x164` (`0x80062EA8`): episode-end countdown: set to 100 at end (`0x80024B48`, `0x80022EA8`),
+  decremented by 3/frame (observed `0064`->`001C` over f3876-3900).
+- `+0x2B0` (`0x80062FF4`): rate word: `-3` written alongside the countdown init (`0x80024B50`;
+  companion path `0x80022EC8`).
+- `+0xC6`/`+0x234`/`+0x280` (`0x80062E0A`/`0x80062F78`/`0x80062FC4`): per-frame noise words
+  (+4/frame, sawtooth, 2-state oscillation) - not pacer-shaped.
+- `+0x94` (`0x80062DD8`): constant through playback (writers `0x80022A34`=1, `0x80022EBC`=0): the
+  5-value subphase field is idle in this episode family, consistent with the qa_beat dormancy
+  verdict.
+
+**Lever deaths (empirical, session 2).**
+1. Early episode end (`work/qa_ep_skip`): write state=4 at f2467 (10 frames after episode start).
+   The state accepts the write; the display freezes at 000C; state stays 4 through f6000; the
+   battle never resumes. The end sequence is machine-driven - forcing the word desyncs.
+2. Neighbors static (`work/qa_ep_nb`): `0x80095DC0/D8/DDC/E0` unchanged across the 2->4 transition
+   - a single halfword store, not a block/DMA overwrite.
+3. No pacer-shaped word in the second gp struct window during playback (ring input-coupled,
+   countdown end-only, rest per-frame noise).
+
+**Writer census and provenance: the last static family dies.** Code modules of both disc trees
+(`*.X`; on-disk `.X` are gunzip-compressed, so BATTLE.X is read via the decoded copy
+`work/battle_x_dec.bin`) plus the boot EXE, `lui`-tracked absolute + gp-relative stores with
+`move`/`addu` chain tracking, in both the kseg0 (`0x80095DD4`) and kseg1 (`0xA0095DD4`) alias
+forms: exactly 13 access sites, all previously catalogued (11 EXE + 2 BATTLE.X); none stores 4.
+Constant-materialization scan (`lui 0x8009/0xA009` then `ori/addiu` on the same register into the
+`0x5DD0..0x5DE0` window): 2 hits (`0x800113F0-F4`, `0x80011420-24`), both build `0x80095DDC` as
+argument `a2` to `0x800A460C` - not stores. RAM-diff pointer provenance (`work/qa_ep_ptr`, frames
+f3850/f3870/f3876, word scan `0x80000000-0x80200000` for values in `0x80095DD0..E0`): zero pointer
+words at every frame - the store's base register is not loaded from a RAM-resident absolute
+pointer; it is materialized through an untracked chain (argument hand-off or runtime-computed
+base). Verdict: static RE cannot reach the state=4 writer under any encoding tried; the §7
+watchpoint route is the only one left, and its blocker is the recipe, not the harness.
+
+## Session 2 (2026-12-14, continued): the state=4 writer is identified - BATRES.X `0x801B0964`; its caller sits behind the runtime-pointer wall
+
+The §7 watchpoint recipe was finished and the writer the census could not reach was caught live.
+
+**Watch runs (Disc 1, `--debugger`, `tools/qa/probe_watch_all.lua` = the skill watch probe with
+per-PC dedup removed; `tools/qa/probe_state_tl.lua` adds a per-frame value-change logger).**
+- `work/qa_watch_d1b/d1c/d1d`: menu-mashing tails (up-hold + circle mashing; later a pure
+  confirm-attack loop). None wins the opening battle - the cursor parks on the Item row and every
+  circle cycles the item submenu (`Ether`/`Phoenix Down` counts never move, `final.png` still shows
+  the submenu at f27000/f30000). No state write beyond the battle-start set in any of them: the
+  episode ends on victory, and a losing/mashing recipe never reaches it.
+- `work/qa_watch_d1e` (`work/qa_limitforce/route_ext.txt`, the proven-victory route, newline-joined
+  into `--route-str`): two new fire events past battle start - `0x801B0964` at f21567 and
+  `0x80022C34` at f24443. `0x801B0964` is outside every module the census covered.
+- `work/qa_watch_d1f` (value timeline, same route): the full episode lifecycle on this recipe -
+  `0 -> 3` f17809 (`0x80014124`), `3 -> 0` f17965 (`0x80013DEC`), `0 -> 2` f18014 (`0x800B3828`,
+  battle init), **`2 -> 4` f21567 (`0x801B0964`)**, `4 -> 0` f24443 (`0x80022C34`, cleanup). The
+  `2 -> 4` write is the episode end; `0x80022C34` is the already-catalogued EXE cleanup site.
+
+**Writer context (`tools/qa/probe_ep_writer.lua`, same route): the store and its block.**
+```
+801b0928: slti $v0, $s1, 3          ; third member loop (stride 0x34)
+801b0930: bnez $v0, 0x801b07e0
+801b0938: lw $a0, 0x18($sp) ; jal 0x801b0d14
+801b0944: lw $a0, 0x20($sp) ; lw $a1, 0x28($sp) ; jal 0x801b09c0
+801b0954: jal 0x800bb944            ; into BATTLE.X
+801b095c: lhu $t0, 0x10($sp)        ; value from a stack slot
+801b0960: lui $at, 0x8009
+801b0964: sh $t0, 0x5dd4($at)       ; <- the episode-end state writer
+801b0968: lui $v0, 0x8009 ; lhu $v0, 0x5dd4($v0)
+801b0970: ori $v1, $zero, 4 ; sll/sra $v0 (halfword sign)
+801b097c: bne $v0, $v1, 0x801b098c
+801b0984: jal 0x80022de4            ; if state == 4: EXE episode-end handler
+801b098c: lw $ra, 0x84($sp)         ; epilogue
+```
+The write is unconditional once the block runs; the state value arrives in a stack slot, and the
+`== 4` check hands off to the EXE handler that the `4 -> 0` cleanup belongs to.
+
+**Module identification.** The 16-word window ending at the writer matches exactly one gunzipped
+`.X` in the Disc-1 tree: `BATTLE/BATRES.X`, file offset 0x928, load base `0x801B0000`. BATRES.X was
+outside the census's module set - that is why the census could not reach this store.
+
+**The caller wall stands.** No `jal` from any Disc-1 `.X` targets `0x801B0500-0x801B0800` (the
+function-entry range); no `lui 0x801B` + `ori` materialization of a pointer into that range exists
+in any code module; no function-pointer word in `0x801B0400-0x801B0A00` in BATRES/BATINI/
+SCENE.BIN/CO.BIN or the boot EXE (the raw-word scan over media files is compression noise). The
+function is entered through a runtime-built pointer - the same wall the gp-struct wrapper hit.
+No `sw $ra, 0x84($sp)` prologue exists before the block in BATRES.X either: the block shares its
+caller's frame convention, so the entry point is not statically separable.
+
+**Lever status.** The writer is no longer unidentified - the episode-end transition has a named
+instruction and module. But the gate that fires it (the caller that passes 4) is behind the
+runtime-pointer wall, the writer itself has no gate to accelerate, and no RAM-resident word in the
+block paces anything (the value slot is stack, the members' fields are display-side). The skip
+family stays open per the user ruling; the next avenue is identifying the runtime pointer's builder
+(the object whose vmethod/hand-off stores the BATRES entry), which needs a RAM-side trace of the
+pointer store, not a code census.
+
+## Session 3 (2026-12-15): the caller gate is mapped statically - there is no RAM pointer store to trace
+
+**Capture (`probe_ep_caller`, `work/qa_ep_caller`, build-dir image, victory route, cap 27500).**
+On-write hook at the writer store BATRES.X `0x801B0964` (`sh $t0, 0x5DD4($at)`): one HIT at
+**f26047**. `pc=0x801B0964`, `$t0` (r8) = **4**, `$at` base (r1) = `0x80090000` - the store base is
+the **static `lui` immediate** at `0x801B0960`, not a RAM-resident pointer - `$ra` = `0x801B095C`
+(the writer block's own `lhu $t0, 0x10($sp)`), sp = `0x801FFEA0`. Stack window: `[sp+0x00]` =
+`0x800A3354` (handler word), `[sp+0x10]` = **4** (the value slot the writer reads), `[sp+0x84]` =
+`0x800A1734` (saved `$ra` = the caller's continuation). Image-timing note: the root-copy image that
+produced the 2026-12-14 lifecycle numbers ends the route at f21567; the build-dir image ends at
+f26047 - same code, different timing (the divergence record stands; the capture is on the
+build-dir image).
+
+**The chain, all three legs located.**
+1. **EXE -> gate (indirect call; pointer origin static).** The EXE function at `0x800146C4`-
+   `0x80014730` (loop on `$s0`) branches on mode. The mode-5 arm at `0x80014710`-`0x8001471C`
+   builds `a1 = 0x800A1158` with `lui`+`addiu`, sets `a0 = 5`, and `jal 0x80014658`. `0x80014658`
+   saves fn to `$s0`, runs the segment-setup triple (`0x80014578` / `0x800145BC` / `0x80015CA0`
+   with `0x801B????` args), then **`jalr $s0`** - the indirect call. The mode-3 sibling arm
+   (`0x800146F0`-`0x800146FC`) uses fn `0x800A00CC`. There is **no RAM-stored function pointer**:
+   the pointer is an inline immediate, which is why every pointer-word census missed it and why the
+   "RAM-side trace of the pointer store" avenue named at the end of session 2 is void - there is no
+   store to trace.
+2. **Gate: BATTLE.X `0x800A1158`-`0x800A1790`** (prologue `addiu $sp, -0x38` / `sw $ra, 0x34($sp)`
+   at `0x1158`/`0x1164`; epilogue `0x1764`-`0x1790`). At `0x1700`-`0x172C` it runs the same
+   segment-setup triple with `0x801C????` args (`0x80014578` a0=8; `0x800145BC` a0=`0x800A3354`,
+   the handler word seen at `[sp+0x00]`; `0x80015CA0`), then **`jal 0x801B0000` at `0x800A172C`**
+   (delay-slot nop) - a static direct call into the BATRES writer function's entry.
+3. **BATRES: writer function entry `0x801B0000`;** writer block `0x801B0928`-`0x98C` reads
+   `[sp+0x10]` (= 4 at victory) and stores it to `0x80095DD4` via `lui $at, 0x8009` +
+   `sh $t0, 0x5DD4($at)`.
+
+**Census correction (LE decode, `jal` target = `0x80000000 | (field << 2)`, kseg0 absolute).**
+`0x800D0DF0` / `0x800D0E10` (scene-dispatcher cases; args `a0 = [0x80151774]` member word,
+`a1 = [0x801690CC]` byte) also `jal 0x801B0000`; the `0x800C6978`-`0x800C7064` and
+`0x800CBD98`-`0x800CBDF8` clusters call *other* BATRES entries (`0x801B0038/40/54/84/B4/E8/498/4C0`,
+per-member / per-scene). The session-2 "no `jal` into the function-entry range" claim was a
+decode-formula error (BE word reads plus module-base-relative targets), not a real absence.
+
+**Verdict unchanged.** The gate fires when the EXE dispatch loop invokes mode 5 - trigger timing is
+EXE-side, the same phase-machine territory handoff §7 places the open question in. Nothing new is
+pumpable: forcing or early-calling the gate reproduces the `qa_ep_skip` desync (state=4 early =
+frozen display, battle never resumes). The skip question stays open exactly where §7 puts it, on
+the EXE-side trigger, with the coarse verification bar standing.

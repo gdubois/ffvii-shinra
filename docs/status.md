@@ -116,6 +116,29 @@ change (gotchas 2026-12-10).
   route end - and the forced-limit recipe is a vanilla artifact (SAC base identical: UI yes,
   cinematic never). An episode recipe needs a legitimate limit: user save state or progression.
   Blocker named; feature stays open per the ruling.
+- **Session 2 continued (2026-12-14): the episode-end writer is identified - BATRES.X `0x801B0964`
+  (base `0x801B0000`, a module outside the census set); its gate sits behind the runtime-pointer
+  wall.** The watch recipes closed the recipe question: menu-mashing tails never win the opening
+  battle (the cursor parks on the Item row), while the proven-victory route
+  (`work/qa_limitforce/route_ext.txt`) completes the Disc-1 episode lifecycle - `2->4` at f21567
+  from BATRES.X (`lhu $t0, 0x10($sp)`; `sh $t0, 0x5DD4($at)`; `==4` -> EXE `0x80022DE4`), cleanup
+  `4->0` at f24443. No static `jal` or pointer word into the writer's function exists in any
+  Disc-1 code module: the caller is a runtime-built pointer, so the next avenue is a RAM-side trace
+  of the pointer store, not a code census. Feature stays open per the ruling. Detail: findings
+  "Session 2 (2026-12-14, continued)", history same-title entry.
+  **Superseded 2026-12-15:** that census was a decode-formula error (BE word reads, module-base
+  relative `jal` targets); the gate is statically mapped - see the session 3 bullet below.
+- **Session 3 (2026-12-15): the caller gate is mapped statically - no RAM pointer store exists.**
+  On-write capture at the writer store (BATRES.X `0x801B0964`, victory route, build-dir image) hit
+  once at f26047 with `$t0`=4 and the base `$at`=`0x80090000` - the store base is a static `lui`
+  immediate, not a RAM pointer. The chain: EXE mode-5 arm `0x80014710`-`0x8001471C` builds the gate
+  pointer inline (`lui`+`addiu` `0x800A1158`), `jalr`s it via `0x80014658`; the gate (BATTLE.X
+  `0x800A1158`-`0x800A1790`) runs the segment-setup triple and `jal 0x801B0000` at `0x800A172C`.
+  The pointer-word censuses missed an inline immediate; the RAM-trace avenue is void. A corrected
+  LE census also found scene-dispatcher entries `0x800D0DF0`/`0x800D0E10` into `0x801B0000` and the
+  per-member BATRES clusters. Verdict unchanged: the gate's trigger timing is EXE-side (handoff §7
+  territory); forcing it is the `qa_ep_skip` desync. Feature stays open per the ruling. Detail:
+  findings "Session 3 (2026-12-15)", history same-title entry, gotchas endianness entry.
 
 - The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
   2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick

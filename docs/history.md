@@ -76,6 +76,8 @@ section in order; a new entry adds its own line there.
 - [User ruling: the animation speed-up and skip feature is not shelvable (2026-12-14)](#user-ruling-the-animation-speed-up-and-skip-feature-is-not-shelvable-2026-12-14)
 - [qa_beat: the beat word is dormant in the tested episode; the pacer is BATTLE.X-side (2026-12-14)](#qa_beat-the-beat-word-is-dormant-in-the-tested-episode-the-pacer-is-battlex-side-2026-12-14)
 - [qa_watch_d1: watchpoint on the state word, Disc-1 recipe - debugger tolerated; the opening battle has no episode (2026-12-14)](#qa_watch_d1-watchpoint-on-the-state-word-disc-1-recipe---debugger-tolerated-the-opening-battle-has-no-episode-2026-12-14)
+- [ffwd session 2: writer census closed negative; gp struct mapped; watch recipes finished - the episode-end writer is BATRES.X `0x801B0964` (2026-12-14)](#ffwd-session-2-writer-census-closed-negative-gp-struct-mapped-watch-recipes-finished---the-episode-end-writer-is-batresx-0x801b0964-2026-12-14)
+- [ffwd session 3: the caller gate is mapped statically - no RAM pointer store exists to trace (2026-12-15)](#ffwd-session-3-the-caller-gate-is-mapped-statically---no-ram-pointer-store-exists-to-trace-2026-12-15)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2228,3 +2230,70 @@ byte-forcing the party struct gets the UI but the executor never starts the sequ
 watchpoint is armed but has no recipe: an episode requires a *legitimate* limit (earned level
 and a filled bar), i.e. a user save state at a legit point, or progression to a battle where
 one exists. Per the user ruling the feature stays open; this is the blocker, named.
+
+## ffwd session 2: writer census closed negative; gp struct mapped; watch recipes finished - the episode-end writer is BATRES.X `0x801B0964` (2026-12-14)
+
+Session-2 evidence (findings appendix "Session 2 (2026-12-14, continued)") and its continuation:
+
+- **Census negative.** Full-module writer census (both discs, kseg0 + kseg1 alias, `lui`/`ori`/
+  `addiu`/`move`/`addu` chains): 13 access sites to `0x80095DD4`, none stores 4; constant-
+  materialization hits build `0x80095DDC` as an argument, not a store. RAM-diff pointer provenance
+  (`qa_ep_ptr`): zero pointer words at the transition frames - the base is materialized through an
+  untracked chain.
+- **Second gp struct mapped** (`0x80062D44`, set `0x80011140-44`): 8-slot beat-event ring
+  (`0x80062E10-E18`, push `0x80014B54`, wrapper `0x80014BE4` with no static callers, reset
+  `0x80014C64`), episode-end countdown (`0x80062EA8`, -3/frame from 100; rate `0x80062FF4`),
+  per-frame noise words. Lever deaths on this struct: early episode-end desyncs (`qa_ep_skip`:
+  display frozen, battle never resumes), neighbours static across the 2->4 transition (`qa_ep_nb`),
+  no pacer-shaped word during playback.
+- **Watch recipes finished.** Menu-mashing tails (`qa_watch_d1b/c/d`) never win the opening battle
+  - the cursor parks on the Item row and cycles the submenu; no state write past battle start. The
+  proven-victory route (`work/qa_limitforce/route_ext.txt`, `qa_watch_d1e/f`) completes the
+  episode lifecycle on Disc 1: `0->3->0->2` at battle start, **`2->4` at f21567**, `4->0` cleanup
+  at f24443.
+- **Writer identified.** `qa_watch_d1e`'s new PC `0x801B0964` is BATRES.X (load base `0x801B0000`,
+  window match at file offset 0x928 - a module outside the census set): `lhu $t0, 0x10($sp)`;
+  `lui $at, 0x8009`; `sh $t0, 0x5DD4($at)`; then `==4` -> `jal 0x80022DE4` (EXE episode-end
+  handler), epilogue restores `$ra` from `0x84($sp)`. The write is unconditional once the block
+  runs; the value arrives in a stack slot from the caller.
+- **Caller wall.** No `jal` into the function-entry range from any Disc-1 `.X`; no `lui 0x801B` +
+  `ori` pointer materialization in any code module; no function-pointer word in BATRES/BATINI/
+  SCENE.BIN/CO.BIN/EXE. The gate that fires the writer is a runtime-built pointer - the same wall
+  as the gp-struct wrapper. Next avenue: RAM-side trace of the pointer store, not a code census.
+- Feature stays open per the user ruling; v1.6.2 unchanged.
+
+## ffwd session 3: the caller gate is mapped statically - no RAM pointer store exists to trace (2026-12-15)
+
+Session 2's open question was the writer's caller gate, believed to sit behind a runtime-built
+pointer ("RAM-side trace of the pointer store, not a code census"). This session closed it with one
+live capture plus a corrected static census; the census was wrong, not the game.
+
+**Capture.** `probe_ep_caller` (on-write hook at the writer store BATRES.X `0x801B0964`, victory
+route, build-dir image, cap 27500) HIT once at f26047: `$t0` = 4, `$at` base = `0x80090000` (the
+static `lui` at `0x801B0960` - the store base is an immediate, not a RAM pointer), `$ra` =
+`0x801B095C`, and the stack window gave the caller's continuation at `[sp+0x84]` = `0x800A1734`
+plus the value slot `[sp+0x10]` = 4 and the handler word `[sp+0x00]` = `0x800A3354`. (The
+root-copy image ends the route at f21567 - the image-timing divergence record stands.)
+
+**Chain.** EXE `0x800146C4`-`0x80014730` mode-5 arm builds the gate pointer inline
+(`lui`+`addiu` `0x800A1158` at `0x80014710`-`0x8001471C`), calls `0x80014658`, which runs the
+segment-setup triple (`0x80014578`/`0x800145BC`/`0x80015CA0`) and `jalr`s it. The gate
+(BATTLE.X `0x800A1158`-`0x800A1790`) runs the same triple with `0x801C????` args and the handler
+`0x800A3354`, then `jal 0x801B0000` at `0x800A172C` into the writer function. There is no RAM
+function-pointer store anywhere: the pointer is an inline immediate, so the pointer-word censuses
+missed it and the RAM-trace avenue is void. A corrected LE census also found two other static
+entries into `0x801B0000` (scene-dispatcher cases `0x800D0DF0`/`0x800D0E10`, per-frame member
+args) and mapped the per-member BATRES entry clusters at `0x800C69xx`-`0x800C70xx` /
+`0x800CBxxx`.
+
+**Why the censuses missed.** Two formula errors, now a skill-gotcha entry: on-disk code bytes
+(EXE text, `.X` gunzip streams) are little-endian while live RAM is big-endian, and `jal`/`j`
+targets are kseg0-absolute (`0x80000000 | field<<2`), not module-base-relative. The session-2
+"no jal into the entry range" and "no lui 0x801B materialization" claims both fall to this: three
+real jals into `0x801B0000` exist, and the gate pointer is a `lui 0x800A` + `addiu` pair.
+
+**Verdict.** Unchanged and narrower: nothing pumpable appears - forcing or early-calling the gate
+is the `qa_ep_skip` desync. The open question is now exactly the EXE-side trigger timing of the
+mode-5 dispatch (when the dispatch loop invokes slot 5), which is handoff §7 territory; the
+greenlit deep-RE budget and the coarse verification bar stand. Docs synced: findings "Session 3
+(2026-12-15)", handoff head/§1/§4.1/§4.2/§5/§7, skill-gotchas endianness entry.

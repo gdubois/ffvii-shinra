@@ -422,3 +422,20 @@
   use LZMA secondary - a plain build fails to decode with "unavailable secondary compressor");
   on Windows hosts the ELF binary lives at the gitignored `tools/xdelta3` and runs under WSL, so
   `check_release --roundtrip` needs WSL python3 too.
+- **A boot run that stalls to `--timeout` with 0 shots and no `final.png` is a disc-image problem,
+  not a probe bug**: on 2026-12-14 the repo-root `[Disc 1].cue/.bin` copies were deleted mid-run by
+  workspace cleanup (the build-dir copies under `archeology_ctb_chicago_color_r07/` survived) and
+  every emulator launch against the vanished path hung silently - 40-frame control runs timed out
+  at 240 s and 500 s with identical signatures. Before debugging probes, re-run the bare library
+  (`emu.py <cue> --frames 40`, no `--script`) against the same image: a clean `final frame 40`
+  clears the image; a stall means point QA at the build-dir image (the root copies are convenience
+  duplicates, gitignored, and not protected by anything).
+- **Code bytes on disk are little-endian; live RAM is big-endian - manual scans must match the
+  disk order and the kseg0 target formula**: the boot EXE text and every `.X` gunzip stream store
+  instructions LE (the loader swaps to BE in RAM); `tools/psx_disasm.py` decodes the disk order
+  with LE capstone, so its windows are trustworthy. Hand-rolled scans that read `>I` words, or that
+  compute a `jal`/`j` target as module-base + field<<2, produce false negatives and false positives
+  (2026-12-15: a BE-read census "missed" three real `jal 0x801B0000` sites). Correct manual form:
+  LE words, target = `0x80000000 | (field << 2)` absolute; `work/battle_x_dec.bin` is the gunzip of
+  `BATTLE.X[8:]` verbatim (LE order). Validate any window against a live RAM capture before
+  trusting it.

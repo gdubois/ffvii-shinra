@@ -12,9 +12,14 @@
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
 forbids shelving the animation speed-up / skip.** It stays an active work item; **v1.6.2 ships
-without it** (a fact about the current build, not an abandonment). The go-forward is the §7 path —
-identify the BATTLE.X-side episode-end writer (watchpoint on `0x80095DD4` under `--debugger` in a
-recipe that tolerates it), then decide the hook — **greenlit** rather than opt-in. The earlier
+without it** (a fact about the current build, not an abandonment). The go-forward is the §7 path -
+the episode-end writer is now identified (BATRES.X `0x801B0964`, base `0x801B0000`; findings
+"Session 2 (2026-12-14, continued)") **and its caller gate is mapped statically** (2026-12-15
+session 3, findings "Session 3 (2026-12-15)": EXE mode-5 dispatch `0x80014710`-`0x8001471C` ->
+`jalr` via `0x80014658` -> BATTLE.X gate `0x800A1158` -> static `jal 0x801B0000` at `0x800A172C`;
+the writer's store base is a static `lui` immediate, and there is no RAM pointer store to trace),
+so the open question narrows to the EXE-side trigger timing of the mode-5 dispatch; then decide
+the hook - **greenlit** rather than opt-in. The earlier
 "register-resident step index" premise is corrected: the beat position is the RAM word
 `0x80095EA8`, **dormant** in the tested recipe (findings "qa_beat verdict"). A hook is still not
 shippable without hardware proof of safety (that verification bar stands; it is not a reason to
@@ -37,9 +42,10 @@ premise is corrected: the beat position **is** a RAM word (`0x80095EA8`), but it
 the tested episode family — its start path never arms the beat loop — and this episode is paced
 BATTLE.X-side. Every RAM-resident timer, accumulator and script state that was
 candidate-identified runs **parallel** to the critical path: pumping it moves the counter and
-leaves the episode byte-identical. The one RAM word that *is* on a shared path — the battle tick —
+leaves the episode byte-identical. The one RAM word that *is* on a shared path - the battle tick -
 **desyncs the battle** when pumped. Conclusion for the shipped build: **no safe skip/accelerate
-lever found yet**; the open question is the BATTLE.X-side episode-end writer (§7).
+lever found yet**; the caller gate of the identified BATRES.X episode-end writer is mapped
+statically (2026-12-15), so the open question is the EXE-side trigger timing of that gate (§7).
 
 **What did ship (the real win).** v1.6.2 makes **limits and counters pause the battle clock** during
 their animations (`tools/atb_port.py` edit 4, a 148-byte rewrite of the ATB pause-check at BATTLE.X
@@ -179,7 +185,11 @@ display counters — all display-side.
 | `0x80051568` | cutscene clock | Dispatcher +1/call; free-running, decoupled from animation. |
 | `0x80051548–0x80051564` | 8-entry callback table | Fired by the dispatcher; only slot0 live in this state. |
 | `0x80051534` | controller object | Vtable object; slot +0x14 = `set_callback` `0x8003D8A0`; +8 = registration handler. |
-| `0x80095DD4` | 5-state sub-phase word | Read by callback `0x8001155C`; zeroed by 7 init sites, set at `0x800144A0`/`0x800B3828`. |
+| `0x80095DD4` | 5-state sub-phase word | Read by callback `0x8001155C`; zeroed by 7 init sites, set at `0x800144A0`/`0x800B3828`. Episode-end (`2->4`) writer identified 2026-12-14: BATRES.X `0x801B0964` (`sh $t0, 0x5DD4($at)`, base `0x801B0000`), value from a stack slot; `==4` hands off to EXE `0x80022DE4`; cleanup `4->0` at `0x80022C34`. Caller gate mapped 2026-12-15: EXE mode-5 dispatch `0x80014710`-`0x8001471C` -> `jalr` (`0x80014658`) -> BATTLE.X gate `0x800A1158` -> static `jal 0x801B0000` at `0x800A172C`; the store base is a static `lui` immediate (`0x801B0960`), not a RAM pointer. The open question is the EXE-side trigger timing. |
+| `0x80062D44` | boot-EXE gp base | Second gp struct, set at `0x80011140-44`; distinct from the phase machine's `0x80095D40`. |
+| `0x80062E10-E18` | 8-slot beat-event ring | Index `gp+0xD4` mod 8, push `0x80014B54`, wrapper `0x80014BE4` (no static callers), reset `0x80014C64`. Irregular 1-11 f intervals: input-coupled. |
+| `0x80062EA8` | episode-end countdown | 100 at episode end (`0x80024B48`/`0x80022EA8`), -3/frame. |
+| `0x80062FF4` | rate word | -3 written with the countdown init (`0x80024B50`/`0x80022EC8`). |
 | `0x800D3544/46` | builder accumulator pair | Halfwords `s7`/`fp`; read at entry / stored at exit of every `0x800D29D4` call. Dead-end (#11). |
 | `0x8015184C` / `0x8015184E` | script cursor / wait counter (per slot) | Script VM state, 3 slots. Wait counter pumpable but parallel (#12). |
 | `0x1F800020` / `0x1F800024` | script control block | Episode-active flag / blob-base pointer. Not main RAM; mapping unconfirmed. |
@@ -215,9 +225,14 @@ display counters — all display-side.
 | `0x800C14C0` -> `0x800C1394` | BATTLE.X | Per-member texture/palette setup -> builder call `0x800C149C`. |
 | `0x800B7FDC` | BATTLE.X | Display driver; 17 call sites from scene functions `0x800B30E4`/`0x800B33A4`/`0x800B6D6C` (last reached from `0x800A3404`/`0x800A4B0C`). |
 | `0x800D8D78` | BATTLE.X | State-2 handler (callback table[2], reached by `jal` from `0x800115AC`): gates on `[0x800F1990] == [0x800F8368]`; equal path `0x800D8E58` toggles `[0x800F1994]` per frame; unequal path does per-frame member-struct display work + `0x800D8B60`. |
-| `0x800B37EC` | BATTLE.X | Episode START: byte 4 -> `0x80162094`, helper calls `0x800D8A78`/`0x800E15D8`/`0x800D9E0C`, then `sh 2, 0x80095DD4` - state 2 is entered from BATTLE.X. |
+| `0x800B37EC` | BATTLE.X | Episode START: byte 4 -> `0x80162094`, helper calls `0x800D8A78`/`0x800E15D8`/`0x800D9E0C`, then `sh 2, 0x80095DD4` - state 2 is entered from BATTLE.X. Ungated; its single caller `0x800B31A4` is the battle-scene init `0x800B30E4` (spin-wait `state==0` at `0x800B3190-C`), i.e. battle start, not the limit gate. |
+| `0x80014B54` / `0x80014B70` / `0x80014BE4` / `0x80014C64` | boot exe | Ring push / table-base / wrapper / reset of the `0x80062E10` ring; wrapper has no static callers (pointer-table wall). |
+| `0x80024B48` / `0x80022EA8` / `0x80024B50` / `0x80022EC8` | boot exe | Episode-end countdown set / rate -3 companions. |
+| `0x80011140` | boot exe | Sets boot-EXE gp `0x80062D44` (second gp struct). |
 | `0x800D8B60` / `0x800D8E58` | BATTLE.X | State-2 handler locals: mask-word writer (`0x800FF098`/`0x8010318C`) / equal-path blink toggle of `[0x800F1994]`. |
 | `0x800A0000` | BATTLE.X | Module load base (gunzipped size `0x538AC`). |
+| `0x80014658` | boot exe | Mode dispatch helper: segment-setup triple (`0x80014578`/`0x800145BC`/`0x80015CA0`), then `jalr` the fn passed in `$a1`; mode-5 arm calls it with the gate `0x800A1158` (built inline at `0x80014710`-`0x8001471C`), mode-3 arm with `0x800A00CC`. |
+| `0x800A1158` | BATTLE.X | Episode-end gate (span to `0x800A1790`): segment-setup triple at `0x1700`-`0x1728` (handler `0x800A3354`), then `jal 0x801B0000` at `0x800A172C`. Scene-dispatcher cases `0x800D0DF0`/`0x800D0E10` also enter `0x801B0000` per-frame with member args. |
 
 **Module bases:** boot exe `SCUS_941.63` loads `0x80010000` (text file offset `0x800`,
 little-endian). BATTLE.X loads `0x800A0000`. The `0x800Dxxxx` trace PCs are BATTLE.X.
@@ -251,6 +266,18 @@ them burns emulator hours for nothing.
   non-deterministic (a fragile restore+debugger interaction), not the cutscene.
 - **`emu.py` forces the `-debugger -interpreter` pair with no passthrough**, so a bare
   `-interpreter -no-debugger` control cannot be run through the harness.
+- **Forcing the episode-end word desyncs** (`qa_ep_skip`, 2026-12-14 session 2): writing state=4 ten
+  frames into an episode makes the display freeze at 000C with the state stuck at 4 and the battle
+  never resuming - the end sequence is machine-driven, so early termination is not a lever.
+- **The state=4 store's base is not a RAM-resident absolute pointer** (`qa_ep_ptr`, 2026-12-14
+  session 2): a word scan of `0x80000000-0x80200000` for `0x80095DD0..E0` at the transition frames
+  returns zero hits; the base register is materialized through an untracked chain. Static encodings
+  are exhausted: the full-module census (both discs, kseg0 + kseg1 alias, `lui`/`ori`/`addiu`/
+  `move`/`addu` chains) finds 13 access sites, none storing 4; the only constant-materialization
+  hits build `0x80095DDC` as an argument, not a store. **Superseded 2026-12-15:** the writer's base
+  is the static `lui` immediate at `0x801B0960` (`0x80090000` + `0x5DD4`), confirmed live on the
+  hit (`$at` = `0x80090000`); the `qa_ep_ptr` scan looked for a RAM-resident pointer word and so
+  missed the lui form - the store is directly statically addressable.
 
 **Practical consequence:** any future hook can only be verified **coarsely** — JIT-run screenshots and
 save-state diffs of the `qa_limitrun3-5` limit scenario — never proven desync-safe by tracing. Given
@@ -368,7 +395,8 @@ is **not a small job**:
 **Target (revised 2026-12-14, findings "qa_beat verdict").** Not the phase machine's step index:
 the beat word is RAM (`0x80095EA8`) but **dormant** in the tested recipe (§3 #17) - the EXE beat
 loop paces a different episode family. The remaining path is the **BATTLE.X-side episode pace**:
-identify the episode-end state=4 writer (pointer-resident store; watchpoint on `0x80095DD4` under
+identify the episode-end state=4 writer (identified 2026-12-14; its caller gate mapped 2026-12-15 -
+see findings "Session 3"; what remains is the EXE-side trigger timing, watchpoint on `0x80095DD4` under
 `--debugger` on the Disc 1 opening-battle recipe, which traces fine), and/or pump-test the
 member-struct animation bytes `[0x801517C0]`+0x19/1A/1B the state-2 handler `0x800D8D78` feeds to
 `0x80043F6C` - killed pre-flight 2026-12-14: `0x80043F6C` packs them into an RGB word for a
@@ -390,6 +418,10 @@ progression). That is the named blocker.
   sweeps, plus the 2026-12-14 thunk/`jal`/pointer word scans). Locating it needs a **hardware
   watchpoint** on `0x80095DD4` in a recipe that tolerates `--debugger` (Disc 1 opening battle), or
   **Ghidra pointer-provenance analysis** of the BATTLE.X episode code. Open-ended, uncertain payoff.
+  **Superseded 2026-12-15:** the writer is located (BATRES.X `0x801B0964`), its store base is a
+  static `lui` immediate, and the caller gate is mapped statically (EXE mode-5 dispatch -> `jalr`
+  -> BATTLE.X `0x800A1158` -> `jal 0x801B0000`; findings "Session 3"). What remains open-ended is
+  the EXE-side trigger timing of the mode-5 dispatch, not pointer provenance.
 - Poke evidence is void under dynarec (§5), so any lever found by poking can only be validated by a
   built image plus the coarse verification bar below.
 - The hardware trace that would confirm the site was **harness-blocked** (§5): `--debugger`
