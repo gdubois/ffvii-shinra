@@ -3,8 +3,8 @@ r"""Verify the shipped `archeology_ctb_chicago_color_r07` images from their own 
 Per disc, reading only the OUTPUT image (never a cached layout):
 1. `BATTLE/BATTLE.X` inflates to the disc's SAC engine plus the edits in tools/atb_port.py
    0xEA04, Wait-by-default gates at 0x32CC and 0x3870; the shelved battle-tick pump
-   (tools/ffwd_port.py) is not in the images - the shipped skip hook is the clock-store
-   edit in tools/ffwd_skip.py, checked with the boot exe below.
+   (tools/ffwd_port.py) is not in the images, and neither is the pulled skip hook
+   (tools/ffwd_skip.py edit 7, pulled 2026-12-15 - docs/ffwd-re-findings.md).
 2. `INIT/WINDOW.BIN` = R06g Chicago font + metrics, with SAC's window-strings member kept
    and at most one font cell differing from R06g (SAC's raised dot, code 0x27).
 3. Every colored `FIELD/*.DAT` under the set's pool (`DATBASE`, default
@@ -12,9 +12,9 @@ Per disc, reading only the OUTPUT image (never a cached layout):
 4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
    to 32000 (4 bytes; see tools/dmgcap.py).
 5. The boot exe `SCUS_941.63` = SAC's file with the Wait-default immediate
-   (tools/cfgwait.py): a new game's config word defaults to Wait - plus the
-   L2+R2 hold-to-accelerate hook (tools/ffwd_skip.py): while both triggers are
-   held and the beat machine is live, the cutscene clock store gains K counts.
+   (tools/cfgwait.py): a new game's config word defaults to Wait. The L2+R2
+   hold-to-accelerate hook (tools/ffwd_skip.py edit 7) is NOT in the images;
+   the boot exe carries no other edit.
 
 The kernel wording is checked by `tools/verify_kernel.py <disc.bin> <dump tree>`, which
 compares every kernel string table in the image with the dumps the build fed it.
@@ -34,7 +34,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "psxkit"))
 import atb_port
 import cfgwait
 import dmgcap
-import ffwd_skip
 import winfont
 
 from psxkit import codecs, iso
@@ -107,10 +106,10 @@ def check_exe(got: dict[str, bytes], disc: str) -> None:
     """On-disc boot exe must be SAC's file plus the Wait-default immediate."""
     path = cfgwait.find(f"work/sac_tree_d{disc}")
     name = os.path.basename(path)
-    want = ffwd_skip.patch_exe(cfgwait.patch(read_bytes(path)))
+    want = cfgwait.patch(read_bytes(path))
     if got[name.upper()] != want:
-        raise ValueError(f"d{disc}: {name} is not exactly the Wait-default + skip-hook edit")
-    print(f"d{disc}: {name} Wait-default + skip hook OK")
+        raise ValueError(f"d{disc}: {name} is not exactly the Wait-default edit")
+    print(f"d{disc}: {name} Wait-default OK")
 
 
 def check_yamada(image: str, got: dict[str, bytes], disc: str) -> None:

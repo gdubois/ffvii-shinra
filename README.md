@@ -30,14 +30,14 @@ Wait fix, v1.6.0 for the timer hunk. v1.6.1 adds Wait-by-default for a new game:
 config-default immediate becomes 0x81, so a fresh game starts on Wait; Options -> ATB mode still
 toggles and existing saves are untouched. v1.6.2 adds the limits/counters pause (the CTB Wait
 Plus 0x32C0 function rewrite): a limit break or a counter now queues a clock pause too, so they
-no longer leave the battle clock running for minutes. v1.7.0 is **reserved and held** (2026-12-15,
-unpublished): it adds the L2+R2 hold-to-accelerate hook - holding L2+R2 while a beat-driven episode
-(limit, counter, beat cutscene) runs multiplies that episode's clock by three, fast-forwarding it;
-the release waits on hardware episode proof, and the user playtest is that proof. The chord is
-L2+R2 because L1+R1 is the native hold-to-escape chord in battle and Triangle switches characters
-there, while L2/R2 are unassigned in field and battle. The disc names
-carry "+ L2+R2 accel" from this candidate on; image sizes are unchanged from v1.5.0, so only the
-sha1s and delta hashes move - the tables below are the claim.
+no longer leave the battle clock running for minutes. v1.7.0 was **reserved and held** for an
+L2+R2 hold-to-accelerate hook on 2026-12-15 and the reservation was lifted the same day: the hook
+never passed its own safety gate (every clock-preserving cave shape hangs the QA emulator on a
+mid-episode save-state restore, and its amplification was never observed end-to-end - see
+`docs/ffwd-re-findings.md` "Session 6: hook safety closure"), so the sets carry no hook bytes and
+are the released v1.6.2 stack again. The animation speed-up / skip stays an active work item under
+the 2026-12-14 never-shelve ruling; no version number is reserved for it. Image sizes are
+unchanged from v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
 
@@ -55,7 +55,7 @@ Apply with [xdelta3](https://github.com/jmacd/xdelta):
 ```
 xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
         sac-ctb-chicago-color-r07-disc1.xdelta \
-       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000 + L2+R2 accel)[Disc 1].bin"
+       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
 ```
 
 For set A, swap in `sac-ctb-chicago-color-disc1.xdelta` and drop `R07 kernel wording + ` from the
@@ -66,23 +66,27 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `75b224282542d4fb3f51adcdfe7a47c3f683e4d3` |
-| 2 | 728,122,752 | `b31a62ff7dc411c8e19e24780ba68af621966e9f` |
-| 3 | 656,365,584 | `72cd843b4ea219bc68a5b709f1942621f5c48e3e` |
+| 1 | 742,900,368 | `7b5e7083786b470f6c9ad4e40839a57a74baced6` |
+| 2 | 728,122,752 | `5ed3352857138930c368c1bb1f32868c2094dc2f` |
+| 3 | 656,365,584 | `e9ac60336862e64e96843a1992ed6140dc85e1f0` |
 
-These sha1s and the delta tables below are the **reserved v1.7.0 candidate** (2026-12-15: held,
-unpublished - the L2+R2 hold-to-accelerate hook is in the bytes; the release waits for hardware
-episode proof). The published v1.6.2 record is `dist/release_notes.md`'s v1.6.2 section.
+These sha1s and the delta tables below are the **v1.6.2 stack rebuilt hook-free** (2026-12-15:
+the pulled L2+R2 candidate's bytes removed; nothing new is published under a new version - the
+published v1.6.2 record is `dist/release_notes.md`'s v1.6.2 section and the GitHub release's
+deltas + SHA256SUMS). `sac_atb` builds are not byte-reproducible (`docs/skill-gotchas.md`), so
+this rebuild's sha1s differ from the published record's even though the stack is identical; the
+`dist/` deltas below were regenerated from it and `check_release --roundtrip` proves
+base + delta == these bytes.
 
-Set A's expected output (the v1.7.0 reserved candidate: the v1.6.2 stack - Wait fix, timer/Haste
-hunk, Wait-by-default, limits/counters pause - plus the L2+R2 hold-to-accelerate hook; applying
-those three deltas reproduces these images byte-for-byte):
+Set A's expected output (the v1.6.2 stack - Wait fix, timer/Haste hunk, Wait-by-default,
+limits/counters pause; applying the three `dist/` deltas regenerated from this rebuild
+reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `5d68a8b93546da4be6ac486d8cdb7b47fd1c2efd` |
-| 2 | 728,146,272 | `948404993ffdb57f07923189849e6857e33b3d53` |
-| 3 | 656,389,104 | `ce35732fe862d677d5c2140783c490011baa044e` |
+| 1 | 742,923,888 | `a8039ae0c3d23765e90ee55c96c2b41e0c4366c6` |
+| 2 | 728,146,272 | `2eb0f5a59a1cd280c8363153fb96d13ac4d8dc68` |
+| 3 | 656,389,104 | `453dc60ec630ed853823e00a2bebed23e625cf5a` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

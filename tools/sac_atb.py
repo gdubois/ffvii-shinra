@@ -28,7 +28,6 @@ import atb_port
 import cfgwait
 import dmgcap
 import ffwd_amp
-import ffwd_skip
 import winfont
 
 from psxkit import codecs, iso
@@ -136,9 +135,11 @@ if __name__ == "__main__":
         # at 0x3870, and the limits/counters pause rewrite at 0x32C0 (each asserts the
         # retail base). The shelved hook is tools/ffwd_port.py's edit 5 (a BATTLE.X
         # patch at 0x3934): its tick pump was never cleanly observed on hardware
-        # (history 2026-12-10) and the build does not apply it. The hook the build
-        # DOES apply is tools/ffwd_skip.py's edit 7 - the boot-exe dispatcher cave at
-        # 0x8003D854, L2+R2 hold-to-accelerate - wired in below. The CTBplus
+        # (history 2026-12-10) and the build does not apply it. tools/ffwd_skip.py's
+        # edit 7 (boot-exe dispatcher cave at 0x8003D854, L2+R2 hold-to-accelerate)
+        # was pulled from the pipeline on 2026-12-15: the cave hangs PCSX-Redux on a
+        # mid-episode state restore and its amplification was never observed
+        # end-to-end (docs/ffwd-re-findings.md, "Hook safety closure"). The CTBplus
         # whole-module merge stays retired: it black-stalls at the first battle load on
         # SAC's battle assets and never loaded in the shipped images (history 2026-12-08).
         merged = atb_port.patch_engine(sac)
@@ -165,7 +166,6 @@ if __name__ == "__main__":
         exe_in = cfgwait.find(tree)
         exe_name = os.path.basename(exe_in)
         exe_out = cfgwait.patch(read_bytes(exe_in))
-        exe_out = ffwd_skip.patch_exe(exe_out)
         if FFWD_AMP:
             exe_out = ffwd_amp.patch_exe(exe_out)
         write_bytes(os.path.join(overlay, exe_name), exe_out)
@@ -188,7 +188,6 @@ if __name__ == "__main__":
             + (" + R06g text colors" if DATDIR else "")
             + (" + R07 kernel wording" if MEMBERDIR else "")
             + ("" if CAP == 9999 else f" + damage cap {CAP}")
-            + " + L2+R2 accel"
             + (" + ffwd-amp scratch" if FFWD_AMP else "")
             + f")[Disc {disc}]"
         )

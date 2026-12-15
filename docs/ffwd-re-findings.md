@@ -1925,3 +1925,94 @@ the opening battle hosts no episode).
 `lui 0x8007 / addiu 0x1E28` pattern across EXE/BATTLE/BATRES/BROM found nothing - likely a
 pointer/memset write or a battle-logic indirect store); caller of BROM `0x800900CC`
 (pointer-resident - the last one in this subsystem); BATINI.X module base (unidentified).
+
+## Session 5 (2026-12-15): the hook is live in shipped RAM; the "dormant hook" verdict was a stale-code artifact
+Three observations settle the open question from the chord-QA entry and redirect the last proof.
+
+**1. The dispatcher store is the per-frame episode pacer (`work/qa_clkwrite_a`, killed at f8).**
+Writer census under `--debugger` with `--state-in work/qa_ffwd_capture/d3_cap3600.state` (mid-
+episode capture, skips the Junon interpreter freeze window): every logged frame f2-f7 writes
+clk `0x80051568` from PC `0x8003D854` - the exact store the hook replaces - at +1/frame with
+state word `0x80095DD4` = 0002. The beat episode's waits are paced by this store every frame, so
+on hooked code the cave is entered every tick of every episode of this class. The run hard-froze
+at f8 (the Junon interpreter freeze recurs on mid-episode restore under `--debugger`); the census
+window that landed was sufficient for writer identity. Killed, not allowed to starve the nav runs.
+
+**2. The shipped hook is present in running RAM (`work/qa_hookproof0/1`, clean boot, current image).**
+probe_chord's gate word read at `0x8003D854` is `0x08012e5f` (`j 0x8004B97C`) from f380 on: the
+patched byte sequence is what the emulator executes on the rebuilt sets. The same run shows state
+word 0000 through f6000: the clean-boot opening (credits from ~f3900) never runs the beat machine.
+The state=2 window at f2457+ that earlier probes keyed on was the **resumed battle-limit episode**
+inside the d3_junon state-in, not the opening - clean boot has no episode to gate on.
+
+**3. The "hook did not amplify" verdict was stale-code, not a dead hook (`work/qa_chord_held2`).**
+That word trace read the gate word as the retail `0xAC221568` through the episode: the running
+code was the Dec-10 capturing state's own (pre-hook) code, never the current image's code -
+`--state-in` carries the code region of whichever image captured it (handoff gotcha, 2026-12-10).
+The hook never ran in that QA, so "the dispatcher store never runs in this scene class" was an
+observation about unpatched code; observation 1 shows the store executing every frame in the
+census'd episode window (the limit episode's +0.6/frame average in handoff §8 is the same store
+at a partial call rate - still the pacer). The identical episode lengths (EP f2457/f3876 both
+arms) measured two unhooked runs against each other.
+
+**Native chord context (corrected per handoff §8).** The pre-hook baseline's 553-vs-2339 gap was
+an ABORT, not a fast-forward: the held arm ends the episode at state=0000 while the control ends
+at 0004 - L1+R1 is the native hold-to-escape chord (user playtest: pressed mid-combat it makes
+the party leave). There is no native accelerate lever; the hook's job is to be that lever, on
+L2+R2 (inert to the game everywhere else), at the dispatcher store.
+
+**What remains is purely verification.** Every live-episode QA so far restored a state captured on
+an older image, and `--state-in` carries the capturing image's code: the hooked bytes never ran.
+The missing proof is a mid-episode state captured on the image under test. The clean-boot chain
+that would supply it is blocked on the opening: the credits roll past 210k guest frames (~9 min
+wall) with no button skip, and a base-image control run is in flight to rule out a patched-image
+regression in the movie. The hook itself is settled: patched byte in RAM (observation 2), pacer
+identity and per-frame execution (observation 1), pad word and gate reachability (handoff §8).
+
+## Session 6 (2026-12-15): hook safety closure - every clock-preserving cave shape hangs a mid-episode restore; edit 7 is pulled
+
+Session 5 settled that the hook's patched byte reaches RAM; it did not settle whether the hook is
+*safe*. It is not, on the QA emulator. Twelve shapes of the dispatcher cave (boot EXE hook word at
+`0x8003D854`, cave at `0x8004B97C`) were run on the mid-episode restore `work/qa_ffwd_capture/d3_cap3600.state`
+under PCSX-Redux (JIT and, for the shipped shape, the interpreter):
+
+| shape | cave content | mid-episode restore |
+|---|---|---|
+| Z control | retail site, cave bytes inert (never executed) | OK |
+| min | one store (`$v0` = delay-slot base `0x8005`) + `j` | OK, but clobbers the clock word |
+| M2 / M3 | min + nops / + `lui $v0,0x8005`, `j` at word 25 | OK |
+| full (shipped) | gate + branches + stores + stack save/restore + `lui $v0` | HANG |
+| stackless | full minus the stack ops | HANG |
+| nostore | full minus both store paths | HANG |
+| H | stack save/restore + `lui $v0` + `j` only | HANG |
+| G | branchless gate + correct store, `$v0` left clobbered | HANG |
+| L | branchless gate + correct store + `lui $v0,0x8005` at resume | HANG |
+
+The Z control proves the cave bytes are inert data at rest; the hang requires executing them.
+Every shape that preserves the dispatcher's clock semantics (stores `+1`, or `+1+K` behind the
+gate) hangs inside the first post-restore frame; the interpreter hangs too, so it is not a JIT
+artifact. The only survivors are the degenerate shapes, and they survive by breaking the clock
+word on purpose. No mechanism was found within this session's budget: stack-save shapes hang with
+net-zero register clobber, branchless stackless shapes hang with `$v0` re-established, and the
+min shape hangs nothing but destroys pacing. What distinguishes the survivors from the rest is
+unknown - which is itself the finding: the hook site cannot be proven desync- and hang-safe on
+the QA emulator in any shape that still accelerates.
+
+The ship decision follows from two facts, not one. (1) The hang: a shipped hook that hangs the
+repo's own QA emulator on a legal save-state load is a defect regardless of DuckStation's
+tolerance. (2) The amplification was never observed end-to-end through the code path: the
+2026-12-15 chord QA image (`qa_chord_held/ctrl`) traced the retail site word `0xAC221568` - that
+image carried no hook - so "identical episode lengths" measured nothing, and the clock slope in
+the held arm was retail (`+6` per 10 frames). The clock lever itself is proven by direct poke
+(`work/qa_clkamp_ctrl` vs `qa_clkamp_k2`: K=2 triples the clock-gated fraction, victory frames
+byte-identical), which is why the module, its unit tests and the probes stay in tree.
+
+**Edit 7 is pulled from the ship pipeline** (2026-12-15): `sac_atb.py` no longer calls
+`ffwd_skip.patch_exe`, `verify_final.py` no longer pins it, the disc stem loses
+"+ L2+R2 accel", and both sets are rebuilt hook-free on the v1.6.2 stack (the builds are not
+byte-reproducible, skill gotchas, so this is a stack return, not a byte return to the
+published record).
+The skip/speed-up family stays a user-mandated active item (ruling 2026-12-14); the only open
+door recorded here is a hook shape that survives a mid-episode restore on PCSX-Redux, or
+DuckStation-side proof that the shipped shape is safe there. Everything else about the lever
+(pacer identity, gate reachability, pad word, K scaling) is settled above and in `docs/ffwd-re-handoff.md` §8.

@@ -107,23 +107,34 @@ change (gotchas 2026-12-10).
   a cold-boot new game -> Triangle -> settings must read Wait. (2) Chord inert at the limit: the
   candidate under test read the chord over the SIO0 bit-bang, which collides with the game's
   BIOS-delegated pad transaction on DuckStation during an episode - the 2026-12-15 RAM-word
-  rewrite (`PAD_WORD 0x80062D78`) removes that class. Retest on the rebuilt image
+  rewrite (`PAD_WORD 0x80062D78`) removes that class.   Retest on the rebuilt image
   (`work/qa_chord_held`/`qa_chord_ctrl`, 2026-12-15): the hook is still inert in the d3_junon
-  resumed limit episode - both arms f2457 -> f3876 - and the word trace (`qa_chord_held2`) locates
-  why: the intercepted dispatcher store word `0x8003D854` sits constant at `0xAC221568` through
-  the episode (dormant in this scene class, so the hook never runs), while the pad word
-  `0x80062D78` = `0x20032003` shows L2+R2 held (the override reaches the game) and clk stays at
-  retail rate. The pre-hook baseline on the same scene fast-forwards natively on the chord
-  (553 vs 2339 f), so the game's own chord-responsive path is the live lever. Open RE item:
-  re-target the amplification at that path (handoff section 8); the feature stays active per the
-  2026-12-14 ruling.
+  resumed limit episode - both arms f2457 -> f3876. Two claims first drawn from that retest are
+  RETRACTED same day: (a) "the native chord path fast-forwards" - `qa_chord1`'s held arm ends the
+  episode at state=0000 (EP_END f3010), i.e. the escape chord ABORTS the episode, it does not
+  fast-forward it cleanly; (b) "the dispatcher store is dormant" - the traced word
+  `0x8003D854` = `0xAC221568` is the dispatcher's INSTRUCTION word (`sw $v0, 0x1568($at)`), not a
+  data word; constant by construction, it says nothing about execution. What the trace does
+  show: pad word `0x80062D78` = `0x20032003` with bits 8/9 low (the override reaches the game's
+  pad word), state word live (0002), clk `0x80051568` advancing at retail rate - yet no
+  amplification, so the dispatcher's store at `0x8003D854` is not this scene class's pacer (or
+  the cave's gate fails on an untraced path). **Closed 2026-12-15 (hook safety closure): the
+  hook is pulled, not re-scoped** - a 12-variant bisect on a mid-episode restore shows every
+  clock-preserving cave shape hangs PCSX-Redux inside the first post-restore frame, and the
+  amplification was never observed end-to-end through the code path (findings Session 6,
+  history same-title entry). The clock lever itself stays proven by direct poke (`qa_clkamp_*`);
+  the item stays open under the never-shelve ruling, and **the solution must cover summons, not
+  only limits** (user, 2026-12-15). Handoff section 8.
   (3) Wrong chord: **fixed in code - L1+R1 is the native hold-to-escape chord in battle**
   (the playtest's "leaves battle" is that native binding, not a hook artifact) and Triangle is the
   in-battle character switch; the hook now reads **L2+R2** (`tools/ffwd_skip.py` `RAW_CHORD
   0x0300`), unassigned in both field and battle per the PS1 control table. Disc stems and the QA
   recipes moved with it; rebuilt 2026-12-15 with gates green (verify_kernel 1680/1680 x3,
-  verify_final ALL VERIFIED, field-text ok); README sha1/delta tables and the release rebuild
-  follow the v1.7.0 publish decision.
+  verify_final ALL VERIFIED, field-text ok). The chord segment left with the hook: on
+  2026-12-15 the stem lost "+ L2+R2 accel" and both sets rebuilt hook-free on the v1.6.2
+  stack, gates green on the rebuild (not a byte-return to the published record: `sac_atb`
+  builds are not byte-reproducible, skill gotchas - the published v1.6.2 bytes stay the
+  published deltas + SHA256SUMS).
 - **USER RULING (2026-12-14): the animation speed-up / skip (feature #2) is NEVER shelved.** Every
   "shelve / closed for good" disposition in these bullets is overridden: the RAM-lever evidence
   stands, but the feature stays active and the §7 code-hook path (handoff) is greenlit, with
@@ -189,10 +200,11 @@ change (gotchas 2026-12-10).
   scripted battle trigger, six runs (history `qa_ffwd27-42`). The module, unit tests, probes and
   routes stay committed; `sac_atb`/`verify_final` no longer apply or pin edit 5, and the rebuild
   returns both sets to the released v1.6.2 bytes. Resumption recipe: history `qa_ffwd27-42`.
-- **2026-12-15: the code hook is live in both shipped sets - `tools/ffwd_skip.py` edit 7** (boot
-  EXE dispatcher store `0x8003D854` -> cave `0x8004B97C`; L1+R1 hold adds K=2 to the cutscene
-  clock `0x80051568` while the beat state word `0x80095DD4` is nonzero), applied unconditionally
-  by `sac_atb` and pinned by `verify_final` like every other edit. Its first cold-boot QA caught
+- **2026-12-15: the code hook went live and was pulled the same day - `tools/ffwd_skip.py` edit
+  7** (boot EXE dispatcher store `0x8003D854` -> cave `0x8004B97C`; L1+R1 hold adds K=2 to the
+  cutscene clock `0x80051568` while the beat state word `0x80095DD4` is nonzero), applied by
+  `sac_atb` and pinned by `verify_final` from that morning until the pull at the end of this
+  bullet. Its first cold-boot QA caught
   a real contract bug in the cave: both exits left the reloaded clock value in `$v0`, but the
   body's first instruction past the hook is `lw $v0, 0x1568($v0)`, which needs the delay slot's
   `0x80050000` page base - so the body reloaded from a garbage base. Fixed by re-establishing
@@ -207,8 +219,9 @@ change (gotchas 2026-12-10).
   beats until the mode word says battle (a circle-only tap never left the title, qa_nav1).
   Both sets rebuilt after the contract fix; kernel 1680/1680 x6, `verify_final` ALL VERIFIED,
   field-text gate ok. Baseline from the same day: on a pre-hook image the native L1+R1 hold
-  already fast-forwards a limit episode (553 vs 2339 frames, `work/qa_chord1`/`qa_chord0` on
-  state-in `d3_junon`), so the hook amplifies a lever the game already responds to.
+  appears to fast-forward a limit episode (553 vs 2339 frames, `work/qa_chord1`/`qa_chord0` on
+  state-in `d3_junon`) - **retracted the same day**: the held arm ends the episode at state=0000,
+  an abort, not a clean fast-forward (handoff §8).
   Same day, session 5: the cave's D_ENT/D_GATE/D_TO counters are **removed** - their region
   (`0x8004BB78`-`0x8004BB80`) is live game string data at runtime (qa_nav1), so the cave now
   touches only SIO0, the clock word and the state read. The opening is **wall-clock paced**:
@@ -223,7 +236,16 @@ change (gotchas 2026-12-10).
   captured from the image under test mid-episode. Release decision 2026-12-15: **hold** - images
   keep the hook bytes, nothing tagged or published until that proof (user playtest offered);
   version reserved as v1.7.0, and the README/release-notes tables stay the published v1.6.2
-  record until the publish rewrites them.
+  record until the publish rewrites them. **Pulled the same day (hook safety closure):** a
+  12-variant hang bisect on a mid-episode restore (findings Session 6) shows every
+  clock-preserving cave shape hangs PCSX-Redux inside the first post-restore frame, and the
+  amplification was never observed end-to-end through the code path (the chord QA image traced
+  the retail site word). `sac_atb` stopped applying edit 7, `verify_final` stopped pinning it,
+  the stem lost "+ L2+R2 accel", and both sets rebuilt hook-free on the v1.6.2 stack, gates
+  green (not byte-identical to the published record - the builds are not byte-reproducible,
+  skill gotchas). The v1.7.0 reservation is lifted with it; the skip item stays open under the
+  never-shelve ruling (findings Session 6 records the one door: a hook shape that survives a
+  mid-episode restore on PCSX-Redux, or DuckStation-side safety proof).
 - **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
   shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
   `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate

@@ -1,5 +1,15 @@
 """Edit 7 - the L2+R2 hold-to-accelerate hook, cutscene clock amplification.
 
+PULLED FROM THE SHIP PIPELINE 2026-12-15 (sac_atb.py no longer calls patch_exe,
+verify_final no longer pins it): a 12-variant bisect on PCSX-Redux showed every
+cave shape that preserves the dispatcher's clock semantics hangs the game within
+a frame of a mid-episode state restore, and the amplification was never observed
+end-to-end through the code path (the 2026-12-15 chord QA image carried no hook).
+The clock lever itself is proven by direct poke (work/qa_clkamp_*: K=2 triples
+the clock-gated fraction). Module and unit tests stay in tree as the record and
+as the source of the QA probe bytes; see docs/ffwd-re-findings.md
+("Hook safety closure").
+
 Holding L2+R2 while a beat-machine episode runs accelerates it: a `j` over the
 dispatcher's clock store (boot EXE 0x8003D854, `sw $v0, 0x1568($at)`) jumps to
 a cave in the EXE's nop padding at 0x8004B97C that, while both triggers

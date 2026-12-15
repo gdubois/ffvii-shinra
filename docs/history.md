@@ -81,6 +81,7 @@ section in order; a new entry adds its own line there.
 - [ffwd session 4: the episode-end handshake fully mapped; BROM.X owns the phase words; the EXE-side trigger is condition-driven (2026-12-15)](#ffwd-session-4-the-episode-end-handshake-fully-mapped-bromx-owns-the-phase-words-the-exe-side-trigger-is-condition-driven-2026-12-15)
 - [ffwd session 5: the hook cave goes off live EXE padding; the opening is wall-clock paced on this host; state-in is stale across rebuilds (2026-12-15)](#ffwd-session-5-the-hook-cave-goes-off-live-exe-padding-the-opening-is-wall-clock-paced-on-this-host-state-in-is-stale-across-rebuilds-2026-12-15)
 - [ffwd chord QA retest: the hooked dispatcher store is dormant in the resumed limit episode; the native chord path is the live lever (2026-12-15)](#ffwd-chord-qa-retest-the-hooked-dispatcher-store-is-dormant-in-the-resumed-limit-episode-the-native-chord-path-is-the-live-lever-2026-12-15)
+- [ffwd hook safety closure: a 12-variant hang bisect kills every clock-preserving cave shape; edit 7 is pulled and both sets rebuild hook-free on the v1.6.2 stack (2026-12-15)](#ffwd-hook-safety-closure-a-12-variant-hang-bisect-kills-every-clock-preserving-cave-shape-edit-7-is-pulled-and-both-sets-rebuild-hook-free-on-the-v162-stack-2026-12-15)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2420,3 +2421,28 @@ findings "Session 4 (2026-12-15)". Summary:
   battle-limit episode (writer of clk `0x80051568` in this scene, or the game's chord read that
   shortens it) and re-target the amplification there. The §3 dead ends stand; the §7 verification
   bar and the 2026-12-14 never-shelve ruling govern.
+## ffwd hook safety closure: a 12-variant hang bisect kills every clock-preserving cave shape; edit 7 is pulled and both sets rebuild hook-free on the v1.6.2 stack (2026-12-15)
+The chord QA retest above was re-read against its own traces and retracted in part (handoff §8):
+the "rebuilt image" it QA'd traced the retail site word `0xAC221568`, so that image carried no
+hook, and "identical episode lengths" measured nothing. The remaining question was whether the
+hook is safe to ship at all. It is not, on the QA emulator: twelve cave shapes run against the
+mid-episode restore `work/qa_ffwd_capture/d3_cap3600.state` on PCSX-Redux (JIT, and the shipped
+shape also under the interpreter) split cleanly - every shape that preserves the dispatcher's
+clock semantics (store `+1`, or `+1+K` behind the gate) hangs inside the first post-restore
+frame; the only survivors are degenerate shapes that clobber the clock word on purpose
+(min/M2/M3) or never execute the cave (retail-site control). Stack-save shapes hang with
+net-zero register clobber; branchless stackless shapes hang with `$v0` re-established at resume;
+no mechanism fell within budget. A shipped hook that hangs the repo's own QA emulator on a legal
+save-state load, with its amplification never observed end-to-end through the code path, fails
+  the ship gate: **edit 7 is pulled** - `sac_atb.py` stops calling `ffwd_skip.patch_exe`,
+  `verify_final.py` stops pinning it, the disc stem loses "+ L2+R2 accel", and both sets are
+  rebuilt hook-free on the v1.6.2 stack (gates: verify_kernel 1680/1680 x3, verify_final ALL
+  VERIFIED, field-text ok). The rebuild is not a byte-return to the published record:
+  `sac_atb` builds are not byte-reproducible (skill gotchas), so the tables carry this
+  rebuild's sha1s and the published v1.6.2 bytes stay the published deltas + SHA256SUMS.
+  The clock lever itself stays proven by direct poke (`qa_clkamp_*`:
+  K=2 triples the clock-gated fraction, victory frames byte-identical), so `ffwd_skip.py`, its
+  unit tests and the probes stay in tree; the skip/speed-up item stays open under the
+  2026-12-14 never-shelve ruling, with the one recorded door being a hook shape that survives
+  a mid-episode restore on PCSX-Redux or DuckStation-side safety proof. Detail:
+`docs/ffwd-re-findings.md` ("Session 6: hook safety closure").

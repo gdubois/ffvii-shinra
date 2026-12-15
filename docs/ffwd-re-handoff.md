@@ -11,10 +11,13 @@
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
-forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-15:
-the code hook is live in both shipped sets** - `tools/ffwd_skip.py` edit 7 (boot-EXE dispatcher
-store `0x8003D854` -> cave `0x8004B97C`, L2+R2 hold amplifies the cutscene clock K=2), applied
-unconditionally by `sac_atb` and pinned like every other edit. Its first cold-boot QA found a
+forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-15 (updated
+same day): the code hook went live in both shipped sets and was pulled the same day** (hook
+safety closure, §10) - `tools/ffwd_skip.py` edit 7 (boot-EXE dispatcher store `0x8003D854` ->
+cave `0x8004B97C`, L2+R2 hold amplifies the cutscene clock K=2) was applied by `sac_atb` and
+pinned like every other edit from that morning until the pull; `sac_atb`/`verify_final` no
+longer apply or pin it, both sets rebuilt hook-free (the released v1.6.2 bytes), and the disc
+stem lost "+ L2+R2 accel". Its first cold-boot QA found a
 real contract bug in the cave (both exits left the reloaded clock value in `$v0`, but the body's
 first instruction past the hook is `lw $v0, 0x1568($v0)`, which needs the delay slot's
 `0x80050000` base; fixed by re-establishing it before the resume, regression test
@@ -55,7 +58,11 @@ shelve).
 
 **Goal.** Let the player hold L2+R2 in battle to fast-forward or skip the limit-break and summon
 cutscene animations, with the damage numbers still shown and the battle resuming cleanly
-afterward. Originally designed as `tools/ffwd_port.py` "edit 5" (a 91-word cave at BATTLE.X
+afterward. **Coverage requirement (user, 2026-12-15): the solution must be usable for summons,
+not only limit breaks.** Both classes are beat-driven episodes, but they are not the same scene
+path: a QA pass that exercises only the four-circle limit recipe proves nothing about a summon
+episode, and the retarget must land on a lever both classes share (or on a per-class gate that
+the QA exercises for both). Originally designed as `tools/ffwd_port.py` "edit 5" (a 91-word cave at BATTLE.X
 `0x800D152C` that pumps the battle clock 9× while the chord is held). Shelved 2026-12-10 when the
 pump was never cleanly observed; the deep-RE push (2026-12-11 → 2026-12-14) then tried to find a
 *safe* mechanism and closed every avenue.
@@ -492,23 +499,44 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
 
 ---
 
-## 8. Chord QA retest (2026-12-15): the hooked store is dormant in the resumed limit episode
+## 8. Chord QA retest (2026-12-15): no amplification; two earlier claims retracted
 
 - Rebuilt image (L2+R2 chord, `tools/ffwd_skip.py` `RAW_CHORD 0x0300`) QA'd on d3_junon +
   save57 memstick with the four-circle limit recipe, `probe_chord.lua` CHORD=1 vs 0
   (`work/qa_chord_held` / `qa_chord_ctrl`): episode lengths identical (EP_START f2457,
-  EP_END f3876 both arms) - no amplification.
-- Word trace (`work/qa_chord_held2`, probe logs gate/pad words every 10 f): gate word
-  `0x8003D854` constant `0xAC221568` through the episode - the intercepted dispatcher clock
-  store never runs in this scene class, so the cave is never entered; pad word `0x80062D78` =
-  `0x20032003` constant with bits 8/9 low - the pad override DOES reach the game's pad word;
-  clk `0x80051568` advances at retail rate.
-- The same scene on a pre-hook image fast-forwards natively on the chord (553 vs 2339 f,
-  `qa_chord1`/`qa_chord0`): the game's own chord-responsive path is the live lever here. The
-  hook's injection point is not.
-- Next entry point: locate that path - or the live pacer of clk `0x80051568` in this scene
-  class - and re-target the amplification there. The §3 dead ends stand; the §7 verification
-  bar and the 2026-12-14 never-shelve ruling govern.
+  EP_END f3876 both arms) - no amplification. What the word trace (`qa_chord_held2`) does
+  establish: pad word `0x80062D78` = `0x20032003` with bits 8/9 low (the pad override reaches
+  the game's own pad word), state word `0x80095DD4` live (0002) through the episode, clk
+  `0x80051568` advancing at retail rate (+6 per 10 f).
+- RETRACTED (a): "the native chord path fast-forwards". `qa_chord1`'s held arm ends the episode
+  at **state=0000** (EP_END f3010) while the control ends state=0004 (f3876): the L1+R1 escape
+  chord ABORTS the episode in this class; the 553-vs-2339 gap is an abort, not a clean
+  fast-forward. There is no demonstrated native accelerate lever here.
+- RETRACTED (b): "the dispatcher store is dormant". The traced word `0x8003D854` = `0xAC221568`
+  is the dispatcher's INSTRUCTION word - the encoding of `sw $v0, 0x1568($at)` at that address -
+  constant by construction; reading it as a data "gate word" was a probe bug and proves nothing
+  about execution. Whether the dispatcher (`0x8003D828`, +1 per call, store at `0x8003D854`)
+  runs during this scene class is UNPROVEN: clk moves +0.6/frame, consistent with conditional
+  dispatcher calls, but no execution trace exists.
+- Open question (the re-scoped entry point): find what actually advances clk `0x80051568` during
+  a limit episode - dispatchers, callers, and any other module's writers - and land the
+  amplification on the live pacer. The §3 dead ends stand; the §7 verification bar and the
+  2026-12-14 never-shelve ruling govern.
+- Session 5 update (2026-12-15, findings §"Session 5"): the pacer question is answered - a writer
+  census under `--debugger` (`work/qa_clkwrite_a`, state-in d3_cap3600) shows `0x8003D854`
+  writing clk every frame of a beat episode (+1/frame, state 0002): the dispatcher store is the
+  pacer and the hook's injection point. The patched byte is in shipped RAM (clean-boot probe reads
+  `0x08012e5f` = `j 0x8004B97C` at that address). The chord-QA "no amplification" result is a
+  stale-code artifact: that run restored a Dec-10 state, so the pre-hook code ran. What is missing
+  is only the verification run: a mid-episode state captured on the image under test. Clean-boot
+  capture is blocked on the opening credits (210k+ frames, no button skip; base-image control in
+  flight to rule out a movie regression). Probes: `tools/qa/probe_navdiag.lua` (word/shot nav
+  diagnostic), `tools/qa/probe_capture.lua` (nav taps -> encounter walk -> limit recipe ->
+  mid-episode `L.save_state` + finish).
+- **Coverage requirement (user, 2026-12-15): the solution must be usable for summons, not only
+  limit breaks.** Both are beat-driven episodes but not the same scene path; QA must exercise a
+  summon episode (command menu -> magic/summon from the endgame save) alongside the four-circle
+  limit recipe before any proof claim.
 
 ---
 
@@ -528,10 +556,41 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
   decompilation), the 2026-12-14 display-emitter map closeout (subject "ffwd RE:
   display-emitter map ..."), and the qa_beat verdict + pre-flight closeout (`f558b6d`, `fc62bc7`,
   `a14e8e4`; see `git log --oneline`).
-- **Shelved modules (records, applied by no build):** `tools/ffwd_port.py`, `tools/ffwd_amp.py`.
+- **Shelved modules (records, applied by no build):** `tools/ffwd_port.py`, `tools/ffwd_amp.py`,
+  `tools/ffwd_skip.py` (edit 7 pulled 2026-12-15, §10; the module, its unit tests and the probe
+  routes stay in tree as the record and the probe source).
 - **Key probes:** `probe_beatforce.lua` (beat-word force, qa_beat), `probe_ffwd_acc.lua`
   (accumulator pump), `probe_ffwd_pump.lua` (cluster pump),
   `probe_ffwd_saw.lua` (sawtooth), `probe_earlyout.lua` (delay-helper early-out),
   `probe_ffwd_clock.lua` (wide RAM diff), `probe_limitpause.lua` (the shipped pause confirmation),
   `probe_ffwd_capture_trace.lua` (the writer trace). Routes: `route_ffwd_clock.txt`,
   `route_limitrun3/4/5.txt`, `route_earlyout.txt`.
+## 10. Hook safety closure (2026-12-15): edit 7 pulled; the one door left
+
+The §8 retraction left one question open: is the hook safe to ship at all? Answer on the QA
+emulator: no. Twelve shapes of the dispatcher cave were run against the mid-episode restore
+`work/qa_ffwd_capture/d3_cap3600.state` on PCSX-Redux (JIT; the shipped shape also under the
+interpreter). Every shape that preserves the dispatcher's clock semantics (store `+1`, or
+`+1+K` behind the L2+R2 gate) hangs inside the first post-restore frame; the survivors are only
+the degenerate shapes that clobber the clock word on purpose (min/M2/M3) or the control that
+never executes the cave. Stack-save shapes hang with net-zero register clobber; branchless
+stackless shapes hang with `$v0` re-established at resume. No mechanism fell within budget.
+Full variant table and reasoning: `docs/ffwd-re-findings.md` "Session 6: hook safety closure".
+
+Ship decision (two facts, not one): (1) a hook that hangs the repo's own QA emulator on a legal
+save-state load is a defect regardless of DuckStation tolerance; (2) the amplification was never
+observed end-to-end through the code path - the chord QA image traced the retail site word
+`0xAC221568`, i.e. carried no hook, so its "identical episode lengths" measured nothing (the
+clock slope in the held arm was retail). The clock lever itself remains proven by direct poke
+(`work/qa_clkamp_ctrl` vs `qa_clkamp_k2`: K=2 triples the clock-gated fraction, victory frames
+byte-identical).
+
+Therefore: **edit 7 pulled** - `sac_atb.py` no longer calls `ffwd_skip.patch_exe`,
+`verify_final.py` no longer pins it, the disc stem lost "+ L2+R2 accel", both sets rebuilt
+hook-free on the v1.6.2 stack (gates green; not byte-identical to the published record -
+`sac_atb` builds are not byte-reproducible, skill gotchas), the v1.7.0 reservation lifted.
+The skip/speed-up item stays open under the 2026-12-14 never-shelve ruling and must cover
+summons, not only limits (user, 2026-12-15). The one recorded door: a hook shape that survives
+a mid-episode restore on PCSX-Redux, or DuckStation-side proof that the shipped shape is safe
+there. The module, its unit
+tests and the probe routes stay in tree.

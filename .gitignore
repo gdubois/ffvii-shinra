@@ -24,6 +24,10 @@ work/
 data/
 *.log
 
+# user playtest save states and emulator crash reports
+save_states/
+.sentry-native/
+
 # third-party toolchain (ff7tools): not redistributed here
 tools/ff7tools/
 
