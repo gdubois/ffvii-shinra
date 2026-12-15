@@ -95,6 +95,35 @@ card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A
 the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
 change (gotchas 2026-12-10).
 
+- **User playtest report (2026-12-15): three fixes, dispositions below.** (1) ATB Wait "not the
+  default at game start": **verdict - session artifact, no code bug.** The patched default writer
+  (boot EXE `0x80026258`, immediate pinned 0x81 in every image, `verify_final`) runs on the
+  new-game path (callers `0x80011D7C`/`0x80011DAC`; the RAM watchpoint that first caught its
+  store is history 2026-12-09), and a loaded save or DuckStation state carries the saved config
+  word instead - the playtest session loaded `save_states/limit available.sav`, so settings showed
+  the old mode by design ("existing saves untouched"). A clean-boot headless probe could not be
+  scripted on this host: the opening credits are wall-clock-paced (still crawling at f20000 with
+  cross mashed), so the menu - and with it the writer - is out of reach; the user-facing check is
+  a cold-boot new game -> Triangle -> settings must read Wait. (2) Chord inert at the limit: the
+  candidate under test read the chord over the SIO0 bit-bang, which collides with the game's
+  BIOS-delegated pad transaction on DuckStation during an episode - the 2026-12-15 RAM-word
+  rewrite (`PAD_WORD 0x80062D78`) removes that class. Retest on the rebuilt image
+  (`work/qa_chord_held`/`qa_chord_ctrl`, 2026-12-15): the hook is still inert in the d3_junon
+  resumed limit episode - both arms f2457 -> f3876 - and the word trace (`qa_chord_held2`) locates
+  why: the intercepted dispatcher store word `0x8003D854` sits constant at `0xAC221568` through
+  the episode (dormant in this scene class, so the hook never runs), while the pad word
+  `0x80062D78` = `0x20032003` shows L2+R2 held (the override reaches the game) and clk stays at
+  retail rate. The pre-hook baseline on the same scene fast-forwards natively on the chord
+  (553 vs 2339 f), so the game's own chord-responsive path is the live lever. Open RE item:
+  re-target the amplification at that path (handoff section 8); the feature stays active per the
+  2026-12-14 ruling.
+  (3) Wrong chord: **fixed in code - L1+R1 is the native hold-to-escape chord in battle**
+  (the playtest's "leaves battle" is that native binding, not a hook artifact) and Triangle is the
+  in-battle character switch; the hook now reads **L2+R2** (`tools/ffwd_skip.py` `RAW_CHORD
+  0x0300`), unassigned in both field and battle per the PS1 control table. Disc stems and the QA
+  recipes moved with it; rebuilt 2026-12-15 with gates green (verify_kernel 1680/1680 x3,
+  verify_final ALL VERIFIED, field-text ok); README sha1/delta tables and the release rebuild
+  follow the v1.7.0 publish decision.
 - **USER RULING (2026-12-14): the animation speed-up / skip (feature #2) is NEVER shelved.** Every
   "shelve / closed for good" disposition in these bullets is overridden: the RAM-lever evidence
   stands, but the feature stays active and the §7 code-hook path (handoff) is greenlit, with

@@ -13,7 +13,7 @@ Per disc, reading only the OUTPUT image (never a cached layout):
    to 32000 (4 bytes; see tools/dmgcap.py).
 5. The boot exe `SCUS_941.63` = SAC's file with the Wait-default immediate
    (tools/cfgwait.py): a new game's config word defaults to Wait - plus the
-   L1+R1 hold-to-accelerate hook (tools/ffwd_skip.py): while both shoulders are
+   L2+R2 hold-to-accelerate hook (tools/ffwd_skip.py): while both triggers are
    held and the beat machine is live, the cutscene clock store gains K counts.
 
 The kernel wording is checked by `tools/verify_kernel.py <disc.bin> <dump tree>`, which

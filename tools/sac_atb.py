@@ -138,7 +138,7 @@ if __name__ == "__main__":
         # patch at 0x3934): its tick pump was never cleanly observed on hardware
         # (history 2026-12-10) and the build does not apply it. The hook the build
         # DOES apply is tools/ffwd_skip.py's edit 7 - the boot-exe dispatcher cave at
-        # 0x8003D854, L1+R1 hold-to-accelerate - wired in below. The CTBplus
+        # 0x8003D854, L2+R2 hold-to-accelerate - wired in below. The CTBplus
         # whole-module merge stays retired: it black-stalls at the first battle load on
         # SAC's battle assets and never loaded in the shipped images (history 2026-12-08).
         merged = atb_port.patch_engine(sac)
@@ -188,7 +188,7 @@ if __name__ == "__main__":
             + (" + R06g text colors" if DATDIR else "")
             + (" + R07 kernel wording" if MEMBERDIR else "")
             + ("" if CAP == 9999 else f" + damage cap {CAP}")
-            + " + L1+R1 accel"
+            + " + L2+R2 accel"
             + (" + ffwd-amp scratch" if FFWD_AMP else "")
             + f")[Disc {disc}]"
         )

@@ -1,16 +1,15 @@
-"""Tests for tools/ffwd_skip.py (the L1+R1 hold-to-accelerate hook, edit 7).
+"""Tests for tools/ffwd_skip.py (the L2+R2 hold-to-accelerate hook, edit 7).
 
-Mirrors test_ffwd_amp.py's approach: the cave is hand-encoded control flow
-with hardware waits, so the bit-bang, the chord test and the state gate are
-also executed here by a mini MIPS interpreter against a fake SIO0 device and
-the real retail dispatcher tail (SCUS_941.63 0x8003D85C..0x8003D8A0, whose
-callback table stays zero so the fanout is skipped): chord held with the beat
-machine live (the clock store gains K), chord held with the state word zero
-(retail store), chord released (retail store) and RXRDY-never-asserts
-timeout, each asserting the clock word, the debug counters, the CR and the
-scratch registers come out right. The behavioural tests skip when the tree
-is absent. The patch tests use a synthetic base with the retail hook site
-bytes written in.
+Mirrors test_ffwd_amp.py's approach: the cave is hand-encoded control flow,
+so the chord test, the state gate and the register discipline are executed
+here by a mini MIPS interpreter against the real retail dispatcher tail
+(SCUS_941.63 0x8003D85C..0x8003D8A0, whose callback table stays zero so the
+fanout is skipped): chord held with the beat machine live (the clock store
+gains K), chord held with the state word zero (retail store), one trigger
+alone (retail store), chord released (retail store), each asserting the clock
+word and the scratch registers come out right. The behavioural tests skip
+when the tree is absent. The patch tests use a synthetic base with the
+retail hook site bytes written in.
 """
 import os
 import sys
@@ -25,11 +24,12 @@ SP0 = 0x801F0000
 CLOCK0 = 100  # the cutscene clock word's initial value
 STATE0 = 2  # beat machine live: episode
 
-# scratch registers the prologue parks on the stack, with the sentinels the
-# interpreter presets them to (they must come back unchanged). $at is not a
-# sentinel: the dispatcher body clobbers it itself (lui $at, 0x8005).
-# $s0/$s1 are absent on purpose: the hook sits below the body prologue, so
-# they hold the callback table / the loop counter when the cave is entered.
+# registers the interpreter presets with sentinels: the two the prologue
+# parks on the stack ($t1/$t2) must come back unchanged, and the rest must
+# never be touched at all. $at is not a sentinel: the dispatcher body
+# clobbers it itself (lui $at, 0x8005). $s0/$s1 are absent on purpose: the
+# hook sits below the body prologue, so they hold the callback table / the
+# loop counter when the cave is entered.
 _SENTINELS = ((ffwd_skip.T0, 0xDEAD0000), (ffwd_skip.T1, 0xDEAD0001),
               (ffwd_skip.V1, 0xDEAD0003), (ffwd_skip.T8, 0xDEAD0004),
               (ffwd_skip.T9, 0xDEAD0005), (ffwd_skip.T2, 0xDEAD0006),
@@ -111,22 +111,28 @@ def test_cave_data_accesses_address_the_clock_page_only() -> None:
         assert off == ffwd_skip.CLOCK & 0xFFFF, f"unexpected $at data offset {off:#x}"
 
 
+def test_cave_reads_the_pad_word_and_touches_no_io() -> None:
+    code = ffwd_skip.assemble_cave()
+    words = [int.from_bytes(code[i : i + 4], "little") for i in range(0, len(code), 4)]
+    lus = [w for w in words if (w >> 26) == 0x0F]
+    assert any(w & 0xFFFF == (ffwd_skip.PAD_WORD >> 16) & 0xFFFF for w in lus)
+    assert not any(w & 0xFFFF == 0x1F80 for w in lus), "cave touches SIO0 IO"
+    lhus = [w for w in words if (w >> 26) == 0x25]
+    assert lhus and all(w & 0xFFFF == ffwd_skip.PAD_WORD & 0xFFFF for w in lhus)
+
+
 # --- behavioural tests -----------------------------------------------------
 
 
 class _Machine:
     """Sparse 32-bit memory, the opcodes the cave and the retail dispatcher
-    tail emit, delay slots, and a fake SIO0: DR writes queue the pad's
-    response bytes, SR bit 1 is RXRDY."""
+    tail emit, and delay slots. The pad is a memory word (0x80062D78), like
+    the game's own distributor leaves it."""
 
-    def __init__(self, pad: int | None, live: bool = True, state: int = STATE0) -> None:
+    def __init__(self, pad: int, state: int = STATE0) -> None:
         self.mem: dict[int, int] = {}
         self.reg = [0] * 32
         self.pc = ffwd_skip.CAVE
-        self.pad = pad  # active-low button halfword; None = no pad attached
-        self.live = live  # RXRDY asserts on a DR write when True
-        self.rxrdy = 0
-        self.resp: list[int] = []
         self.writes = 0
         self.reg[31] = CALLER
         for reg, val in _SENTINELS:
@@ -143,7 +149,7 @@ class _Machine:
         self.mem[SP0 - 0x20 + 0x18] = CALLER
         self.mem[ffwd_skip.CLOCK] = CLOCK0
         self.mem[ffwd_skip.STATE] = state
-        self.mem[ffwd_skip.SIO_CR] = 0  # the CR's boot value
+        self.mem[ffwd_skip.PAD_WORD] = pad  # active-low button halfword
         # the retail dispatcher tail the cave resumes into (callback table
         # stays zero, so the fanout loop skips to the epilogue)
         with open(_ORIG, "rb") as f:
@@ -153,22 +159,10 @@ class _Machine:
             self.mem[ffwd_skip.RESUME + i] = int.from_bytes(body[i : i + 4], "little")
 
     def _ld(self, addr: int) -> int:
-        if addr == ffwd_skip.SIO_SR:
-            return self.rxrdy << 1
-        if addr == ffwd_skip.SIO_DR:
-            val = self.resp.pop(0) if self.resp else 0
-            self.rxrdy = 0
-            return val
         return self.mem.get(addr, 0)
 
     def _st(self, addr: int, val: int) -> None:
-        if addr == ffwd_skip.SIO_DR:
-            self.writes += 1
-            if self.pad is not None and self.writes >= 3:
-                self.resp.append((self.pad >> (0 if self.writes == 3 else 8)) & 0xFF)
-            if self.live:
-                self.rxrdy = 1
-            return
+        self.writes += 1
         self.mem[addr] = val
 
     def _exec(self, word: int) -> int | None:
@@ -265,8 +259,8 @@ def _load_cave(m: _Machine) -> None:
         m.mem[ffwd_skip.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
 
 
-def _run_cave(pad: int | None, live: bool = True, state: int = STATE0) -> tuple[_Machine, int]:
-    m = _Machine(pad, live, state)
+def _run_cave(pad: int, state: int = STATE0) -> tuple[_Machine, int]:
+    m = _Machine(pad, state)
     _load_cave(m)
     m.run()
     clock = m.mem.get(ffwd_skip.CLOCK)
@@ -279,8 +273,6 @@ def test_chord_held_with_beat_machine_live_amplifies_the_clock_store() -> None:
     held = (~ffwd_skip.RAW_CHORD) & 0xFFFF  # both shoulder bits 0 (active low)
     m, clock = _run_cave(held)
     assert clock == CLOCK0 + 1 + ffwd_skip.K
-    assert m.writes == 4  # exactly one pad transaction
-    assert m.mem.get(ffwd_skip.SIO_CR, 0) == 0  # CR back to its boot value
     assert m.reg[ffwd_skip.SP] == SP0
     assert m.reg[31] == CALLER
     for reg, val in _SENTINELS:
@@ -296,16 +288,14 @@ def test_chord_held_with_idle_beat_machine_is_retail() -> None:
 
 @_needs_tree
 def test_chord_released_is_retail() -> None:
-    m, clock = _run_cave(0xFFFF)  # nothing held: active low, all ones
+    _, clock = _run_cave(0xFFFF)  # nothing held: active low, all ones
     assert clock == CLOCK0 + 1
-    assert m.writes == 4
 
 
 @_needs_tree
-def test_rxrdy_timeout_treats_the_chord_as_released() -> None:
-    m, clock = _run_cave(0x0000, live=False)  # dead pad: RXRDY never asserts
-    assert clock == CLOCK0 + 1  # retail store, no hang
-    assert m.writes == 1  # bailed out of the first byte's spin
+def test_one_trigger_held_is_released() -> None:
+    m, clock = _run_cave(0xFFFF & ~0x100)  # L2 alone: the chord needs both
+    assert clock == CLOCK0 + 1
     assert m.reg[ffwd_skip.SP] == SP0
 
 
@@ -318,7 +308,7 @@ def test_resume_leaves_v0_as_the_page_base() -> None:
     # contract at RESUME directly, on every path.
     for pad, state in ((0xFFFF, STATE0), ((~ffwd_skip.RAW_CHORD) & 0xFFFF, STATE0),
                        ((~ffwd_skip.RAW_CHORD) & 0xFFFF, 0)):
-        m = _Machine(pad, True, state)
+        m = _Machine(pad, state)
         _load_cave(m)
         for _ in range(100000):
             if m.pc == ffwd_skip.RESUME:

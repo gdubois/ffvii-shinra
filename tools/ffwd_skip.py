@@ -1,11 +1,16 @@
-"""Edit 7 - the L1+R1 hold-to-accelerate hook, cutscene clock amplification.
+"""Edit 7 - the L2+R2 hold-to-accelerate hook, cutscene clock amplification.
 
-Holding L1+R1 while a beat-machine episode runs accelerates it: a `j` over the
+Holding L2+R2 while a beat-machine episode runs accelerates it: a `j` over the
 dispatcher's clock store (boot EXE 0x8003D854, `sw $v0, 0x1568($at)`) jumps to
-a cave in the EXE's nop padding at 0x8004B97C that, while both shoulder
-buttons are held AND the beat machine is live (state word 0x80095DD4 nonzero),
+a cave in the EXE's nop padding at 0x8004B97C that, while both triggers
+are held AND the beat machine is live (state word 0x80095DD4 nonzero),
 adds K=2 to the clock value on top of the body's own +1 before the store. The
 episode's clock-gated waits then expire in (N/(K+1)) frames instead of N.
+The gate keeps amplification episode-only; the chord itself is read from the
+game's own pad-state RAM word, so the cave never touches SIO0 at all (see
+below): the dispatcher ticks every frame during the opening movie/credits,
+and the bit-bang this replaced raced the game's own per-frame pad read
+(2026-12-15 DuckStation report: no inputs register).
 
 Why the store site and not the dispatcher entry (tools/ffwd_amp.py, shelved
 2026-12-14): that hook re-ran the whole dispatcher body AMPLIFY times per
@@ -26,24 +31,34 @@ moment the state word returns to zero, so a held chord cannot bleed into the
 resumed battle. K=2 is shipped: the clock-gated fraction is already saturated
 there, higher K buys nothing but spin time.
 
-The chord is read straight off the pad hardware with the shelved module's
-proven bit-bang: one SIO0 transaction per entry (command 01 42 00 00, then
-four 8-bit reads - command bytes go through `sb`, the wide store times out,
-qa_ffwd26; the last two bytes are the button halfword, active low, L1 = bit
-10 and R1 = bit 11). The game driver configured SIO0 at boot, so the cave
-only sets CR (TXEN|DTR, port 1) and restores it around the transaction. Each
-byte waits for RXRDY with a bounded spin (0x800 iterations); a timeout treats
-the chord as released. The cave keeps no debug counters in game memory: the
-first layout parked three in the EXE's zero padding, but 2026-12-15 QA showed
+Why L2+R2 and not the first candidate: on the retail pad map L1+R1 is the
+native hold-to-escape chord during battle (2026-12-15 user playtest: pressed
+mid-combat it makes the party leave), and Triangle is the in-battle
+character-switch key. L2/R2 are unassigned in both field and battle (PS1
+control table: field "L2/R2 = Nothing", no battle binding), so the chord is
+inert to the game everywhere - the hook still reads it only while the beat
+machine is live.
+
+The chord is read from the game's own pad-state word, 0x80062D78: the EXE's
+per-frame distributor (func_8001CB48, store at 0x8001CBF4) writes the port-1
+button halfword there every frame - raw and active low, L2 = bit 8, R2 =
+bit 9, remap bypassed at retail config. The EXE never bit-bangs SIO0
+itself: it delegates the pad transaction to the BIOS/driver layer (SR poll
+at 0x80048B04, 0xB0-trap stubs from pad init), so a cave-side bit-bang
+collides with a transaction the cave does not own - exactly the DuckStation
+input-killer class. Two instructions (`lui` + `lhu`) read the same bits the
+game reads, with no I/O at all. The cave keeps no debug counters in game
+memory: the first layout parked three in the EXE's zero padding, but
+2026-12-15 QA showed
 that region is live at runtime (the padding holds game string data by the
 first opening frames, work/qa_nav1: counter reads came back as ASCII bytes),
 so a counter there both reads garbage and corrupts game data. The cave now
-touches only the SIO registers, the clock word and the state word.
+touches only the clock word, the state word and the pad word - all RAM.
 
 Register discipline: the store site needs $at = 0x8005 and the body's
 $s0/$s1/$ra/$sp to survive, so the cave parks only the registers it clobbers
-($t0/$t1/$v1/$t8/$t9/$t2/$at) below $sp first - an IRQ handler's pushes then
-land under the block, not on it - and restores them on both exits. The cave
+($t1/$t2) below $sp first - an IRQ handler's pushes then land under the
+block, not on it - and restores them on both exits. The cave
 does scratch $v0: both paths reload the clock from memory into $v0 for the
 store, and the body's first instruction past the hook (`lw $v0, 0x1568($v0)`)
 needs $v0 as the 0x80050000 page base the delay slot left there, so both
@@ -69,35 +84,26 @@ STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 id
 CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
 CAVE_LEN = 668  # the zero run's length, bytes
 K = 2  # extra clock counts per dispatcher tick while the chord is held
-SIO_DR = 0x1F801040  # data register, 8-bit accesses only (psx-spx SIO0)
-SIO_SR = 0x1F801044  # status: bit 1 = RXRDY
-SIO_CR = 0x1F80104A  # control: bit 0 TXEN, bit 1 DTR (/CS); bit 13 = port select
-RAW_CHORD = 0x0C00  # L1 (bit 10) | R1 (bit 11) in the raw button halfword
-WAIT_BUDGET = 0x800  # spin iterations per byte; ~11 byte-times, one byte is ~32 us
+PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, raw active low
+RAW_CHORD = 0x0300  # L2 (bit 8) | R2 (bit 9) in the raw button halfword
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
 _LW = lambda rt, rs, imm: ((0x23 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_LBU = lambda rt, rs, imm: ((0x24 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_LHU = lambda rt, rs, imm: ((0x25 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_SB = lambda rt, rs, imm: ((0x28 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_ORI = lambda rt, rs, imm: ((0x0D << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_ADDU = lambda rd, rs, rt: ((rs << 21) | (rt << 16) | (rd << 11) | 0x21)
-_OR = lambda rd, rs, rt: ((rs << 21) | (rt << 16) | (rd << 11) | 0x25)
 _ANDI = lambda rt, rs, imm: ((0x0C << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_SLL = lambda rt, sa: ((rt << 16) | (rt << 11) | (sa << 6))  # SLL rd=rt=src, SA bits 6-10
 _BNE = lambda op, rs, tgt: ((op << 26) | (rs << 21))  # I-format: rt=0, imm16 set by the resolver
 _J = lambda op, tgt: ((op << 26) | ((tgt or 0) >> 2) & 0x03FFFFFF)
 _NOP = 0
 
 T0, T1, V0, V1, SP, T8, T9, T2, AT = 8, 9, 2, 3, 29, 24, 25, 10, 1
-ZERO = 0
-# stack slots of the prologue's push block, in emit order (slot 24: the CR).
-# $v0 and $ra are absent on purpose: the cave never clobbers either.
-_SAVED = ((T0, 0), (T1, 4), (V1, 8), (T8, 12), (T9, 16), (T2, 20))
-CR_SLOT = 24
-SP_BLOCK = 32
+# stack slots of the prologue's push block, in emit order.
+# $v0 is absent on purpose: the restore path re-establishes it with
+# `lui $v0, 0x8005`; $ra is never clobbered (the cave makes no calls).
+_SAVED = ((T1, 0), (T2, 4))
+SP_BLOCK = 8
 
 def assemble_cave() -> bytes:
     """The amplifier's body, hand-encoded (no assembler in this repo).
@@ -116,47 +122,24 @@ def assemble_cave() -> bytes:
     emit(_ADDIU(SP, SP, -SP_BLOCK))
     for reg, off in _SAVED:
         emit(_SW(reg, SP, off))
-    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
-    emit(_LW(T8, T2, SIO_CR & 0xFFFF))  # save CR
-    emit(_SW(T8, SP, CR_SLOT))
-    emit(_ORI(T9, ZERO, 0x0003))
-    emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # CR = TXEN | DTR, port 1
     emit(_LUI(AT, 0x8005))  # clock page base, the store site's own $at
 
-    # one SIO0 transaction: 01 42 00 00, four 8-bit reads, the last two bytes
-    # are the button halfword (active low). Per byte: send, spin on RXRDY with
-    # a bounded counter, then read. A timeout jumps to .retail (released).
-    for i, cmd in enumerate((0x01, 0x42, 0x00, 0x00)):
-        emit(_ORI(T9, ZERO, cmd))
-        # DR is 8-bit per psx-spx: a wide store is ignored by the device model,
-        # so the command byte goes through sb (qa_ffwd26: every entry timed out).
-        emit(_SB(T9, T2, SIO_DR & 0xFFFF))
-        emit(_ORI(V1, ZERO, WAIT_BUDGET))
-        emit(_LBU(T0, T2, SIO_SR & 0xFFFF), label=f"wait{i}")
-        emit(_ANDI(T0, T0, 0x02))
-        emit(_BNE(0x05, T0, None), tgt=f"got{i}")  # delay slot: the decrement
-        emit(_ADDIU(V1, V1, -1))
-        emit(_BNE(0x05, V1, None), tgt=f"wait{i}")
-        emit(_NOP)
-        emit(_J(0x02, None), tgt="retail")
-        emit(_NOP)
-        emit(_LBU(T0, T2, SIO_DR & 0xFFFF), label=f"got{i}")
-        if i == 2:
-            emit(_ADDU(T1, ZERO, T0))  # swlo
-        elif i == 3:
-            emit(_SLL(T0, 8))
-            emit(_OR(T1, T1, T0))  # swhi << 8 | swlo
-
-    # chord held = both bits 0 in the active-low halfword
-    emit(_ANDI(T1, T1, RAW_CHORD))
-    emit(_BNE(0x05, T1, None), tgt="retail")
-    emit(_NOP)
-
-    # gate: the beat machine must be live (state 0002 episode / 0004
-    # transition); a held chord in a normal battle changes nothing
+    # gate FIRST: the beat machine must be live (state 0002 episode / 0004
+    # transition); a held chord in a normal battle changes nothing.
     emit(_LUI(T2, (STATE >> 16) & 0xFFFF))
     emit(_LW(T2, T2, STATE & 0xFFFF))
     emit(_BNE(0x04, T2, None), tgt="retail")  # beqz: state == 0 -> retail store
+    emit(_NOP)
+
+    # live episode: read the chord off the game's own pad-state word (raw,
+    # active low). No SIO0 at all: the game's pad transaction is BIOS/driver-
+    # delegated, and a cave bit-bang there is the DuckStation input-killer.
+    emit(_LUI(T2, (PAD_WORD >> 16) & 0xFFFF))
+    emit(_LHU(T1, T2, PAD_WORD & 0xFFFF))
+
+    # chord held = both trigger bits 0 in the active-low halfword
+    emit(_ANDI(T1, T1, RAW_CHORD))
+    emit(_BNE(0x05, T1, None), tgt="retail")
     emit(_NOP)
 
     # gated: the hook's delay slot (lui $v0, 0x8005) runs before this cave and
@@ -174,16 +157,13 @@ def assemble_cave() -> bytes:
     emit(_ADDIU(V0, V0, 1))
     emit(_SW(V0, AT, CLOCK & 0xFFFF))
 
-    # both exits: restore CR, pop the scratch registers, resume the body past
-    # the hook's delay slot. No calls were made, so $ra is still the caller's.
+    # both exits: pop the scratch registers, resume the body past the hook's
+    # delay slot. No calls were made, so $ra is still the caller's.
     # $v0 must leave as the delay slot's lui result (0x80050000): the body's
     # first instruction past the hook is `lw $v0, 0x1568($v0)`, so a clock
     # value left in $v0 would reload from a garbage base (the 2026-12-15
     # cold-boot opening stall). Both paths scratch $v0 for the reload/store.
     emit(_LUI(V0, 0x8005), label="restore")
-    emit(_LW(T9, SP, CR_SLOT))
-    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
-    emit(_SW(T9, T2, SIO_CR & 0xFFFF))
     for reg, off in _SAVED:
         emit(_LW(reg, SP, off))
     emit(_ADDIU(SP, SP, SP_BLOCK))

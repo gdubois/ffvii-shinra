@@ -1,7 +1,7 @@
 # ffwd skip / animation RE — handoff (fresh-session entry point)
 
 > **Read this first if you are picking up the "speed up / skip the limit-break & summon animation"
-> investigation (feature #2, the L1+R1 ffwd hold).** This document is the organized reference: the
+> investigation (feature #2, the L2+R2 ffwd hold; L1+R1 until the 2026-12-15 playtest ruling).** This document is the organized reference: the
 > verdict, the complete dead-end evidence map, the address/structure map, the harness constraints,
 > and the reproduction toolchain. It synthesizes; the raw chronological evidence lives in
 > `docs/ffwd-re-findings.md` (the live RE record, ~1900 lines), the phase log in `docs/history.md`,
@@ -13,7 +13,7 @@ RAM-lever investigation is closed — no safe RAM-resident mechanism exists and 
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
 forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-15:
 the code hook is live in both shipped sets** - `tools/ffwd_skip.py` edit 7 (boot-EXE dispatcher
-store `0x8003D854` -> cave `0x8004B97C`, L1+R1 hold amplifies the cutscene clock K=2), applied
+store `0x8003D854` -> cave `0x8004B97C`, L2+R2 hold amplifies the cutscene clock K=2), applied
 unconditionally by `sac_atb` and pinned like every other edit. Its first cold-boot QA found a
 real contract bug in the cave (both exits left the reloaded clock value in `$v0`, but the body's
 first instruction past the hook is `lw $v0, 0x1568($v0)`, which needs the delay slot's
@@ -32,7 +32,9 @@ route to such a moment is dead on this host (`work/qa_nav7`: credits at f800000,
 Baseline observation from the same day: on a
 pre-hook image, holding L1+R1 through a limit episode fast-forwards it natively (553 vs 2339
 frames, `work/qa_chord1`/`qa_chord0`), so the shipped hook amplifies an already-responsive
-lever. The go-forward is the §7 path -
+lever. **2026-12-15 retest on the rebuilt image: that claim does not hold in the resumed limit
+scene - the hooked store is dormant there and the native chord path is the live lever (section
+8).** The go-forward is the §7 path -
 the episode-end writer is now identified (BATRES.X `0x801B0964`, base `0x801B0000`; findings
 "Session 2 (2026-12-14, continued)") **and its caller gate is mapped statically** (2026-12-15
 session 3, findings "Session 3 (2026-12-15)": EXE mode-5 dispatch `0x80014710`-`0x8001471C` ->
@@ -51,7 +53,7 @@ shelve).
 
 ## 1. The question, and the verdict
 
-**Goal.** Let the player hold L1+R1 in battle to fast-forward or skip the limit-break and summon
+**Goal.** Let the player hold L2+R2 in battle to fast-forward or skip the limit-break and summon
 cutscene animations, with the damage numbers still shown and the battle resuming cleanly
 afterward. Originally designed as `tools/ffwd_port.py` "edit 5" (a 91-word cave at BATTLE.X
 `0x800D152C` that pumps the battle clock 9× while the chord is held). Shelved 2026-12-10 when the
@@ -490,7 +492,27 @@ recommendation is withdrawn; the dead-end evidence in §3 stands and must not be
 
 ---
 
-## 8. Pointers / artifact index
+## 8. Chord QA retest (2026-12-15): the hooked store is dormant in the resumed limit episode
+
+- Rebuilt image (L2+R2 chord, `tools/ffwd_skip.py` `RAW_CHORD 0x0300`) QA'd on d3_junon +
+  save57 memstick with the four-circle limit recipe, `probe_chord.lua` CHORD=1 vs 0
+  (`work/qa_chord_held` / `qa_chord_ctrl`): episode lengths identical (EP_START f2457,
+  EP_END f3876 both arms) - no amplification.
+- Word trace (`work/qa_chord_held2`, probe logs gate/pad words every 10 f): gate word
+  `0x8003D854` constant `0xAC221568` through the episode - the intercepted dispatcher clock
+  store never runs in this scene class, so the cave is never entered; pad word `0x80062D78` =
+  `0x20032003` constant with bits 8/9 low - the pad override DOES reach the game's pad word;
+  clk `0x80051568` advances at retail rate.
+- The same scene on a pre-hook image fast-forwards natively on the chord (553 vs 2339 f,
+  `qa_chord1`/`qa_chord0`): the game's own chord-responsive path is the live lever here. The
+  hook's injection point is not.
+- Next entry point: locate that path - or the live pacer of clk `0x80051568` in this scene
+  class - and re-target the amplification there. The §3 dead ends stand; the §7 verification
+  bar and the 2026-12-14 never-shelve ruling govern.
+
+---
+
+## 9. Pointers / artifact index
 
 - **`docs/ffwd-re-findings.md`** — the live RE record: full chronological evidence, disassembly
   listings, every probe's setup and result, the banner revision history. ~1900 lines.

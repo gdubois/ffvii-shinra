@@ -1,5 +1,5 @@
 # qa_ffwd_amp (HELD arm): the qa_ffwd_clock limit-episode recipe (gauge top-up and the
-# four circles are in probe_ffwd_amp.lua) plus an L1+R1 hold across the episode window.
+# four circles are in probe_ffwd_amp.lua) plus an L2+R2 hold across the episode window.
 # Timeline is identical in all three amp arms (ctrl/partial); only the window step differs.
 # Tail: after release, start+cross must still register (menu input coexistence check).
 800 -
@@ -13,7 +13,7 @@
 150 -
 6 circle
 40 -
-2000 l1+r1
+2000 l2+r2
 100 -
 4 start
 300 -

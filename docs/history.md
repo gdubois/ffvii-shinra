@@ -80,6 +80,7 @@ section in order; a new entry adds its own line there.
 - [ffwd session 3: the caller gate is mapped statically - no RAM pointer store exists to trace (2026-12-15)](#ffwd-session-3-the-caller-gate-is-mapped-statically---no-ram-pointer-store-exists-to-trace-2026-12-15)
 - [ffwd session 4: the episode-end handshake fully mapped; BROM.X owns the phase words; the EXE-side trigger is condition-driven (2026-12-15)](#ffwd-session-4-the-episode-end-handshake-fully-mapped-bromx-owns-the-phase-words-the-exe-side-trigger-is-condition-driven-2026-12-15)
 - [ffwd session 5: the hook cave goes off live EXE padding; the opening is wall-clock paced on this host; state-in is stale across rebuilds (2026-12-15)](#ffwd-session-5-the-hook-cave-goes-off-live-exe-padding-the-opening-is-wall-clock-paced-on-this-host-state-in-is-stale-across-rebuilds-2026-12-15)
+- [ffwd chord QA retest: the hooked dispatcher store is dormant in the resumed limit episode; the native chord path is the live lever (2026-12-15)](#ffwd-chord-qa-retest-the-hooked-dispatcher-store-is-dormant-in-the-resumed-limit-episode-the-native-chord-path-is-the-live-lever-2026-12-15)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2398,3 +2399,24 @@ findings "Session 4 (2026-12-15)". Summary:
   by this; the ship decision is deferred, not shelved.
   real-episode run the arena allows.
   before it.
+
+## ffwd chord QA retest: the hooked dispatcher store is dormant in the resumed limit episode; the native chord path is the live lever (2026-12-15)
+- Rebuilt both sets with the L2+R2 chord (`tools/ffwd_skip.py` `RAW_CHORD 0x0300`) and deleted the
+  superseded L1+R1 stems - two stems per disc is exactly the stale-image class behind the
+  playtest confusion. Gates on the rebuild: verify_kernel 1680/1680 x3 (r07 set), verify_final
+  ALL VERIFIED, FIELD TEXT GATE ok.
+- Chord QA on the rebuilt image (`work/qa_chord_held` / `qa_chord_ctrl`; d3_junon + save57
+  memstick, four-circle limit recipe, `probe_chord.lua` CHORD=1 vs 0): episode lengths identical
+  (EP_START f2457, EP_END f3876 in both arms) - the hook did not amplify.
+- Word trace (`work/qa_chord_held2`, probe logs gate/pad words every 10 f): gate word
+  `0x8003D854` constant `0xAC221568` through the episode - the dispatcher clock store the hook
+  intercepts never runs in this scene class, so the cave is never entered; pad word
+  `0x80062D78` = `0x20032003` constant with bits 8/9 low - the pad override DOES reach the game's
+  pad word; clk `0x80051568` advances at retail rate.
+- The pre-hook baseline on the same scene (`qa_chord1`/`qa_chord0`) fast-forwards natively on the
+  chord (553 vs 2339 f): the game's own chord-responsive fast-forward path is live in this scene
+  class. The hook's injection point is not.
+- Entry point for the next session: find the live pacer / native chord path for the resumed
+  battle-limit episode (writer of clk `0x80051568` in this scene, or the game's chord read that
+  shortens it) and re-target the amplification there. The §3 dead ends stand; the §7 verification
+  bar and the 2026-12-14 never-shelve ruling govern.
