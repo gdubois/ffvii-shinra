@@ -47,7 +47,9 @@ def main():
         image = next(
             p for p in glob.glob(f"{RELDIR}/*.bin") if f"[Disc {disc}].bin" in p
         )
-        subprocess.run([UNTRANS, image, out], check=True, stdout=subprocess.DEVNULL)
+        # untrans is a shebang script: Windows cannot exec it directly
+        cmd = [sys.executable, UNTRANS] if os.name == "nt" else [UNTRANS]
+        subprocess.run(cmd + [image, out], check=True, stdout=subprocess.DEVNULL)
         img = {os.path.basename(p).lower(): p for p in glob.glob(f"{out}/field/*.txt")}
         fed = {
             os.path.basename(p).lower(): p

@@ -11,8 +11,28 @@
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
-forbids shelving the animation speed-up / skip.** It stays an active work item; **v1.6.2 ships
-without it** (a fact about the current build, not an abandonment). The go-forward is the §7 path -
+forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-15:
+the code hook is live in both shipped sets** - `tools/ffwd_skip.py` edit 7 (boot-EXE dispatcher
+store `0x8003D854` -> cave `0x8004B97C`, L1+R1 hold amplifies the cutscene clock K=2), applied
+unconditionally by `sac_atb` and pinned like every other edit. Its first cold-boot QA found a
+real contract bug in the cave (both exits left the reloaded clock value in `$v0`, but the body's
+first instruction past the hook is `lw $v0, 0x1568($v0)`, which needs the delay slot's
+`0x80050000` base; fixed by re-establishing it before the resume, regression test
+`test_resume_leaves_v0_as_the_page_base`). The same QA's "cold-boot opening stall" was retracted:
+the opening advances on the patched image; the missed battle window was frame-schedule drift on
+an uncapped emulator, now driven speed-independently by `tools/qa/probe_opennav.lua` (START and
+CIRCLE on alternating 600-frame beats). Session 5 hardened the cave: the D_ENT/D_GATE/D_TO
+counters are removed because their region is live game string data at runtime (qa_nav1), and the
+QA arena is bounded on this host: the opening is wall-clock paced (~470 guest frames per wall
+second; credits persist past f300000, `work/qa_nav6_1`/`_0`; the stock base image behaves the
+same, `work/qa_base_open`), and a saved state loaded on a rebuilt ROM carries the old code and
+text pointers so scene-resume states idle instead of resuming (`work/qa_nav4_1`/`_0`): episode
+QA must run on states captured from the image under test mid-episode - and the full-opening
+route to such a moment is dead on this host (`work/qa_nav7`: credits at f800000, ~28 min wall).
+Baseline observation from the same day: on a
+pre-hook image, holding L1+R1 through a limit episode fast-forwards it natively (553 vs 2339
+frames, `work/qa_chord1`/`qa_chord0`), so the shipped hook amplifies an already-responsive
+lever. The go-forward is the §7 path -
 the episode-end writer is now identified (BATRES.X `0x801B0964`, base `0x801B0000`; findings
 "Session 2 (2026-12-14, continued)") **and its caller gate is mapped statically** (2026-12-15
 session 3, findings "Session 3 (2026-12-15)": EXE mode-5 dispatch `0x80014710`-`0x8001471C` ->

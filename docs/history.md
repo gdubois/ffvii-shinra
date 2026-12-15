@@ -79,6 +79,7 @@ section in order; a new entry adds its own line there.
 - [ffwd session 2: writer census closed negative; gp struct mapped; watch recipes finished - the episode-end writer is BATRES.X `0x801B0964` (2026-12-14)](#ffwd-session-2-writer-census-closed-negative-gp-struct-mapped-watch-recipes-finished---the-episode-end-writer-is-batresx-0x801b0964-2026-12-14)
 - [ffwd session 3: the caller gate is mapped statically - no RAM pointer store exists to trace (2026-12-15)](#ffwd-session-3-the-caller-gate-is-mapped-statically---no-ram-pointer-store-exists-to-trace-2026-12-15)
 - [ffwd session 4: the episode-end handshake fully mapped; BROM.X owns the phase words; the EXE-side trigger is condition-driven (2026-12-15)](#ffwd-session-4-the-episode-end-handshake-fully-mapped-bromx-owns-the-phase-words-the-exe-side-trigger-is-condition-driven-2026-12-15)
+- [ffwd session 5: the hook cave goes off live EXE padding; the opening is wall-clock paced on this host; state-in is stale across rebuilds (2026-12-15)](#ffwd-session-5-the-hook-cave-goes-off-live-exe-padding-the-opening-is-wall-clock-paced-on-this-host-state-in-is-stale-across-rebuilds-2026-12-15)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2336,3 +2337,58 @@ findings "Session 4 (2026-12-15)". Summary:
   pattern; pointer/memset suspected), caller of BROM `0x800900CC` (pointer-resident), BATINI.X
   base. Docs synced: findings "Session 4", handoff head/§1/§4.1/§4.2/§7/§8, status session-4
   bullet, TOC line above.
+
+## ffwd session 5: the hook cave goes off live EXE padding; the opening is wall-clock paced on this host; state-in is stale across rebuilds (2026-12-15)
+- **qa_nav1 killed the cave counters.** The D_ENT/D_GATE/D_TO region (`0x8004BB78`-`0x8004BB80`,
+  the EXE "zero padding" the counters lived in) is live game string data at runtime: the gate word
+  reads back as ASCII bytes, and the cave's per-entry bump was writing bytes into live text. The
+  counters are gone from `tools/ffwd_skip.py` (`_data_word`, `_DATA_HI`, `_DATA_OFF`, the `D_*`
+  constants, the bump call sites and the data-base `lui` line); the cave now touches only the SIO0
+  registers (CR/DR), the clock word `0x80051568`, and reads the state word `0x80095DD4`. Tests
+  followed (`tools/tests/test_ffwd_skip.py`: region test, `$at`-offset test, loader, counter tests
+  removed; 11 pass, suite 17 pass, ruff + mypy clean). `tools/qa/probe_chord.lua` no longer reads
+  the counter words.
+- **Cold-boot `$v0` contract (same phase, earlier today):** both cave exits left the reloaded clock
+  value in `$v0`, but the body's first instruction past the hook is `lw $v0, 0x1568($v0)`, which
+  needs the delay slot's `0x80050000` base; the cave re-establishes it before resuming. Regression
+  test `test_resume_leaves_v0_as_the_page_base` asserts the register contract on every path.
+- **The opening is wall-clock paced; this host's frame scale is not comparable to 2026-12-10's.**
+  `work/qa_plain_150k` (patched image, no probes) and `work/qa_base_open` (stock SAC v1.0.5 base
+  image) both sit in the credits at f60000/f150000 (base at f40000): the opening consumes wall
+  seconds and this uncapped host burns ~460-480 guest frames per wall second, so the Dec-10
+  frame-scale numbers (menu f18254, battle f17880, the 553-vs-2339 chord spans on state-in
+  `d3_junon`) describe that host, not this one. `work/qa_nav3_1`/`_2` (260k frames) died on emu.py's
+  default `--timeout 300` (exit 124 at f155k); `work/qa_nav6_1`/`_0` ran 300k frames with
+  `--timeout 1600` and were still in the credits at f300000 (~10.5 min wall), cards advancing
+  (every shot distinct). `tools/qa/probe_opennav.lua` now taps START on even 600-frame beats and
+  CIRCLE on odd ones (a circle-only tap never left the title; qa_nav1).
+- **State-in QA is invalid across a rebuild.** `work/qa_states/d3_junon.state` loaded on the rebuilt
+  ROM: emu.py warns it "carries the old build's code and text pointers", and both chord arms
+  (`work/qa_nav4_1`, `work/qa_nav4_0`) idle - state `0000`, menu `4000000`, clock retail ~1/frame
+  for 8000 frames: the state's code region replaces the hooked exe and the scene machine never
+  resumes. The `work/qa_ffwd_capture` recipe is valid only on the image that captured it.
+  Disc-3 boot (`work/qa_nav5_probe`) shows the same opening credits at f6000, so no disc reaches an
+  episode early; `work/qa_spu8` (SPU Mute + Speed 8) does not change the opening's pacing either.
+- **Deltas regenerated for both sets after the counter-removal rebuild.** `tools/xdelta3` is a
+  Linux ELF, so `release_patch.py`/`check_release.py` must run under WSL python on this host
+  (`wsl python3 -X utf8 tools/...`); `check_release --roundtrip` round-trips all six deltas
+  (`d1..d3 sac-ctb-chicago-color{,-r07}: round-trips ok`). The 18 remaining mismatches are the
+  README/release-notes tables lagging the new hashes - they update at the version decision, not
+- **Forced-state mechanism proof is dead too (`work/qa_forcest_1`/`_0`).** Driving the beat
+  state word to 2 by hand over the idle opening hangs the scene machine: the clock freezes on a
+  garbage word, then zeroes, and both arms only end on emu.py's timeout. The game consumes the
+  word and sets it only when a real episode opens - which is exactly why the hook gates on it.
+  Amplification evidence therefore stands on the unit-level cave simulation
+  (`tools/tests/test_ffwd_skip.py`: held chord + live state -> clock `CLOCK0 + 1 + K`) plus any
+- **qa_nav7 closes the arena negative: 800k frames (~28 min wall) and still in credits.** The
+  long-horizon run (`work/qa_nav7`, probes opennav+limitconfirm+chord, shots every 40000) ended
+  its frame budget inside the credits - every shot distinct, cards crawling, zero battle or
+  episode words ever. The opening on this host does not complete inside any sane headless
+  budget, so the episode-QA bar cannot be met by playthrough here at all. What hardware proof of
+  the hook still needs: a host or emulator config that paces the opening in frames (the
+  2026-12-10 tuning host reached the menu at f18254), or a state captured from the image under
+  test at a moment when an episode is live - and capturing that state needs one such moment
+  once. The implementation, the build gates and the unit-level amplification proof are unchanged
+  by this; the ship decision is deferred, not shelved.
+  real-episode run the arena allows.
+  before it.

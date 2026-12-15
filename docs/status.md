@@ -153,12 +153,45 @@ change (gotchas 2026-12-10).
   episode pace under a legitimate recipe (blocker unchanged: no recipe). Detail: findings
   "Session 4 (2026-12-15)", history same-title entry.
 
-- The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) is **shelved as of
-  2026-12-10** and is in no image: its neutral path is QA-clean (`qa_ffwd36/39`), but the tick
+- The L1+R1 hold-skip hook (`tools/ffwd_port.py`, engine edit 5) was **shelved as of
+  2026-12-10** (superseded by the 2026-12-15 hook bullet below): its neutral path is QA-clean
+  (`qa_ffwd36/39`), but the tick
   pump was never cleanly observed on hardware - every code hold overlapping the walk killed the
   scripted battle trigger, six runs (history `qa_ffwd27-42`). The module, unit tests, probes and
   routes stay committed; `sac_atb`/`verify_final` no longer apply or pin edit 5, and the rebuild
   returns both sets to the released v1.6.2 bytes. Resumption recipe: history `qa_ffwd27-42`.
+- **2026-12-15: the code hook is live in both shipped sets - `tools/ffwd_skip.py` edit 7** (boot
+  EXE dispatcher store `0x8003D854` -> cave `0x8004B97C`; L1+R1 hold adds K=2 to the cutscene
+  clock `0x80051568` while the beat state word `0x80095DD4` is nonzero), applied unconditionally
+  by `sac_atb` and pinned by `verify_final` like every other edit. Its first cold-boot QA caught
+  a real contract bug in the cave: both exits left the reloaded clock value in `$v0`, but the
+  body's first instruction past the hook is `lw $v0, 0x1568($v0)`, which needs the delay slot's
+  `0x80050000` page base - so the body reloaded from a garbage base. Fixed by re-establishing
+  `$v0 = 0x80050000` before the resume; regression test `test_resume_leaves_v0_as_the_page_base`,
+  skip suite 12/12. The same QA's "cold-boot opening stall" attribution was retracted the same
+  day: the opening advances fine on the patched image (credits scroll at f30000,
+  `work/qa_plain_long`); the "never-valid" battle words were probes sampling during the
+  credits, and the fixed-press routes missed the menu window because the emulator runs
+  uncapped and this host burns opening frames faster than the 2026-12-10 tuning host
+  (`work/qa_routeext_today`, `work/qa_hooklive1b`: zero confirms). The replacement driver is
+  speed-independent: `tools/qa/probe_opennav.lua` taps START and CIRCLE on alternating 600-frame
+  beats until the mode word says battle (a circle-only tap never left the title, qa_nav1).
+  Both sets rebuilt after the contract fix; kernel 1680/1680 x6, `verify_final` ALL VERIFIED,
+  field-text gate ok. Baseline from the same day: on a pre-hook image the native L1+R1 hold
+  already fast-forwards a limit episode (553 vs 2339 frames, `work/qa_chord1`/`qa_chord0` on
+  state-in `d3_junon`), so the hook amplifies a lever the game already responds to.
+  Same day, session 5: the cave's D_ENT/D_GATE/D_TO counters are **removed** - their region
+  (`0x8004BB78`-`0x8004BB80`) is live game string data at runtime (qa_nav1), so the cave now
+  touches only SIO0, the clock word and the state read. The opening is **wall-clock paced**:
+  patched and stock-base images both sit in credits past f40000-f150000 on this uncapped host
+  (~470 guest frames per wall second), so the 2026-12-10 frame-scale numbers are host-bound
+  (`work/qa_plain_150k`, `work/qa_base_open`, `work/qa_nav6_1`/`_0` still in credits at f300000);
+  and state-in QA is **stale across rebuilds** - a saved state carries the old code and text
+  pointers, so `d3_junon.state` on the rebuilt ROM idles instead of resuming the scene
+  (`work/qa_nav4_1`/`_0`; history "ffwd session 5"). The arena negative is closed by
+  `work/qa_nav7`: 800k frames (~28 min wall) and still in credits - episode QA cannot be met by
+  playthrough on this host at all; hardware proof needs a frame-paced host/config or a state
+  captured from the image under test mid-episode.
 - **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
   shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
   `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate

@@ -1,0 +1,235 @@
+"""Edit 7 - the L1+R1 hold-to-accelerate hook, cutscene clock amplification.
+
+Holding L1+R1 while a beat-machine episode runs accelerates it: a `j` over the
+dispatcher's clock store (boot EXE 0x8003D854, `sw $v0, 0x1568($at)`) jumps to
+a cave in the EXE's nop padding at 0x8004B97C that, while both shoulder
+buttons are held AND the beat machine is live (state word 0x80095DD4 nonzero),
+adds K=2 to the clock value on top of the body's own +1 before the store. The
+episode's clock-gated waits then expire in (N/(K+1)) frames instead of N.
+
+Why the store site and not the dispatcher entry (tools/ffwd_amp.py, shelved
+2026-12-14): that hook re-ran the whole dispatcher body AMPLIFY times per
+tick, scaling the callback fanout and the display rebuild along with the
+clock. The 2026-12-15 QA pair (work/qa_clkamp_ctrl vs work/qa_clkamp_k2,
+probe_ffwd_clockamp.lua poking the clock word instead of patching code) showed
+what actually scales: the post-hit/victory sequence is fully clock-paced (3x
+at K=2) while the animation playback phase has a frame-locked floor of 710
+frames (K=6 added nothing over K=2: 879 vs 886 total frames). Re-entering the
+body would amplify fanout work the floor makes pointless; adding to the
+stored clock is the whole lever, at a tenth of the cave.
+
+Floor and safety, from the same QA pair: the amplified episode ends on a
+byte-identical victory screen (md5 of the victory frames matches the control
+arm), the transient party-HUD oddity in the victory transition appears in the
+control arm too (work/qa_clkamp_ctrl/ep_f4650.png), and the gate closes the
+moment the state word returns to zero, so a held chord cannot bleed into the
+resumed battle. K=2 is shipped: the clock-gated fraction is already saturated
+there, higher K buys nothing but spin time.
+
+The chord is read straight off the pad hardware with the shelved module's
+proven bit-bang: one SIO0 transaction per entry (command 01 42 00 00, then
+four 8-bit reads - command bytes go through `sb`, the wide store times out,
+qa_ffwd26; the last two bytes are the button halfword, active low, L1 = bit
+10 and R1 = bit 11). The game driver configured SIO0 at boot, so the cave
+only sets CR (TXEN|DTR, port 1) and restores it around the transaction. Each
+byte waits for RXRDY with a bounded spin (0x800 iterations); a timeout treats
+the chord as released. The cave keeps no debug counters in game memory: the
+first layout parked three in the EXE's zero padding, but 2026-12-15 QA showed
+that region is live at runtime (the padding holds game string data by the
+first opening frames, work/qa_nav1: counter reads came back as ASCII bytes),
+so a counter there both reads garbage and corrupts game data. The cave now
+touches only the SIO registers, the clock word and the state word.
+
+Register discipline: the store site needs $at = 0x8005 and the body's
+$s0/$s1/$ra/$sp to survive, so the cave parks only the registers it clobbers
+($t0/$t1/$v1/$t8/$t9/$t2/$at) below $sp first - an IRQ handler's pushes then
+land under the block, not on it - and restores them on both exits. The cave
+does scratch $v0: both paths reload the clock from memory into $v0 for the
+store, and the body's first instruction past the hook (`lw $v0, 0x1568($v0)`)
+needs $v0 as the 0x80050000 page base the delay slot left there, so both
+exits re-establish $v0 = lui 0x8005 before resuming (leaving the clock value
+there reloads from a garbage base). The hook's delay slot (0x8003D858)
+already ran, so both exits resume at 0x8003D85C; the cave makes no calls, so
+$ra stays the caller's.
+
+Cave addressing: the clock word shares the store site's $at page
+(0x80051568 = $at 0x80050000 + 0x1568), so the cave's clock access is
+`lw/sw $v0, 0x1568($at)` after `lui $at, 0x8005`.
+"""
+
+TEXT = 0x80010000  # PS-X EXE text load address
+HEADER = 0x800  # exe header size; text starts at file offset 0x800
+
+HOOK = 0x8003D854  # sw $v0, 0x1568($at) - the dispatcher's clock store
+HOOK_RETAIL = bytes.fromhex("681522ac")  # 0xAC221568, little-endian
+DELAY_RETAIL = bytes.fromhex("0580023c")  # 0x8003D858 lui $v0, 0x8005
+RESUME = 0x8003D85C  # lw $v0, 0x1568($v0): the hook's delay slot already ran 0x8003D858
+CLOCK = 0x80051568  # the cutscene clock word the dispatcher increments
+STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 idle
+CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
+CAVE_LEN = 668  # the zero run's length, bytes
+K = 2  # extra clock counts per dispatcher tick while the chord is held
+SIO_DR = 0x1F801040  # data register, 8-bit accesses only (psx-spx SIO0)
+SIO_SR = 0x1F801044  # status: bit 1 = RXRDY
+SIO_CR = 0x1F80104A  # control: bit 0 TXEN, bit 1 DTR (/CS); bit 13 = port select
+RAW_CHORD = 0x0C00  # L1 (bit 10) | R1 (bit 11) in the raw button halfword
+WAIT_BUDGET = 0x800  # spin iterations per byte; ~11 byte-times, one byte is ~32 us
+
+# MIPS encodings used below (op, rs, rt, imm16)
+_LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
+_LW = lambda rt, rs, imm: ((0x23 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_LBU = lambda rt, rs, imm: ((0x24 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_SB = lambda rt, rs, imm: ((0x28 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_ORI = lambda rt, rs, imm: ((0x0D << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_ADDU = lambda rd, rs, rt: ((rs << 21) | (rt << 16) | (rd << 11) | 0x21)
+_OR = lambda rd, rs, rt: ((rs << 21) | (rt << 16) | (rd << 11) | 0x25)
+_ANDI = lambda rt, rs, imm: ((0x0C << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_SLL = lambda rt, sa: ((rt << 16) | (rt << 11) | (sa << 6))  # SLL rd=rt=src, SA bits 6-10
+_BNE = lambda op, rs, tgt: ((op << 26) | (rs << 21))  # I-format: rt=0, imm16 set by the resolver
+_J = lambda op, tgt: ((op << 26) | ((tgt or 0) >> 2) & 0x03FFFFFF)
+_NOP = 0
+
+T0, T1, V0, V1, SP, T8, T9, T2, AT = 8, 9, 2, 3, 29, 24, 25, 10, 1
+ZERO = 0
+# stack slots of the prologue's push block, in emit order (slot 24: the CR).
+# $v0 and $ra are absent on purpose: the cave never clobbers either.
+_SAVED = ((T0, 0), (T1, 4), (V1, 8), (T8, 12), (T9, 16), (T2, 20))
+CR_SLOT = 24
+SP_BLOCK = 32
+
+def assemble_cave() -> bytes:
+    """The amplifier's body, hand-encoded (no assembler in this repo).
+    Two-pass: instructions are appended with symbolic targets resolved at the
+    end, so branch indices can never drift the way hand-counted ones did."""
+    ins: list = []  # [word, target-label-or-None]
+    labels = {}
+
+    def emit(word, label=None, tgt=None):
+        if label:
+            labels[label] = len(ins)
+        ins.append([word, tgt])
+
+    # prologue: park the clobbered scratch registers below $sp (moved first so
+    # an IRQ handler's own pushes land under this block, not on it)
+    emit(_ADDIU(SP, SP, -SP_BLOCK))
+    for reg, off in _SAVED:
+        emit(_SW(reg, SP, off))
+    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
+    emit(_LW(T8, T2, SIO_CR & 0xFFFF))  # save CR
+    emit(_SW(T8, SP, CR_SLOT))
+    emit(_ORI(T9, ZERO, 0x0003))
+    emit(_SW(T9, T2, SIO_CR & 0xFFFF))  # CR = TXEN | DTR, port 1
+    emit(_LUI(AT, 0x8005))  # clock page base, the store site's own $at
+
+    # one SIO0 transaction: 01 42 00 00, four 8-bit reads, the last two bytes
+    # are the button halfword (active low). Per byte: send, spin on RXRDY with
+    # a bounded counter, then read. A timeout jumps to .retail (released).
+    for i, cmd in enumerate((0x01, 0x42, 0x00, 0x00)):
+        emit(_ORI(T9, ZERO, cmd))
+        # DR is 8-bit per psx-spx: a wide store is ignored by the device model,
+        # so the command byte goes through sb (qa_ffwd26: every entry timed out).
+        emit(_SB(T9, T2, SIO_DR & 0xFFFF))
+        emit(_ORI(V1, ZERO, WAIT_BUDGET))
+        emit(_LBU(T0, T2, SIO_SR & 0xFFFF), label=f"wait{i}")
+        emit(_ANDI(T0, T0, 0x02))
+        emit(_BNE(0x05, T0, None), tgt=f"got{i}")  # delay slot: the decrement
+        emit(_ADDIU(V1, V1, -1))
+        emit(_BNE(0x05, V1, None), tgt=f"wait{i}")
+        emit(_NOP)
+        emit(_J(0x02, None), tgt="retail")
+        emit(_NOP)
+        emit(_LBU(T0, T2, SIO_DR & 0xFFFF), label=f"got{i}")
+        if i == 2:
+            emit(_ADDU(T1, ZERO, T0))  # swlo
+        elif i == 3:
+            emit(_SLL(T0, 8))
+            emit(_OR(T1, T1, T0))  # swhi << 8 | swlo
+
+    # chord held = both bits 0 in the active-low halfword
+    emit(_ANDI(T1, T1, RAW_CHORD))
+    emit(_BNE(0x05, T1, None), tgt="retail")
+    emit(_NOP)
+
+    # gate: the beat machine must be live (state 0002 episode / 0004
+    # transition); a held chord in a normal battle changes nothing
+    emit(_LUI(T2, (STATE >> 16) & 0xFFFF))
+    emit(_LW(T2, T2, STATE & 0xFFFF))
+    emit(_BNE(0x04, T2, None), tgt="retail")  # beqz: state == 0 -> retail store
+    emit(_NOP)
+
+    # gated: the hook's delay slot (lui $v0, 0x8005) runs before this cave and
+    # clobbers $v0, so the clock is reloaded from memory and bumped 1+K; $at is
+    # already 0x8005 from the prologue's lui and stays untouched until here
+    emit(_LW(V0, AT, CLOCK & 0xFFFF))
+    emit(_ADDIU(V0, V0, 1 + K))
+    emit(_SW(V0, AT, CLOCK & 0xFFFF))
+    emit(_J(0x02, None), tgt="restore")
+    emit(_NOP)
+
+    # released or gated off: the retail store the hook displaced, reloaded the
+    # same way ($v0 is dead, the memory word is the dispatcher's clock)
+    emit(_LW(V0, AT, CLOCK & 0xFFFF), label="retail")
+    emit(_ADDIU(V0, V0, 1))
+    emit(_SW(V0, AT, CLOCK & 0xFFFF))
+
+    # both exits: restore CR, pop the scratch registers, resume the body past
+    # the hook's delay slot. No calls were made, so $ra is still the caller's.
+    # $v0 must leave as the delay slot's lui result (0x80050000): the body's
+    # first instruction past the hook is `lw $v0, 0x1568($v0)`, so a clock
+    # value left in $v0 would reload from a garbage base (the 2026-12-15
+    # cold-boot opening stall). Both paths scratch $v0 for the reload/store.
+    emit(_LUI(V0, 0x8005), label="restore")
+    emit(_LW(T9, SP, CR_SLOT))
+    emit(_LUI(T2, (SIO_CR >> 16) & 0xFFFF))
+    emit(_SW(T9, T2, SIO_CR & 0xFFFF))
+    for reg, off in _SAVED:
+        emit(_LW(reg, SP, off))
+    emit(_ADDIU(SP, SP, SP_BLOCK))
+    emit(_J(0x02, None), tgt=RESUME)
+    emit(_NOP)
+
+    out = bytearray()
+    for i, (word, tgt) in enumerate(ins):
+        if tgt is not None:
+            addr = tgt if isinstance(tgt, int) else CAVE + labels[tgt] * 4
+            op = word >> 26
+            if op in (0x04, 0x05):  # bnez/beqz: I-format, 16-bit word offset
+                # hardware branch target is (PC+4)+off*4, PC = the branch word
+                off = (addr - (CAVE + i * 4 + 4)) >> 2
+                assert -(1 << 15) <= off < (1 << 15), "bnez offset out of I-format range"
+                word = word & 0xFFFF0000 | (off & 0xFFFF)
+            else:  # j: absolute
+                imm = (addr >> 2) & 0x03FFFFFF
+                word = word & 0xFC000000 | imm
+        out += word.to_bytes(4, "little")
+    return bytes(out)
+
+
+def file_offset(ram: int) -> int:
+    """Guest RAM address -> byte offset in the exe image."""
+    return HEADER + (ram - TEXT)
+
+
+def patch_exe(exe: bytes) -> bytes:
+    """SAC exe -> the shipped exe, including the hold-to-accelerate hook."""
+    off = file_offset(HOOK)
+    if exe[off : off + 4] != HOOK_RETAIL:
+        raise ValueError(
+            f"hook site drifted from the retail clock store: {exe[off : off + 4].hex()}"
+        )
+    if exe[off + 4 : off + 8] != DELAY_RETAIL:
+        raise ValueError(
+            f"delay slot drifted from the retail clock reload: {exe[off + 4 : off + 8].hex()}"
+        )
+    c0 = file_offset(CAVE)
+    if any(exe[c0 : c0 + CAVE_LEN]):
+        raise ValueError("cave region is not zero padding")
+    code = assemble_cave()
+    if len(code) + 12 > CAVE_LEN:
+        raise ValueError(f"cave code {len(code)} + counters does not fit in {CAVE_LEN}")
+    out = bytearray(exe)
+    out[off : off + 4] = _J(0x02, CAVE).to_bytes(4, "little")
+    out[c0 : c0 + len(code)] = code
+    return bytes(out)
