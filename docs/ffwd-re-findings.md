@@ -2080,3 +2080,50 @@ a correct hook cannot be validated through a save-state load on PCSX-Redux. Head
 validation stays blocked; the DuckStation-side test remains the only open door. The lever is
 unaffected - the control run and the earlier direct-poke amplification (`qa_clkamp_k2`) still
 stand.
+
+## Session 8 (2026-12-16): the state-in corruption root-caused - loads executed from the cave
+## region lose register write-back on PCSX-Redux; the new load-free store shape is clean on
+## cold boot and state-in; the chord is still inert there
+
+- **Redesign (`tools/ffwd_skip.py`, new shape).** The hook's delay slot (`0x8003D858`, retail
+  `lui $v0, 0x8005`) is patched to a nop, so `$v0` - the dispatcher's clock+1, computed by the
+  untouched `addiu $v0,$v0,1` at `0x8003D84C` - crosses the `j` into the cave; both store paths
+  (retail and amplify) then store `$v0` directly. The store path now contains zero loads; the
+  amplify path bumps K on top of the carried `$v0`. Unit tests green:
+  `tools/tests/test_ffwd_skip.py` + `tools/tests/test_ffwd_port.py`, 23 passed.
+- **Build.** `work/hooktest2/`: the full three-disc set with stem
+  "... + ffwd-skip test" (`sac_atb.py --ffwd-skip`).
+- **Cold boot clean.** `qa_hook2_cold` (menu/credits route, 8584 frames): dispatcher ticks
+  +1/frame, credits render, no corruption. `qa_hook2_chord` (long cold-boot nav route with an
+  8000-frame `l2+r2` hold, 18096 frames): stable, no corruption; the opening battle never arms
+  the beat machine (st stays 0), so the gate stays closed there by design.
+- **State-in clean.** The new shape was injected into `d3_junon.state` via
+  `work/inject_hook_state.py` -> `work/qa_states/d3_junon_hook2.state` (byte-verified: hook site
+  `5f2e0108` + nop delay, cave present, cave region zero). `qa_hook2_ep` ran the proven limit
+  recipe on it: st=0002 episode from ~F2457, clock climbing +1/frame through the route's
+  1000-frame `l2+r2` hold, st->0004 by F3900, run completes F6274. The old shape's failure mode
+  (clock word `0x80050001`, field-scene render) is gone - the load-free store path is immune.
+- **Hook live in RAM, pad decoded.** `qa_hook2_chk` (`tools/qa/probe_hookcheck.lua`): at F2000
+  hooksite=`08012e5f`, delayslot=`00000000`, cave0=`27bdfff8` - the hook is in RAM on the
+  restored state; the pad word `0x80062D78` reads `0003` during the hold (L2+R2 decoded by the
+  game's distributor); st 0002->0004.
+- **The decisive negative: no amplification.** Dispatcher slope across the hold window
+  (F3800-4700) is +1.0 - all 899 deltas = 1 - despite hook in RAM + pad decoded + gate open
+  (st!=0). The cave's gate/pad verdict loads (`lw` state, `lhu` pad) misread on PCSX-Redux:
+  `$t1`/`$t2` never update, the verdict falls to the retail store.
+- **Root-cause chain.** The old shape's state-in corruption (clock `0x80050001` = lui+1, the
+  `lw` skipped) and this misread are the same class: **loads executed from the cave region
+  (`0x8004B97C`) lose register write-back on PCSX-Redux.** Not delay-slot-specific: retail's
+  `lw` at `0x8003D82C` has an addiu delay slot (`0x8003D830` `addiu $sp,$sp,-0x20`) and works;
+  the cave's `lw` with the same delay-slot class fails at the same address with the same base
+  value. The failure follows the execution location, not the encoding.
+- **Proven vs not.** The mechanism (clock amplification shortens episodes) is poke-proven
+  (`qa_clkamp_k2`) and simulator-proven (unit tests); the code hook's store path is proven live
+  and clock-safe on cold boot AND state-in on PCSX-Redux. The verdict path (gate/pad loads)
+  cannot be proven on PCSX-Redux within a sane runtime (the interpreter freezes/crawls on this
+  state), and has never been tested on DuckStation - the ship target.
+- **Open door, unchanged:** a DuckStation playtest of `work/hooktest2` (hold L2+R2 through a
+  limit episode or summon). If DuckStation's dynarec writes loads back normally, the chord
+  fires there; if it also fails, the next avenue is moving the cave to a different zero region
+  (the region-specificity hypothesis) - which needs a runtime-free zero run in the EXE
+  (`qa_nav1`: EXE zero padding is live string data, so region choice must be verified).

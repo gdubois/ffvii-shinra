@@ -83,6 +83,7 @@ section in order; a new entry adds its own line there.
 - [ffwd chord QA retest: the hooked dispatcher store is dormant in the resumed limit episode; the native chord path is the live lever (2026-12-15)](#ffwd-chord-qa-retest-the-hooked-dispatcher-store-is-dormant-in-the-resumed-limit-episode-the-native-chord-path-is-the-live-lever-2026-12-15)
 - [ffwd hook safety closure: a 12-variant hang bisect kills every clock-preserving cave shape; edit 7 is pulled and both sets rebuild hook-free on the v1.6.2 stack (2026-12-15)](#ffwd-hook-safety-closure-a-12-variant-hang-bisect-kills-every-clock-preserving-cave-shape-edit-7-is-pulled-and-both-sets-rebuild-hook-free-on-the-v162-stack-2026-12-15)
 - [Release v1.6.3 (2026-12-16): the hook-free v1.6.2 stack, published after playtest](#release-v163-2026-12-16-the-hook-free-v162-stack-published-after-playtest)
+- [ffwd hook Session 8: cave-region load write-back loss pinned; the new load-free store shape is cold-boot and state-in clean; the chord is still PCSX-Redux-inert (2026-12-16)](#ffwd-hook-session-8-cave-region-load-write-back-loss-pinned-the-new-load-free-store-shape-is-cold-boot-and-state-in-clean-the-chord-is-still-pcsx-redux-inert-2026-12-16)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2471,3 +2472,26 @@ save-state load, with its amplification never observed end-to-end through the co
   size from the published v1.6.2 - dist had moved to the rebuilt record, as intended. Tag `v1.6.3`
   cut from this commit; the GitHub release carries the six deltas + SHA256SUMS;
   `check_release --github v1.6.3` after publishing: green.
+
+## ffwd hook Session 8: cave-region load write-back loss pinned; the new load-free store shape
+## is cold-boot and state-in clean; the chord is still PCSX-Redux-inert (2026-12-16)
+
+- `tools/ffwd_skip.py` redesigned (new shape): the hook delay slot is nopped so `$v0` carries
+  the dispatcher's clock+1 across the jump into the cave; both store paths store `$v0` directly
+  - zero loads on the store path. Unit tests green (test_ffwd_skip + test_ffwd_port, 23).
+- `work/hooktest2/` built: the full set, stem "... + ffwd-skip test" (`sac_atb --ffwd-skip`).
+- Cold boot clean: `qa_hook2_cold` (menu/credits, 8584 frames) and `qa_hook2_chord` (nav +
+  8000-frame hold, 18096 frames) - +1/frame, no corruption.
+- State-in clean: `d3_junon_hook2.state` (new shape injected via `work/inject_hook_state.py`,
+  byte-verified) runs the proven limit recipe; `qa_hook2_ep` clock clean through the 1000-frame
+  hold; `qa_hook2_chk` verifies hooksite/cave live in RAM and the pad word `0003` during the
+  hold. The old shape's `0x80050001` field-scene corruption is gone.
+- Decisive negative: dispatcher slope +1.0 across the hold window (899/899 deltas = 1) - the
+  cave's gate/pad verdict loads misread on PCSX-Redux, the same class as the old shape's
+  corruption. Root cause pinned: loads executed from the cave region lose write-back there;
+  not delay-slot-specific (retail's `lw` at `0x8003D82C` has an addiu delay slot and works).
+- QA artifacts persisted to the tree: `tools/qa/probe_hookcheck.lua`,
+  `tools/qa/route_hook2_ep.txt`, `tools/qa/route_hook2_chord.txt`.
+- Open door unchanged: a DuckStation playtest of `work/hooktest2` (hold L2+R2 through a limit
+  episode or summon). If DuckStation's dynarec writes loads back normally the chord fires
+  there; if it also fails, the next avenue is moving the cave to a different zero region.

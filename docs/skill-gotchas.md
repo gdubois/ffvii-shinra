@@ -439,3 +439,15 @@
   LE words, target = `0x80000000 | (field << 2)` absolute; `work/battle_x_dec.bin` is the gunzip of
   `BATTLE.X[8:]` verbatim (LE order). Validate any window against a live RAM capture before
   trusting it.
+- **PCSX-Redux dynarec: loads executed from an injected cave region lose register write-back -
+  the trap that killed two hook shapes (2026-12-16, ffwd session 8).** A cave at `0x8004B97C`
+  whose `lw`/`lhu` sit in the middle of hand-assembled code silently fails to update the
+  destination register on PCSX-Redux (JIT): the old shape stored `lui`+1 (`0x80050001`) instead
+  of the loaded clock, and the new shape's gate/pad verdict loads misread so the chord never
+  fired. Retail code at the same addresses with the same delay-slot class works fine, so the
+  failure follows the execution location, not the encoding - do not blame delay slots. Consequences:
+  any store/load you hand-assemble in a cave must be assumed write-back-dead on PCSX-Redux; keep
+  the clock-critical path load-free (carry the value across the jump in a register), and treat
+  "cave executes but verdict misreads" traces as this quirk, not as a logic bug. DuckStation's
+  dynarec is a separate codebase and was never shown to have it - ship-target proof still needs
+  a real DuckStation run.

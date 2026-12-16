@@ -264,6 +264,22 @@ change (gotchas 2026-12-10).
   Session 6's artifact class again (there a post-restore hang, here clock corruption). Headless
   hook validation stays blocked; the DuckStation-side test remains the open door. Findings:
   Session 7 addendum.
+- **New hook shape (2026-12-16, Session 8): load-free store path validated; the chord is still
+  inert on PCSX-Redux; the DuckStation playtest is the open door.** The state-patch corruption
+  root-caused: loads executed from the cave region lose register write-back on PCSX-Redux (the
+  old shape's `lw $v0,0x1568($at)` skipped -> the store wrote lui+1). Not delay-slot-specific -
+  retail's `lw` at `0x8003D82C` has an addiu delay slot and works. `ffwd_skip.py` redesigned:
+  the hook delay slot is a nop so `$v0` carries the dispatcher's clock+1 across the jump, and
+  both store paths store `$v0` directly (zero loads on the store path); unit tests green.
+  `work/hooktest2` built with `--ffwd-skip`. PCSX-Redux: cold-boot menu/credits and an 18k-frame
+  cold-boot nav run are clean (+1/frame, no corruption); state-in of the new-shape-injected
+  snapshot (`work/qa_states/d3_junon_hook2.state`, via `work/inject_hook_state.py`) runs the
+  full limit recipe with a clean clock through a 1000-frame L2+R2 hold - the old shape's
+  field-scene corruption is gone. But the hook-in-RAM + pad-decoded + gate-open run shows
+  dispatcher slope +1.0 across the hold (899/899 deltas = 1): the cave's gate/pad verdict loads
+  misread there, so the chord never fires on PCSX-Redux. Amplification stays poke-proven and
+  simulator-proven only; the DuckStation playtest of `work/hooktest2` remains the open door
+  (findings Session 8).
 - **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
   shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
   `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate

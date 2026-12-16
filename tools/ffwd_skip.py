@@ -71,18 +71,23 @@ touches only the clock word, the state word and the pad word - all RAM.
 Register discipline: the store site needs $at = 0x8005 and the body's
 $s0/$s1/$ra/$sp to survive, so the cave parks only the registers it clobbers
 ($t1/$t2) below $sp first - an IRQ handler's pushes then land under the
-block, not on it - and restores them on both exits. The cave
-does scratch $v0: both paths reload the clock from memory into $v0 for the
-store, and the body's first instruction past the hook (`lw $v0, 0x1568($v0)`)
-needs $v0 as the 0x80050000 page base the delay slot left there, so both
-exits re-establish $v0 = lui 0x8005 before resuming (leaving the clock value
-there reloads from a garbage base). The hook's delay slot (0x8003D858)
-already ran, so both exits resume at 0x8003D85C; the cave makes no calls, so
-$ra stays the caller's.
+block, not on it - and restores them on both exits. The hook's delay slot
+(0x8003D858) is patched to a nop: retail's `lui $v0, 0x8005` there clobbered
+$v0 and forced the cave to reload the clock from memory - and the 2026-12-16
+cold-boot trace (work/qa_steptrace; PCSX-Redux JIT and interpreter alike)
+showed every load inside the cave region losing its write-back, so a
+reload-based store path stores page base + 1 (0x80050001) and pins the clock
+word to that garbage on both emulators. With the nop delay slot $v0 arrives
+carrying the dispatcher's own clock+1 and both paths store it directly: the
+store path touches no load at all. The body's first instruction past the hook
+is still `lw $v0, 0x1568($v0)`, so both exits re-establish $v0 = lui 0x8005
+before resuming at 0x8003D85C; the cave makes no calls, so $ra stays the
+caller's.
 
 Cave addressing: the clock word shares the store site's $at page
-(0x80051568 = $at 0x80050000 + 0x1568), so the cave's clock access is
-`lw/sw $v0, 0x1568($at)` after `lui $at, 0x8005`.
+(0x80051568 = $at 0x80050000 + 0x1568), so the cave's clock access is a
+single `sw $v0, 0x1568($at)` after `lui $at, 0x8005` - load-free by necessity
+(see register discipline).
 """
 
 TEXT = 0x80010000  # PS-X EXE text load address
@@ -91,7 +96,7 @@ HEADER = 0x800  # exe header size; text starts at file offset 0x800
 HOOK = 0x8003D854  # sw $v0, 0x1568($at) - the dispatcher's clock store
 HOOK_RETAIL = bytes.fromhex("681522ac")  # 0xAC221568, little-endian
 DELAY_RETAIL = bytes.fromhex("0580023c")  # 0x8003D858 lui $v0, 0x8005
-RESUME = 0x8003D85C  # lw $v0, 0x1568($v0): the hook's delay slot already ran 0x8003D858
+RESUME = 0x8003D85C  # lw $v0, 0x1568($v0): the hook's nop delay slot ran 0x8003D858
 CLOCK = 0x80051568  # the cutscene clock word the dispatcher increments
 STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 idle
 CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
@@ -158,27 +163,27 @@ def assemble_cave() -> bytes:
     emit(_BNE(0x05, T1, None), tgt="retail")
     emit(_NOP)
 
-    # gated: the hook's delay slot (lui $v0, 0x8005) runs before this cave and
-    # clobbers $v0, so the clock is reloaded from memory and bumped 1+K; $at is
-    # already 0x8005 from the prologue's lui and stays untouched until here
-    emit(_LW(V0, AT, CLOCK & 0xFFFF))
-    emit(_ADDIU(V0, V0, 1 + K))
+    # gated: $v0 arrives carrying the dispatcher's own clock+1 (the hook's
+    # delay slot is a nop now, so nothing clobbered it); bump by K on top.
+    # $at is already 0x8005 from the prologue's lui and stays untouched here.
+    # The store path is load-free on purpose: cave-region loads lose their
+    # write-back on PCSX-Redux (work/qa_steptrace, 2026-12-16).
+    emit(_ADDIU(V0, V0, K))
     emit(_SW(V0, AT, CLOCK & 0xFFFF))
     emit(_J(0x02, None), tgt="restore")
     emit(_NOP)
 
-    # released or gated off: the retail store the hook displaced, reloaded the
-    # same way ($v0 is dead, the memory word is the dispatcher's clock)
-    emit(_LW(V0, AT, CLOCK & 0xFFFF), label="retail")
-    emit(_ADDIU(V0, V0, 1))
-    emit(_SW(V0, AT, CLOCK & 0xFFFF))
+    # released or gated off: the retail store the hook displaced. $v0 still
+    # carries the dispatcher's clock+1 (nop delay slot), so this is the
+    # displaced `sw $v0, 0x1568($at)` verbatim - no reload, no bump.
+    emit(_SW(V0, AT, CLOCK & 0xFFFF), label="retail")
 
     # both exits: pop the scratch registers, resume the body past the hook's
-    # delay slot. No calls were made, so $ra is still the caller's.
-    # $v0 must leave as the delay slot's lui result (0x80050000): the body's
-    # first instruction past the hook is `lw $v0, 0x1568($v0)`, so a clock
-    # value left in $v0 would reload from a garbage base (the 2026-12-15
-    # cold-boot opening stall). Both paths scratch $v0 for the reload/store.
+    # nop delay slot. No calls were made, so $ra is still the caller's.
+    # $v0 must leave as 0x80050000: the body's first instruction past the hook
+    # is `lw $v0, 0x1568($v0)`, so a clock value left there reloads from a
+    # garbage base. Retail's delay slot used to leave that base in $v0; the
+    # nop takes its place, so the restore re-establishes it.
     emit(_LUI(V0, 0x8005), label="restore")
     for reg, off in _SAVED:
         emit(_LW(reg, SP, off))
@@ -227,5 +232,6 @@ def patch_exe(exe: bytes) -> bytes:
         raise ValueError(f"cave code {len(code)} + counters does not fit in {CAVE_LEN}")
     out = bytearray(exe)
     out[off : off + 4] = _J(0x02, CAVE).to_bytes(4, "little")
+    out[off + 4 : off + 8] = bytes(4)  # nop delay slot: carry $v0 across the jump
     out[c0 : c0 + len(code)] = code
     return bytes(out)

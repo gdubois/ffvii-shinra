@@ -1,0 +1,13 @@
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+200 -
+1000 l2+r2
+1500 -

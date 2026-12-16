@@ -69,13 +69,15 @@ def test_patch_exe_hooks_the_store_and_writes_the_cave() -> None:
     out = ffwd_skip.patch_exe(bytes(base))
     off = ffwd_skip.file_offset(ffwd_skip.HOOK)
     assert out[off : off + 4] == ffwd_skip._J(0x02, ffwd_skip.CAVE).to_bytes(4, "little")
+    # the delay slot is patched to a nop so $v0 carries the dispatcher's
+    # clock+1 across the jump (the store path stays load-free)
+    assert out[off + 4 : off + 8] == bytes(4)
     c0 = ffwd_skip.file_offset(ffwd_skip.CAVE)
     code = ffwd_skip.assemble_cave()
     assert out[c0 : c0 + len(code)] == code
-    assert out == bytes(base[:off]) + out[off:] or True  # only hook + cave differ
     before = bytes(base)
     diff = [i for i in range(min(len(before), len(out))) if before[i] != out[i]]
-    assert diff and all(off <= i < off + 4 or c0 <= i < c0 + len(code) for i in diff)
+    assert diff and all(off <= i < off + 8 or c0 <= i < c0 + len(code) for i in diff)
 
 
 def test_hook_site_drift_is_rejected() -> None:
@@ -109,7 +111,7 @@ def test_cave_is_within_its_region() -> None:
 
 def test_cave_data_accesses_address_the_clock_page_only() -> None:
     code = ffwd_skip.assemble_cave()
-    # every lw/sw through $at carries the base the cave loaded itself: 0x8005,
+    # every $at access carries the base the cave loaded itself: 0x8005,
     # the clock's page (qa_ffwd4/5/6: bare slot offsets landed in the module's
     # tables). The cave keeps no other game-memory writes (the 2026-12-15
     # qa_nav1 finding: the EXE zero padding is live string data at runtime).
@@ -119,6 +121,12 @@ def test_cave_data_accesses_address_the_clock_page_only() -> None:
     assert at_offsets, "no $at-based data accesses found"
     for off in at_offsets:
         assert off == ffwd_skip.CLOCK & 0xFFFF, f"unexpected $at data offset {off:#x}"
+    # Regression for the store-path redesign (2026-12-16): cave-region loads
+    # lose their write-back on PCSX-Redux (work/qa_steptrace), so the clock
+    # store path must stay load-free - the only $at access left is the sw.
+    at_loads = [w for w in words
+                if (w >> 26) == 0x23 and ((w >> 21) & 31) == ffwd_skip.AT]
+    assert not at_loads, "store path must not load through $at"
 
 
 def test_cave_reads_the_pad_word_and_touches_no_io() -> None:
@@ -149,7 +157,9 @@ class _Machine:
             self.reg[reg] = val
         self.reg[16] = 0x80051548  # $s0: the callback table (body prologue ran)
         self.reg[17] = 0  # $s1: the fanout loop counter
-        self.reg[ffwd_skip.V0] = 0x80050000  # the hook's delay slot ran on hardware
+        # the hook's delay slot is a nop now: $v0 arrives carrying the
+        # dispatcher's own clock+1 (its lw at 0x8003D82C ran first)
+        self.reg[ffwd_skip.V0] = CLOCK0 + 1
         # the body prologue (above the hook) saved $s1/$s0/$ra and moved $sp;
         # the epilogue below the hook restores from those slots, so the stack
         # has to carry them
@@ -333,10 +343,11 @@ def test_chord_is_the_decoded_active_high_pair_not_the_legacy_raw_bits() -> None
 @_needs_tree
 def test_resume_leaves_v0_as_the_page_base() -> None:
     # the body's first instruction past the hook is `lw $v0, 0x1568($v0)`:
-    # $v0 must still be the delay slot's lui result at RESUME. Leaving the
-    # reloaded clock value there reloads from a garbage base; the
-    # mem.get-defaults-to-0 simulator hides it, so assert the register
-    # contract at RESUME directly, on every path.
+    # $v0 must still be 0x80050000 at RESUME (the cave's restore re-establishes
+    # the page base retail's delay slot used to leave). Leaving the clock value
+    # there reloads from a garbage base; the mem.get-defaults-to-0 simulator
+    # hides it, so assert the register contract at RESUME directly, on every
+    # path.
     for pad, state in ((0x0000, STATE0), (CHORD_L2_R2, STATE0),
                        (CHORD_L2_R2, 0)):
         m = _Machine(pad, state)
