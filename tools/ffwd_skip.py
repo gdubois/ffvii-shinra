@@ -51,8 +51,11 @@ machine is live.
 
 The chord is read from the game's own pad-state word, 0x80062D78: the EXE's
 per-frame distributor (func_8001CB48, store at 0x8001CBF4) writes the port-1
-button halfword there every frame - raw and active low, L2 = bit 8, R2 =
-bit 9, remap bypassed at retail config. The EXE never bit-bangs SIO0
+button halfword there every frame. It is the game's DECODED word, not the raw
+SIO halfword: active high, L2 = bit 0, R2 = bit 1, L1 = bit 2, R1 = bit 3
+(per-button census, work/qa_ffwd_padmap, 2026-12-16; an earlier draft's "raw
+active low, L2 = bit 8, R2 = bit 9" describes a different word entirely).
+The EXE never bit-bangs SIO0
 itself: it delegates the pad transaction to the BIOS/driver layer (SR poll
 at 0x80048B04, 0xB0-trap stubs from pad init), so a cave-side bit-bang
 collides with a transaction the cave does not own - exactly the DuckStation
@@ -94,8 +97,8 @@ STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 id
 CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
 CAVE_LEN = 668  # the zero run's length, bytes
 K = 2  # extra clock counts per dispatcher tick while the chord is held
-PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, raw active low
-RAW_CHORD = 0x0300  # L2 (bit 8) | R2 (bit 9) in the raw button halfword
+PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, decoded active high
+RAW_CHORD = 0x0003  # L2 (bit 0) | R2 (bit 1) in the decoded button halfword
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
@@ -141,14 +144,17 @@ def assemble_cave() -> bytes:
     emit(_BNE(0x04, T2, None), tgt="retail")  # beqz: state == 0 -> retail store
     emit(_NOP)
 
-    # live episode: read the chord off the game's own pad-state word (raw,
-    # active low). No SIO0 at all: the game's pad transaction is BIOS/driver-
-    # delegated, and a cave bit-bang there is the DuckStation input-killer.
+    # live episode: read the chord off the game's own decoded pad-state word
+    # (active high). No SIO0 at all: the game's pad transaction is BIOS/
+    # driver-delegated, and a cave bit-bang there is the DuckStation input-killer.
     emit(_LUI(T2, (PAD_WORD >> 16) & 0xFFFF))
     emit(_LHU(T1, T2, PAD_WORD & 0xFFFF))
 
-    # chord held = both trigger bits 0 in the active-low halfword
+    # chord held = both L2+R2 bits set in the active-high halfword. Mask the
+    # two bits and subtract the chord: the result is 0 iff both are set (any
+    # proper submask is numerically smaller, so it wraps nonzero -> retail).
     emit(_ANDI(T1, T1, RAW_CHORD))
+    emit(_ADDIU(T1, T1, -RAW_CHORD))
     emit(_BNE(0x05, T1, None), tgt="retail")
     emit(_NOP)
 

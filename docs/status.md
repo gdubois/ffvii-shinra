@@ -255,6 +255,15 @@ change (gotchas 2026-12-10).
   skill gotchas). The v1.7.0 reservation is lifted with it; the skip item stays open under the
   never-shelve ruling (findings Session 6 records the one door: a hook shape that survives a
   mid-episode restore on PCSX-Redux, or DuckStation-side safety proof).
+- **State-patch headless validation (2026-12-16): dead end.** The byte-verified-correct hook
+  (dispatcher store -> `j` cave + assembled `ffwd_skip` cave; injection byte-checked against the
+  snapshot) injected into `d3_junon.state` and run via state-in broke the run - clock word
+  `0x80051568` stuck at `0x80050001`, field-scene render, no episode - while the unpatched
+  control on the same snapshot ran the proven recipe clean (real limit/summon episode,
+  `EPEND 4864`). The injection was correct, so the breakage is the hook's state-in interaction:
+  Session 6's artifact class again (there a post-restore hang, here clock corruption). Headless
+  hook validation stays blocked; the DuckStation-side test remains the open door. Findings:
+  Session 7 addendum.
 - **Experiment qa_ffwd_u (2026-12-11): the pump is dead on hardware; the skip family stays
   shelved for good.** The shelved hook's pump was measured with no pad in the path at all:
   `tools/ffwd_port.py` gained `assemble_cave("uncond")`/`patch_engine(sac, "uncond")` (gate

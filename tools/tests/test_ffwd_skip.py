@@ -24,6 +24,16 @@ SP0 = 0x801F0000
 CLOCK0 = 100  # the cutscene clock word's initial value
 STATE0 = 2  # beat machine live: episode
 
+# The pad word 0x80062D78 is the game's DECODED, active-HIGH port-1 button
+# halfword (qa_ffwd_padmap per-button census, 2026-12-16): L2 = bit 0,
+# R2 = bit 1, L1 = bit 2, R1 = bit 3. These literals are deliberately NOT
+# ffwd_skip.RAW_CHORD, so the tests below pin the absolute bit positions:
+# the discarded draft read the same word as raw SIO, active-LOW, with
+# L2 = bit 8 / R2 = bit 9 (0x0300) - a chord that can never register - and
+# a test deriving `held` from the constant would sail through a flip-back.
+CHORD_L2_R2 = 0x0003  # L2 (bit 0) + R2 (bit 1) held, active high
+LEGACY_RAW_CHORD = 0x0300  # the discarded draft's raw active-low bits 8/9
+
 # registers the interpreter presets with sentinels: the two the prologue
 # parks on the stack ($t1/$t2) must come back unchanged, and the rest must
 # never be touched at all. $at is not a sentinel: the dispatcher body
@@ -149,7 +159,7 @@ class _Machine:
         self.mem[SP0 - 0x20 + 0x18] = CALLER
         self.mem[ffwd_skip.CLOCK] = CLOCK0
         self.mem[ffwd_skip.STATE] = state
-        self.mem[ffwd_skip.PAD_WORD] = pad  # active-low button halfword
+        self.mem[ffwd_skip.PAD_WORD] = pad  # active-high button halfword
         # the retail dispatcher tail the cave resumes into (callback table
         # stays zero, so the fanout loop skips to the epilogue)
         with open(_ORIG, "rb") as f:
@@ -270,7 +280,7 @@ def _run_cave(pad: int, state: int = STATE0) -> tuple[_Machine, int]:
 
 @_needs_tree
 def test_chord_held_with_beat_machine_live_amplifies_the_clock_store() -> None:
-    held = (~ffwd_skip.RAW_CHORD) & 0xFFFF  # both shoulder bits 0 (active low)
+    held = CHORD_L2_R2  # L2 (bit 0) + R2 (bit 1), active high
     m, clock = _run_cave(held)
     assert clock == CLOCK0 + 1 + ffwd_skip.K
     assert m.reg[ffwd_skip.SP] == SP0
@@ -281,22 +291,43 @@ def test_chord_held_with_beat_machine_live_amplifies_the_clock_store() -> None:
 
 @_needs_tree
 def test_chord_held_with_idle_beat_machine_is_retail() -> None:
-    held = (~ffwd_skip.RAW_CHORD) & 0xFFFF
+    held = CHORD_L2_R2
     _, clock = _run_cave(held, state=0)
     assert clock == CLOCK0 + 1  # gate closed: the body's own +1 only
 
 
 @_needs_tree
 def test_chord_released_is_retail() -> None:
-    _, clock = _run_cave(0xFFFF)  # nothing held: active low, all ones
+    _, clock = _run_cave(0x0000)  # nothing held: active high, all zero
     assert clock == CLOCK0 + 1
 
 
 @_needs_tree
 def test_one_trigger_held_is_released() -> None:
-    m, clock = _run_cave(0xFFFF & ~0x100)  # L2 alone: the chord needs both
-    assert clock == CLOCK0 + 1
-    assert m.reg[ffwd_skip.SP] == SP0
+    for one in (0x0001, 0x0002):  # L2 alone, R2 alone: the chord needs both
+        m, clock = _run_cave(one)
+        assert clock == CLOCK0 + 1
+        assert m.reg[ffwd_skip.SP] == SP0
+
+
+@_needs_tree
+def test_chord_is_the_decoded_active_high_pair_not_the_legacy_raw_bits() -> None:
+    # Regression for the pad-word bug (ffwd_skip.py, 2026-12-16): the cave
+    # reads 0x80062D78 as the game's DECODED active-high halfword - L2 = bit 0,
+    # R2 = bit 1 (qa_ffwd_padmap census) - and masks to just those two bits.
+    # The discarded draft read the same address as raw SIO, active-LOW, with
+    # L2 = bit 8 / R2 = bit 9 (0x0300): that chord can never register, and its
+    # mask keyed on the high bits, so a stray button flipped the verdict.
+    _, held = _run_cave(CHORD_L2_R2)  # 0x0003: the real L2+R2 hold
+    assert held == CLOCK0 + 1 + ffwd_skip.K, "decoded L2+R2 word must amplify"
+    # Stray high bits on top of the chord must not change the verdict: the
+    # mask isolates bits 0/1. (The legacy raw-active-low mask keyed on bits
+    # 8/9 and would send 0x0303 to retail - the discriminating case.)
+    _, mixed = _run_cave(CHORD_L2_R2 | LEGACY_RAW_CHORD)  # 0x0303
+    assert mixed == CLOCK0 + 1 + ffwd_skip.K, "chord detected under stray high bits"
+    # The legacy chord bits alone (no L2/R2) must NOT amplify.
+    _, legacy = _run_cave(LEGACY_RAW_CHORD)  # 0x0300
+    assert legacy == CLOCK0 + 1, "legacy raw bits 8/9 alone must not amplify"
 
 
 @_needs_tree
@@ -306,8 +337,8 @@ def test_resume_leaves_v0_as_the_page_base() -> None:
     # reloaded clock value there reloads from a garbage base; the
     # mem.get-defaults-to-0 simulator hides it, so assert the register
     # contract at RESUME directly, on every path.
-    for pad, state in ((0xFFFF, STATE0), ((~ffwd_skip.RAW_CHORD) & 0xFFFF, STATE0),
-                       ((~ffwd_skip.RAW_CHORD) & 0xFFFF, 0)):
+    for pad, state in ((0x0000, STATE0), (CHORD_L2_R2, STATE0),
+                       (CHORD_L2_R2, 0)):
         m = _Machine(pad, state)
         _load_cave(m)
         for _ in range(100000):

@@ -2016,3 +2016,67 @@ The skip/speed-up family stays a user-mandated active item (ruling 2026-12-14); 
 door recorded here is a hook shape that survives a mid-episode restore on PCSX-Redux, or
 DuckStation-side proof that the shipped shape is safe there. Everything else about the lever
 (pacer identity, gate reachability, pad word, K scaling) is settled above and in `docs/ffwd-re-handoff.md` §8.
+
+## Session 7 (2026-12-16): the pad word is the game's decoded halfword - the chord reads RAM, not SIO; the hook build boots clean
+
+The pad-map draft that had the cave bit-bang SIO0 raw (active low, L2 = bit 8, R2 = bit 9)
+described a different word entirely. A per-button census (`work/qa_ffwd_padmap`, 2026-12-16)
+pins the chord read to the game's own decoded pad-state word `0x80062D78`: the EXE's per-frame
+distributor (func_8001CB48, store at 0x8001CBF4) writes the port-1 button halfword there every
+frame, active high, L2 = bit 0, R2 = bit 1 (L1 = bit 2, R1 = bit 3). The EXE never bit-bangs
+SIO0 itself - it delegates the pad transaction to the BIOS/driver layer (SR poll at
+0x80048B04, 0xB0-trap stubs from pad init) - so a cave-side SIO read collides with a
+transaction the cave does not own, the DuckStation input-killer class. The cave now reads the
+decoded word with two instructions (`lui` + `lhu`) and touches no I/O at all: only the clock
+word, the state word and the pad word, all RAM. The earlier "raw active low" bit positions are
+superseded; the decoded-word mapping above is the census result and is what `ffwd_skip.py`
+encodes (`RAW_CHORD = 0x0003`).
+
+The chord stays L2+R2: L1+R1 is the retail native hold-to-escape during battle (2026-12-15 user
+playtest: pressed mid-combat it makes the party leave) and Triangle is the in-battle
+character-switch key, while L2/R2 are unassigned in both field and battle (PS1 control table:
+field "L2/R2 = Nothing", no battle binding), so the chord is inert to the game everywhere and
+is read only while the beat machine is live (state 0002 episode / 0004 transition).
+
+Verification this session (PCSX-Redux headless, `tools/pcsx/pcsx-redux.main`):
+
+- **Boot smoke**: the hook build (`work/hooktest`, Disc 1) reaches the FF7 title screen (f4200).
+  Its ~1800-frame boot lag against the hook-free control (title at f2400) is run variance, not
+  cave overhead: on the title (state = 0) the cave runs the retail path, ~17 instructions per
+  dispatcher tick at ~54 ticks/s, ~0.003% of the 33 MIPS budget. `--smoke` at 400 frames is a
+  false negative for both builds (the boot is slower than that); 2400+ frames are needed before
+  the title appears.
+- **Unit tests**: `tools/tests/test_ffwd_skip.py` 12/12 pass - cave encoding, hook/delay-slot/
+  cave-region drift rejection, register discipline ($t1/$t2 parked below $sp, $v0 re-established
+  as the 0x8005 page base on both exits), chord detection (andi+addiu submask trick), and the
+  amplification path plus its three retail exits (idle beat machine, chord released, single
+  trigger held).
+- **GDB trace infra re-confirmed**: a clock-word `0x80051568` write watchpoint captures ~54
+  hits/s with no throughput collapse (900 s run, 48487 hits, on the hook-free build the user was
+  playing); the state word `0x80095DD4` takes 0 write hits while idle - the beat machine is
+  dormant there and the cave only ever reads it.
+
+Next: the DuckStation-side test (Session 6's open door, path b). The user loads the hook build,
+holds L2+R2 through an episode, and confirms (a) ~3x clock amplification - delta +3 per
+dispatcher tick while the chord is held, observable on a GDB trace of `0x80051568` - and (b)
+mid-episode save/restore safety on DuckStation, the emulator the build will actually run on.
+
+**State-patch headless validation (2026-12-16, after Session 7): dead end - a byte-correct hook
+still cannot be validated through a save-state load.** To validate the hook shape without
+DuckStation, the hook bytes were injected directly into the `d3_junon.state` snapshot instead of
+rebuilding the disc: the dispatcher store at `0x8003D854` (file offset 0x3D87B, RAM base 0x27)
+replaced with `j 0x8004B97C`, and the assembled `ffwd_skip.py` cave written into the cave region.
+The injection was byte-verified correct - hook site `5f2e0108 0580023c` (jump + untouched retail
+delay slot), cave code present, the 668-byte cave region confirmed all-zero (free) in the
+snapshot, clock word `0x31a7` sensible, file sizes equal. Control on the unpatched snapshot ran
+the proven recipe clean: clock climbing +1/frame, the full limit-menu sequence, a real
+limit/summon episode, `EPEND 4864`. The patched snapshot broke on the hook alone: the clock word
+`0x80051568` read `0x80050001` (the `0x8005` page base + 1, not a clock value) on every logged
+frame from f60, the run rendered a field scene instead of the Junon battle, and no episode was
+reached. Root cause was not pinned - the candidates are the cave's register/clock assumptions not
+covering the state-in resume context, or a snapshot-integrity rejection - but either way this is
+Session 6's artifact class again (there a post-restore hang, here post-state-in clock corruption):
+a correct hook cannot be validated through a save-state load on PCSX-Redux. Headless code-hook
+validation stays blocked; the DuckStation-side test remains the only open door. The lever is
+unaffected - the control run and the earlier direct-poke amplification (`qa_clkamp_k2`) still
+stand.
