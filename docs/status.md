@@ -104,7 +104,9 @@ change (gotchas 2026-12-10).
   the old mode by design ("existing saves untouched"). A clean-boot headless probe could not be
   scripted on this host: the opening credits are wall-clock-paced (still crawling at f20000 with
   cross mashed), so the menu - and with it the writer - is out of reach; the user-facing check is
-  a cold-boot new game -> Triangle -> settings must read Wait. (2) Chord inert at the limit: the
+  a cold-boot new game -> Triangle -> settings must read Wait. **CONFIRMED (2026-12-16):
+  user cold-boot playtest of the hook-free rebuild - "playtest OK, default ATB is wait".**
+  (2) Chord inert at the limit: the
   candidate under test read the chord over the SIO0 bit-bang, which collides with the game's
   BIOS-delegated pad transaction on DuckStation during an episode - the 2026-12-15 RAM-word
   rewrite (`PAD_WORD 0x80062D78`) removes that class.   Retest on the rebuilt image
