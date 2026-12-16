@@ -1,4 +1,11 @@
-# status - ffvii-shinra (current, 2026-12-15)
+# status - ffvii-shinra (current, 2026-12-16)
+
+**v1.6.3 (2026-12-16): the hook-free rebuild is the published record.** The 2026-12-15 rebuild
+(both sets, hook-free on the v1.6.2 stack) was playtested - cold-boot Wait confirmed, issue 1
+closed - and published as v1.6.3 (tag `v1.6.3`): `dist/` deltas regenerated from it, README and
+`dist/release_notes.md` tables re-pointed at it, gates re-run on 2026-12-16 (verify_kernel on all
+six discs, verify_final, verify_field_text, fixedc, release_patch, check_release --roundtrip).
+The ffwd hook stays pulled; its work item continues below.
 
 **v1.6.2: limits and counters pause the clock.** SAC's native "ATB animation pause check" queued a
 pause only for normal attacks (move type 6), so limit breaks (type 5) and counters left the battle

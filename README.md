@@ -30,7 +30,9 @@ Wait fix, v1.6.0 for the timer hunk. v1.6.1 adds Wait-by-default for a new game:
 config-default immediate becomes 0x81, so a fresh game starts on Wait; Options -> ATB mode still
 toggles and existing saves are untouched. v1.6.2 adds the limits/counters pause (the CTB Wait
 Plus 0x32C0 function rewrite): a limit break or a counter now queues a clock pause too, so they
-no longer leave the battle clock running for minutes. v1.7.0 was **reserved and held** for an
+no longer leave the battle clock running for minutes. v1.6.3 publishes the hook-free rebuild of
+that stack as the record (2026-12-16): the same v1.6.2 code with the pulled L2+R2 candidate's
+bytes removed, playtested by the user 2026-12-16 (cold-boot Wait confirmed). v1.7.0 was **reserved and held** for an
 L2+R2 hold-to-accelerate hook on 2026-12-15 and the reservation was lifted the same day: the hook
 never passed its own safety gate (every clock-preserving cave shape hangs the QA emulator on a
 mid-episode save-state restore, and its amplification was never observed end-to-end - see
@@ -70,13 +72,12 @@ patched disc against the expected `.bin` sha1:
 | 2 | 728,122,752 | `5ed3352857138930c368c1bb1f32868c2094dc2f` |
 | 3 | 656,365,584 | `e9ac60336862e64e96843a1992ed6140dc85e1f0` |
 
-These sha1s and the delta tables below are the **v1.6.2 stack rebuilt hook-free** (2026-12-15:
-the pulled L2+R2 candidate's bytes removed; nothing new is published under a new version - the
-published v1.6.2 record is `dist/release_notes.md`'s v1.6.2 section and the GitHub release's
-deltas + SHA256SUMS). `sac_atb` builds are not byte-reproducible (`docs/skill-gotchas.md`), so
-this rebuild's sha1s differ from the published record's even though the stack is identical; the
-`dist/` deltas below were regenerated from it and `check_release --roundtrip` proves
-base + delta == these bytes.
+These sha1s and the delta tables below are the **published v1.6.3 record**: the v1.6.2 stack
+rebuilt hook-free on 2026-12-15 (the pulled L2+R2 candidate's bytes removed) and playtested
+2026-12-16. `sac_atb` builds are not byte-reproducible (`docs/skill-gotchas.md`), so the bytes
+differ from the published v1.6.2 record's even though the stack is identical; `dist/` was
+regenerated from this rebuild and `check_release --roundtrip` proves base + delta == these
+bytes.
 
 Set A's expected output (the v1.6.2 stack - Wait fix, timer/Haste hunk, Wait-by-default,
 limits/counters pause; applying the three `dist/` deltas regenerated from this rebuild

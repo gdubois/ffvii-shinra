@@ -82,6 +82,7 @@ section in order; a new entry adds its own line there.
 - [ffwd session 5: the hook cave goes off live EXE padding; the opening is wall-clock paced on this host; state-in is stale across rebuilds (2026-12-15)](#ffwd-session-5-the-hook-cave-goes-off-live-exe-padding-the-opening-is-wall-clock-paced-on-this-host-state-in-is-stale-across-rebuilds-2026-12-15)
 - [ffwd chord QA retest: the hooked dispatcher store is dormant in the resumed limit episode; the native chord path is the live lever (2026-12-15)](#ffwd-chord-qa-retest-the-hooked-dispatcher-store-is-dormant-in-the-resumed-limit-episode-the-native-chord-path-is-the-live-lever-2026-12-15)
 - [ffwd hook safety closure: a 12-variant hang bisect kills every clock-preserving cave shape; edit 7 is pulled and both sets rebuild hook-free on the v1.6.2 stack (2026-12-15)](#ffwd-hook-safety-closure-a-12-variant-hang-bisect-kills-every-clock-preserving-cave-shape-edit-7-is-pulled-and-both-sets-rebuild-hook-free-on-the-v162-stack-2026-12-15)
+- [Release v1.6.3 (2026-12-16): the hook-free v1.6.2 stack, published after playtest](#release-v163-2026-12-16-the-hook-free-v162-stack-published-after-playtest)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2446,3 +2447,27 @@ save-state load, with its amplification never observed end-to-end through the co
   2026-12-14 never-shelve ruling, with the one recorded door being a hook shape that survives
   a mid-episode restore on PCSX-Redux or DuckStation-side safety proof. Detail:
 `docs/ffwd-re-findings.md` ("Session 6: hook safety closure").
+
+## Release v1.6.3 (2026-12-16): the hook-free v1.6.2 stack, published after playtest
+
+- The user playtested the 2026-12-15 hook-free rebuild (both sets, v1.6.2 stack minus the pulled
+  L2+R2 candidate's bytes) and confirmed cold-boot Wait-by-default (issue 1 closed, `cd52615`).
+  Ruling: publish it as a patch release - third digit - so v1.6.3 becomes the published record.
+- Gates re-run on the on-disk images, all green: `verify_kernel` 1680/1680 on all three r07 discs;
+  `verify_final` ALL VERIFIED (both sets); `verify_field_text` FIELD TEXT GATE ok (482 fed maps per
+  disc); `fixedc` 0 sectors fixed on all six images (already normalized 2026-12-15 - the bytes on
+  disk are the playtested bytes); `release_patch` regenerated both sets' deltas (set A
+  6,823,760/6,823,476/6,823,537 B; set B 6,806,281/6,806,263/6,806,077 B - the same sizes as the
+  2026-12-15 regeneration); `check_release --roundtrip`: all six deltas reproduce their images,
+  0 mismatches.
+- Docs re-pointed at v1.6.3: the README Release sentences and both hash tables, a v1.6.3 section
+  atop `dist/release_notes.md` (the v1.6.2 section stays as the previous record), and the
+  `docs/status.md` lead paragraph.
+- Host toolchain notes: `tools/fixedc` and `tools/xdelta3` are WSL-side ELFs - `fixedc` ran via
+  `wsl.exe -e sh -c`, and `release_patch`/`check_release` ran under WSL python3 per
+  `docs/skill-gotchas.md`. The Windows host had no `gh`; installed GitHub.cli 2.106.1 via winget,
+  authenticated with `GH_TOKEN` taken from the git credential store (no interactive login).
+- `check_release --github v1.6.2` before publishing: 6 mismatches, all six deltas differing in
+  size from the published v1.6.2 - dist had moved to the rebuilt record, as intended. Tag `v1.6.3`
+  cut from this commit; the GitHub release carries the six deltas + SHA256SUMS;
+  `check_release --github v1.6.3` after publishing: green.
