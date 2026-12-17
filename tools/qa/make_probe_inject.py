@@ -5,7 +5,7 @@ the capturing image's code region, so the shipped hook never runs in that sessio
 (hands-off verification note, findings 2026-12-15). The workaround: restore the
 state first, then patch the hook into guest RAM after the restore - the old code is
 in RAM by then, so the injected bytes are what executes. This script embeds the
-exact bytes `tools/ffwd_skip.py` ships (hook word at ffwd_skip.HOOK, cave code at
+exact bytes `tools/ffwd_skip.py` ships (hook word at ffwd_skip.SITE, cave code at
 ffwd_skip.CAVE) so the probe needs no disc image and no Python at QA time.
 
 Run from the repo root:  python -X utf8 tools/qa/make_probe_inject.py
@@ -18,9 +18,16 @@ import ffwd_skip
 
 HERE = os.path.dirname(__file__)
 
-_hook_word = ffwd_skip._J(0x02, ffwd_skip.CAVE)
+# FFWD_COUNT=1 builds the v17/v20 counter cave (ENT/AMP words at CAVE+96/+100)
+# so a run separates "gate never runs in-episode" from "guards fail at gate time".
+if os.getenv("FFWD_COUNT") == "1":
+    ffwd_skip.COUNT_CHECK = True
+
+_hook_word = ffwd_skip._J(ffwd_skip.CAVE)
 _code = ffwd_skip.assemble_cave()
-assert len(_code) + 12 <= ffwd_skip.CAVE_LEN
+# the counter plan's code fills the span up to CAVE+96; the ENT/AMP words at
+# CAVE+96/+100 are written by the cave code itself, so code must end by +96.
+assert len(_code) <= ffwd_skip.CAVE_LEN - 8
 assert len(_code) % 4 == 0, "cave code must be whole words for the injector's byte loop"
 
 LUA = """-- probe_inject.lua: patch the ffwd hook into guest RAM AFTER a save-state restore.
@@ -48,8 +55,9 @@ CHORD = CHORD or tonumber(os.getenv("FFWD_CHORD") or "") or 0
 local done, chord, t0, held = false, false, 0, false
 L.on_frame(function(f)
   if f % 20 == 0 then
-    L.log(string.format("f%d state=%04x clk=%08x gate=%08x padw=%04x",
-      f, rd(STATE) & 0xFFFF, rd(CLK), rd(HOOK), rd(0x80062D78)))
+    L.log(string.format("f%d state=%04x clk=%08x gate=%08x padw=%04x ent=%08x amp=%08x",
+      f, rd(STATE) & 0xFFFF, rd(CLK), rd(HOOK), rd(0x80062D78),
+      rd(0x800F1EB8), rd(0x800F1EBC)))
   end
   -- freeze window: verdict-route hard-hang sits at f2440 (verdict2); log every
   -- frame 2360..2560 with the cave words and menu/pause so the freeze frame and
@@ -78,62 +86,75 @@ L.on_frame(function(f)
   elseif chord and held and f - t0 > 900 then
     pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
   end
-  -- the state restore lands in RAM a frame or two after the first on_frame: wait
-  -- for the hook site to read non-zero (retail store word, or a hooked word)
-  -- instead of assuming the first frame.
+  -- The state restore lands in RAM a frame or two after the first on_frame, and
+  -- the hook site word only carries meaning once the member loads: pre-load it
+  -- reads whatever the previous scene left (0c02c094 on the disc-3 boot). Wait
+  -- for the retail word or the baked hook word, then act. A build that bakes
+  -- the hook into the disc reloads the site word at every member load, but the
+  -- cave span is not a member, so an injected cave survives: baked site ->
+  -- inject the cave only; retail site -> patch site, delay nop and cave.
   if not done then
-    if f > 300 then
+    if f > 3000 then
       done = true
-      L.log("INJ TIMEOUT: site never left zero")
+      L.log(string.format("INJ TIMEOUT: site=%08x", rd(HOOK)))
       return
     end
     local site = rd(HOOK)
-    if site == 0 then return end
+    if site ~= 0xAC221568 and site ~= {hookwordnum:#x} then return end
     done = true
-    -- cave region must still be zero padding in the restored (older) image
+    -- cave region must still be zero padding in the restored (older) image;
+    -- the counter plan's code fills the span up to +96, so check all 26 words
     local dirty = 0
-    for i = 0, 15 do if rd8(CAVE + i * 4) ~= 0 then dirty = dirty + 1 end end
-    L.log(string.format("INJ f%d site=%08x dirty=%d/16 code=%d", f, site, dirty, {codelen}))
-    if site == 0xAC221568 and dirty == 0 then
+    for i = 0, 25 do if rd8(CAVE + i * 4) ~= 0 then dirty = dirty + 1 end end
+    local patch_site = site == 0xAC221568
+    local want_cave = dirty == 0
+    L.log(string.format("INJ f%d site=%08x dirty=%d/26 code=%d mode=%s",
+      f, site, dirty, {codelen},
+      patch_site and "site+cave" or (want_cave and "cave-only" or "skip")))
+    if patch_site or want_cave then
       if INJECT ~= 0 then
-        -- address-order bytes: the baked cave's RAM image is the module byte
-        -- string verbatim (probe_bytedump, work/qa_hook4_bytedump2), so a wr32
-        -- of the chunk word lands LE-swapped; the injected j then leaps into
-        -- the swapped cave at the first dynarec retranslation of the hook
-        -- block (verdict2 hard hang at f2440, menu state).
+        if want_cave then
+          -- address-order bytes: the baked cave's RAM image is the module byte
+          -- string verbatim (probe_bytedump, work/qa_hook4_bytedump2), so a wr32
+          -- of the chunk word lands LE-swapped; the injected j then leaps into
+          -- the swapped cave at the first dynarec retranslation of the hook
+          -- block (verdict2 hard hang at f2440, menu state).
+          for i = 1, {nwords} do
+            for b = 0, 3 do
+              local p = (i - 1) * 8 + b * 2 + 1
+              wr8(CAVE + (i - 1) * 4 + b, tonumber(CAVE_CODE:sub(p, p + 1), 16))
+            end
+          end
+        end
+        if patch_site then
+          wr32(HOOK, {hookwordnum:#x})
+          -- the shipped patch nops the displaced store's delay slot (the base-
+          -- leaving instruction the cave's $v0 contract replaces); an injected
+          -- hook must nop it too or that instruction runs as the j's delay slot
+          -- and clobbers $v0 before the cave sees it (clk pinned to 0x80050000).
+          wr32(HOOK + 4, 0)
+        end
+      end
+      local bad = 0
+      if want_cave then
         for i = 1, {nwords} do
           for b = 0, 3 do
             local p = (i - 1) * 8 + b * 2 + 1
-            wr8(CAVE + (i - 1) * 4 + b, tonumber(CAVE_CODE:sub(p, p + 1), 16))
-          end
-        end
-        wr32(HOOK, {hookwordnum:#x})
-        -- the shipped patch nops the displaced store's delay slot (the base-
-        -- leaving instruction the cave's $v0 contract replaces); an injected
-        -- hook must nop it too or that instruction runs as the j's delay slot
-        -- and clobbers $v0 before the cave sees it (clk pinned to 0x80050000).
-        wr32(HOOK + 4, 0)
-      end
-      local bad = 0
-      for i = 1, {nwords} do
-        for b = 0, 3 do
-          local p = (i - 1) * 8 + b * 2 + 1
-          if rd8(CAVE + (i - 1) * 4 + b) ~= tonumber(CAVE_CODE:sub(p, p + 1), 16) then
-            bad = bad + 1
+            if rd8(CAVE + (i - 1) * 4 + b) ~= tonumber(CAVE_CODE:sub(p, p + 1), 16) then
+              bad = bad + 1
+            end
           end
         end
       end
       L.log(string.format("INJ done readback=%08x dly=%08x cavebad=%d/%d",
         rd(HOOK), rd(HOOK + 4), bad, {codelen}))
-    else
-      L.log("INJ SKIP: site not retail or cave dirty")
     end
   end
 end)
 """
 
 out = LUA.format(
-    hook=ffwd_skip.HOOK,
+    hook=ffwd_skip.SITE,
     cave=ffwd_skip.CAVE,
     codelen=len(_code),
     nwords=len(_code) // 4,
@@ -144,4 +165,4 @@ out = LUA.format(
 path = os.path.join(HERE, "probe_inject.lua")
 with open(path, "w", encoding="utf-8", newline="\n") as fh:
     fh.write(out)
-print(f"wrote {path}: hook 0x{ffwd_skip.HOOK:08x} -> 0x{ffwd_skip.CAVE:08x}, {len(_code)} code bytes")
+print(f"wrote {path}: hook 0x{ffwd_skip.SITE:08x} -> 0x{ffwd_skip.CAVE:08x}, {len(_code)} code bytes")

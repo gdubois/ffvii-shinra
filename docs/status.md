@@ -1,4 +1,4 @@
-# status - ffvii-shinra (current, 2026-12-16)
+# status - ffvii-shinra (current, 2026-12-17)
 
 **v1.6.3 (2026-12-16): the hook-free rebuild is the published record.** The 2026-12-15 rebuild
 (both sets, hook-free on the v1.6.2 stack) was playtested - cold-boot Wait confirmed, issue 1
@@ -98,9 +98,18 @@ arrived 2026-12-09 (`work/qa_states/save57_fully_prepared.mcd` + state `d3_junon
 battle from it reaches a legitimate limit break, which closed #1's on-screen confirmation (Open
 list below). Hand-off for new points: save in game, drop the file in `work/qa_states/` naming it,
 and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<file>` (a memory
-card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A state older than
-the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
-change (gotchas 2026-12-10).
+  card: `--sav <file.mcd>`); `--state-out DIR` snapshots a run for later replay. A state older than
+  the image it loads carries the old build's pointers - recreate it from a clean boot after any ISO
+  change (gotchas 2026-12-10).
+
+- **Clean boot to menu and into gameplay is scriptable on PCSX-Redux (2026-12-17):**
+  `tools/routes/disc1-title-menu.txt` (wait 5000, circle 300, wait 1200, up 300, wait 300, circle
+  300, wait 4000) skips the endless credits, moves the hand to New Game and confirms with
+  **circle** (START/CROSS are ignored on the menu). Verified `work/qa_route1`: menu f5600, hand on
+  New Game f6900, starfield f7800, prologue Aerith scene f11000, zero human input. This voids the
+  2026-12-16 "menu out of reach" harness gap in the playtest-report item below - the credits are
+  endless but take injected input from past the FF7 logo (~f2500); gotchas 2026-12-17 corrects the
+  "credits input is blind" entry.
 
 - **User playtest report (2026-12-15): three fixes, dispositions below.** (1) ATB Wait "not the
   default at game start": **verdict - session artifact, no code bug.** The patched default writer
@@ -192,6 +201,81 @@ change (gotchas 2026-12-10).
   wrong (bits 16-31, opcode+rt, instead of the 16-bit immediate); fixed and pinned by test.
   Checks: pytest 206 passed (tools + psxkit), ruff clean, mypy tools clean; `gate_caves`
   smoke-tested (idempotent rerun, overlap raise, dirty-span raise).
+- **2026-12-17 (later): the v2 gate hook's site is resident and its cave is census-clean on every
+  disc engine; the census caught its own endian blind spot.** Session 11 re-verified the BATTLE.X
+  episode gate `0x800A1158` word-for-word against the mid-episode RAM dump
+  (`work/qa_hook4_epdump/ram_dump.bin`): the gate is a resident, per-frame, in-episode call site
+  (episode-mode halfword `0x8009C560` reads 2), so the v2 hook - test build only, the shipped
+  sets stay hook-free - replaces its prologue pair with `j CAVE` + nop, and the cave adds K=2 to
+  the cutscene clock `0x80051568` per gate tick while L2+R2 is held and the beat state `0x80095DD4`
+  reads 2: the CLOCKAMP lever session 10 validated by direct poke. The census then caught two
+  defects in the old selection: the cave head `0x800D152C` is live code (two `jal 0x800D1530`
+  target run+4), and `gate_caves` validated spans with `endian="big"` while these file images
+  carry words little-endian per word - the big-endian decode saw a non-`jal` opcode and passed the
+  invalid cave. Fixed to `endian="little"` and pinned by test; the cave moved to `0x800D1D2C`
+  (census clean on all three engines incl. the +/-128 guard window), `cave_map.json` regenerated,
+  `tools/qa/probe_gatehook.lua` updated. Open: write-zero screening of the span per build before
+  shipping, the v2 episode QA (chord hold -> amplified clk), and DuckStation - the ship target.
+  Checks: pytest 214 passed (tools + psxkit), ruff clean, mypy tools clean.
+- **2026-12-17 (Session 12): the cave moved to `0x800F1E78`, and the PCSX-Redux harness closes -
+  the playtest set rides DuckStation.** The `0x800D1D2C` span fails at runtime: the hook-free
+  episode dumps (`work/qa_reldump`, frames 2000/3000/5000) show the game writing its own data
+  into it (48 of 64 bytes nonzero at f2000), so every hooked shape froze on corrupted code
+  (qa_gate_v12-v16 bisect: cave-only with the site untouched also froze). The new span, engine
+  offset `0x51E78` (guest `0x800F1E78`), is zero in the engine image and in all three hook-free
+  dumps and census-clean. Harness closures, all 2026-12-17: credits input is blind on
+  PCSX-Redux (pad word `0x80062D78` reads 0 through 6-frame taps and 380-frame near-continuous
+  holds while the clock ticks +1/frame - `qa_credits_pad`, `qa_credits_hold`; DuckStation honors
+  the gamepad START skip, so it is an emulator-side asymmetry), which closes the clean-boot
+  capture chain here; stale state-in is garbage on every current repack (`d3_junon` on
+  hooktest10/16 Disc 3: state word `2492`, clk frozen - states carry the capturing build's code
+  and pack layout); and the build-shape audit voids hooktest17/20 runs (guard-first old cave -
+  only hooktest10/16 carry the current 64-byte replay-first plan; match disc bytes to the module
+  before trusting a run). Playtest set built: `work/duckqa_ffwd` (3 discs, "+ ffwd-skip test"
+  stem), hook bytes verified in all three (site `j 0x800F1E78` + nop, cave == `assemble_cave()`).
+  The ship-target proof is the DuckStation playtest: limit break and summon, L2+R2 held vs not;
+  the hook stays out of the ship pipeline until that verdict. Checks before these doc edits:
+  pytest 221 passed (tools + psxkit), ruff clean, mypy tools clean.
+- **2026-12-17 (Session 13): per-build capture confirms the hook survives restore; the legit
+  cinematic is still out of harness reach - menu, confirm and charge facts; saved zones are
+  encounter-less.** Self-restore runs (state captured FROM the build under test, then restored on
+  that same build): set A clean (`work/qa_selfrest_cap` -> `qa_selfrest_run`) and hook build clean
+  (`qa_hookcap2` -> `qa_hookrest`) - 150 log lines, clock +1/frame, no hang; the session-6
+  restore-hang class is fully explained as stale-state-on-rebuilt-image. The chord retest on a
+  self-captured mid-episode state (`qa_hookamp`, L2+R2 held) shows no amplification but its
+  post-restore shot is the results window, not the limit cinematic - wrong class, not a
+  refutation. Opening-battle menu facts (`qa_limtrig2/3`, `qa_diag`, `qa_charge4`): natural rows
+  Attack/Magic/Item with the cursor on Attack, no Limit row at bar 0x7A = 122/255 (limitforce
+  run12 saw the row at 0xFE, so the entry gate is in (122, 254]); confirm is circle (an 8000-frame
+  cross mash parked the menu); the limit bar is party-struct +0x0F and charges +8 per opening
+  battle once attacks are circle-confirmed (7A -> 82, `qa_charge4` END f19659). The saved zones
+  cannot feed a legit cinematic: `d3_junon_hook2` and `d1_after_open` are encounter-less (30k/43k
+  frames of four-direction walking, zero encounters, input verified live by `qa_move`), and a
+  pre-hook state erases the hook on restore. Doors left: DuckStation playtest (ship target), a
+  user save from an encounter-zone battle with a high limit bar, or an RE pass over the
+  BATTLE.X gate/charge code. Findings Session 13.
+- **2026-12-17 (Session 14): counters prove the gate hook inert in the cinematic; the clock-race
+  lever is dead on every resident site.** `tools/qa/probe_limcin.lua` pokes the party limit bars to
+  0xFF at the first battle frame (the menu builder reads the bar from RAM every frame), reaches the
+  LIMIT row at boot-start, circle-confirms Braver and holds L2+R2 through a 4000-frame cinematic
+  (`st=2 ep=2` held the whole window - the limit class, unlike session 13's results class). On the
+  count-diagnostic build the gate-entry counter reads 100 at the confirm and never moves again:
+  `0x800A1158` is called ~100 beat-driven times around episode setup and zero times while the
+  cutscene plays. The v2 shape is closed as inert, not unproven. With v1 (dispatcher store, traced
+  never executing) and the clock writer (store census empty, DMA/scratch alias suspected) also
+  dead, the clock-race family of levers is closed; the one named resident site left to measure is
+  the beat/callback machine `0x8001155C` (session 5) as a beat-repetition hook. Findings Session 14.
+- **2026-12-17 (Session 15): the last two resident doors close without a build; the pacer is
+  outside harness reach.** Script-VM pump A/B (`tools/qa/probe_wcamp.lua`, route
+  `tools/routes/limcin_wcamp.txt`): zeroing the wait counter every frame inside the cinematic
+  window is behaviour-identical to control - the slot-0 cursor is frozen at `0x00C` on this
+  episode class, so the script VM is not the pacer. st-word poke (`tools/qa/probe_stpoke.lua`):
+  forcing `0x80095DD4` to 0 mid-cinematic holds with zero reaction across words and screen - the
+  beat/callback machine `0x8001155C` does not tick in-episode, closing session 14's counter-build
+  door by poke instead of a build. Scratchpad/IRAM census attempt: PCSX-Redux Lua cannot read
+  scratch (main RAM only), so that door needs state-format RE or a DuckStation debugger. Every
+  named resident lever is now closed by evidence; feature #2 stays open (never-shelve) with the
+  remaining doors named in handoff §10. Findings Session 15.
 - **USER RULING (2026-12-14): the animation speed-up / skip (feature #2) is NEVER shelved.** Every
   "shelve / closed for good" disposition in these bullets is overridden: the RAM-lever evidence
   stands, but the feature stays active and the §7 code-hook path (handoff) is greenlit, with

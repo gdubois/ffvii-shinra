@@ -46,6 +46,12 @@ MEMBERDIR = (
 )
 FFWD_AMP = "--ffwd-amp" in sys.argv
 FFWD_SKIP = "--ffwd-skip" in sys.argv
+# QA control shape: write the cave span but leave the site retail (never executed).
+FFWD_CAVE_ONLY = "--ffwd-skip-cave-only" in sys.argv
+FFWD_SKIP_NOPAD = "--ffwd-skip-nopad" in sys.argv
+FFWD_SKIP_PURE = "--ffwd-skip-pure" in sys.argv  # v8 diagnostic: replay-only cave
+FFWD_SKIP_MIN = "--ffwd-skip-min" in sys.argv  # v9 diagnostic: nop-only cave
+FFWD_SKIP_COUNT = "--ffwd-skip-count" in sys.argv  # v17 diagnostic: gate-entry counter
 # Cave map file (psxkit.cave): records which patch's function lives at which
 # address of which module image; the build gate below repopulates it per run.
 CAVE_MAP_FILE = os.path.abspath(
@@ -71,23 +77,32 @@ def write_bytes(path: str, data: bytes) -> None:
         f.write(data)
 
 
-def gate_caves(exe_key: str, exe: bytes, claims: list[tuple[str, int, int]]) -> None:
+def gate_caves(
+    exe_key: str, exe: bytes, claims: list[tuple[str, int, int]], base: int
+) -> None:
     """Register every hook cave in the map file and validate it against the exe.
+
+    Call this on the PRE-patch image: the cave must still be clean zero
+    padding with no references before the hook writes into it.
 
     Args:
         exe_key: cave-map key for this module image.
-        exe: patched exe bytes about to be written.
-        claims: (patch name, cave start, cave length) per active hook.
+        exe: unpatched exe bytes about to be patched.
+        claims: (patch name, cave start, cave length) per active hook; the
+            cave starts are guest addresses inside ``exe``.
+        base: guest address of ``exe[0]``.
 
     Raises:
         cave.CaveError: a claim overlaps another, leaves the image, or the
             span is not clean zero padding free of references.
     """
-    span = ffwd_skip.TEXT - ffwd_skip.HEADER
-    cmap = cave.CaveMap(span, span + len(exe))
+    cmap = cave.CaveMap(base, base + len(exe))
     for name, start, size in claims:
         cmap.allocate(name, start, size)
-        report = cave.validate(exe, start, size, base=span, endian="big")
+        # Module/EXE images are little-endian per word (psxkit.cave); a
+        # big-endian decode misses LE references and waves invalid caves
+        # through the census.
+        report = cave.validate(exe, start, size, base=base, endian="little")
         if not report.ok:
             raise cave.CaveError(
                 f"{name} cave {start:#010x}+{size}: all_zero={report.all_zero} "
@@ -169,14 +184,33 @@ if __name__ == "__main__":
         # at 0x3870, and the limits/counters pause rewrite at 0x32C0 (each asserts the
         # retail base). The shelved hook is tools/ffwd_port.py's edit 5 (a BATTLE.X
         # patch at 0x3934): its tick pump was never cleanly observed on hardware
-        # (history 2026-12-10) and the build does not apply it. tools/ffwd_skip.py's
-        # edit 7 (boot-exe dispatcher cave at 0x8003D854, L2+R2 hold-to-accelerate)
-        # was pulled from the pipeline on 2026-12-15: the cave hangs PCSX-Redux on a
-        # mid-episode state restore and its amplification was never observed
-        # end-to-end (docs/ffwd-re-findings.md, "Hook safety closure"). The CTBplus
-        # whole-module merge stays retired: it black-stalls at the first battle load on
-        # SAC's battle assets and never loaded in the shipped images (history 2026-12-08).
+        # (history 2026-12-10) and the build does not apply it. --ffwd-skip applies
+        # edit 7 v2 (tools/ffwd_skip.py): the L2+R2 hold-to-accelerate amplifier on
+        # the BATTLE.X episode gate at 0x800A1158. --ffwd-skip-nopad drops the
+        # chord gate (v5 isolation diagnostic: gate-fire vs the pad word's value
+        # at gate time, work/qa_gate_v4/v5). Test-build only until the episode
+        # QA validates it; the earlier boot-exe dispatcher shape (0x8003D854) was
+        # pulled 2026-12-15 after hanging PCSX-Redux on a mid-episode state restore
+        # (docs/ffwd-re-findings.md, "Hook safety closure"). The CTBplus whole-module
+        # merge stays retired: it black-stalls at the first battle load on SAC's
+        # battle assets and never loaded in the shipped images (history 2026-12-08).
         merged = atb_port.patch_engine(sac)
+        if FFWD_SKIP:
+            if FFWD_SKIP_PURE:
+                ffwd_skip.PURE_CHECK = True  # v8 isolation diagnostic
+            if FFWD_SKIP_MIN:
+                ffwd_skip.MIN_CHECK = True  # v9 isolation diagnostic
+            if FFWD_SKIP_COUNT:
+                ffwd_skip.COUNT_CHECK = True  # v17 isolation diagnostic
+            if FFWD_SKIP_NOPAD:
+                ffwd_skip.PAD_CHECK = False  # v5 isolation diagnostic
+            gate_caves(
+                f"d{disc}:BATTLE/BATTLE.X",
+                merged,
+                [(ffwd_skip.__name__, ffwd_skip.CAVE, ffwd_skip.CAVE_LEN)],
+                base=ffwd_skip.BASE,
+            )
+            merged = ffwd_skip.patch_engine(merged, site=not FFWD_CAVE_ONLY)
         mod_out = codecs.write_container(merged, 0x741D8, level=9)
         print(
             f"d{disc}: BATTLE.X {len(mod_out)} B, engine sha1 "
@@ -201,16 +235,13 @@ if __name__ == "__main__":
         exe_name = os.path.basename(exe_in)
         exe_out = cfgwait.patch(read_bytes(exe_in))
         if FFWD_AMP:
+            gate_caves(
+                f"d{disc}:{exe_name}",
+                exe_out,
+                [(ffwd_amp.__name__, ffwd_amp.CAVE, ffwd_amp.CAVE_LEN)],
+                base=ffwd_amp.TEXT - ffwd_amp.HEADER,
+            )
             exe_out = ffwd_amp.patch_exe(exe_out)
-        if FFWD_SKIP:
-            exe_out = ffwd_skip.patch_exe(exe_out)
-        if FFWD_AMP or FFWD_SKIP:
-            claims: list[tuple[str, int, int]] = []
-            if FFWD_AMP:
-                claims.append((ffwd_amp.__name__, ffwd_amp.CAVE, ffwd_amp.CAVE_LEN))
-            if FFWD_SKIP:
-                claims.append((ffwd_skip.__name__, ffwd_skip.CAVE, ffwd_skip.CAVE_LEN))
-            gate_caves(f"d{disc}:{exe_name}", exe_out, claims)
         write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
             os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)
@@ -233,6 +264,7 @@ if __name__ == "__main__":
             + ("" if CAP == 9999 else f" + damage cap {CAP}")
             + (" + ffwd-amp scratch" if FFWD_AMP else "")
             + (" + ffwd-skip test" if FFWD_SKIP else "")
+            + (" + ffwd-skip cave-only" if FFWD_CAVE_ONLY else "")
             + f")[Disc {disc}]"
         )
         outpath = os.path.join(OUTDIR, stem + ".bin")

@@ -2331,3 +2331,240 @@ nothing in-episode. The feature stays open under the never-shelve ruling. Next d
 episode clk writer via DMA/scratch tracing or a watchpoint in a mode that reaches the episode;
 (b) re-verify the gate fn address on a live build before any condition patch; (c) DuckStation
 playtest of the baked shape (the ship target).
+
+## Session 11 (2026-12-17): the v2 gate hook - residency confirmed against the mid-episode dump; the census endian blind spot; the cave moved to 0x800D1D2C
+
+**1. Gate residency re-verified (session 11; the continuation re-checked).** The doubt session 10
+left open - the `0x800A1158` gate fn "residency disagrees with Session 3's record - re-verify
+before patching" - is resolved: the words at `0x800A1158` in `work/qa_hook4_epdump/ram_dump.bin`
+(raw 2 MB from `0x80000000`) are byte-identical to the engine file over the whole gate range,
+prologue included, and the episode-mode halfword `0x8009C560` reads 2 mid-episode - the arm under
+which the EXE dispatch loop calls the gate every frame (session 3 leg 1, session 10 item 6). The
+gate is therefore a resident, per-frame, in-episode hook site. The continuation re-checked the
+prologue words against dump and engine and fixed the docstring's `0x1164` transcription:
+`0xAFFB0034` -> `0xAFBF0034` (`sw $ra, 0x34($sp)`); dump and engine agree on `0xAFBF0034`.
+
+**2. v2 hook shape (test build only).** Site: the gate prologue's first two instructions
+(`0x800A1158 addiu $sp,-0x38` = `0x27BDFFC8` / `0x800A115C sw $s0,0x10($sp)` = `0xAFB00010`,
+both LE in these file images) become `j CAVE` + nop - the delay slot must not run the store
+against the unadjusted frame. The cave replays both in order, touches only volatiles
+(`$at/$v0/$v1`) and never writes the stack past the replayed pair, and resumes at `0x800A1160`.
+Body: read the pad decoded halfword `0x80062D78` (active high), mask L2|R2 (`0x0003`), bail to
+retail unless the chord is fully held; read the beat-machine state `0x80095DD4`, bail unless 2
+(episode); then `lw`/`addiu`/`sw` the cutscene clock `0x80051568` with +K (K=2) per gate tick -
+the CLOCKAMP lever session 10 validated by direct poke (K=2 triples the clock-driven fraction,
+victory frames byte-identical). `patch_engine` asserts the retail pair at the site and a zero
+cave span; `site=False` writes the cave only - the QA control shape separating a cave-clobber
+stall from a cave-execution stall.
+
+**3. The census endian blind spot (found and proven in the continuation).** `tools/sac_atb.py`
+`gate_caves` called `psxkit.cave.validate` with `endian="big"`, but these module/EXE file images
+carry instruction words little-endian per word. The old cave head - the 4100-byte zero run at
+engine offset `0x3152C` (guest `0x800D152C`) - is live code: two `jal 0x800D1530` (bytes
+`4c45030c`) at `0x800D0B60` and `0x800D0C98` target run+4, inside a head cave. Little-endian
+decode: op 3, `jal`, 2 references, `validate` rejects. Big-endian decode of the same bytes:
+op 19, not `jal`, invisible - the census saw zero references and passed the invalid cave. Proof
+run: same image, head little -> refs=2 ok=False; head big -> refs=0 ok=True; identical on all
+three disc engines. Fix: `gate_caves` -> `endian="little"`; `psxkit/psxkit/cave.py` docstrings
+corrected; pinned by `test_gate_caves_rejects_a_little_endian_jump_into_the_cave_span` (synthetic
+LE image, `jal` into the span; under endian="big" its bytes decode to opcode 0 and the census
+sees nothing), plus two map-registry tests formalizing the cave-tool smoke tests.
+
+**4. New cave `0x800D1D2C`.** Engine offset `0x31D2C`, inside the same 4100-byte zero run. Census
+clean on all three disc engines: zero references including the +/-128-byte guard window scan;
+span all-zero. `patch_engine` verified: site `j` -> `0x800D1D2C`, `site+4` nop, cave[0] replays
+the prologue pair, engine length unchanged (342188). `cave_map.json` regenerated via `gate_caves`:
+three keys, `ffwd_skip` start `0x800d1d2c`. `tools/qa/probe_gatehook.lua` `CAVE_LO` updated to
+match.
+
+**5. Verdict.** Residency confirmed against the mid-episode dump; the hook shape is census-clean
+and patch-verified. v2 stays test-build only: the episode QA (chord hold -> amplified clk on a
+live episode) has not been run against v2, write-zero screening of the span is a per-build gate
+before shipping (the run is inside BATTLE.X's own image), and DuckStation - the ship target - is
+untested. Checks: pytest 214 passed (tools + psxkit), ruff clean, mypy tools clean (63 source
+files).
+
+## Session 12 (2026-12-17): the PCSX-Redux harness closes - credits input is blind, stale states are garbage on current repacks, the build-shape audit voids hooktest17/20; the playtest set rides DuckStation
+
+**1. Credits input is blind on PCSX-Redux - the clean-boot capture chain is closed on this
+emulator.** Three scripted-input configurations against clean boots of `work/duckqa_ffwd` Disc 1:
+(a) 6-frame up/start taps every 400 frames from f208000, 180 presses (`qa_gatehook_boot2`: menu
+`cef0`/mode 2 through f279900, no EP); (b) mid-hold pad-word logging over 200 taps from f20000
+(`qa_credits_pad`): word `0x80062D78` reads `00000000` through every hold - the injected override
+is invisible in the credits scene, the game never sees a press to ignore; (c) 380-frame
+near-continuous START holds, ~150 of them (`qa_credits_hold`): menu stays `cef0`, mode `afac`,
+through f80000. The clock word advances at exactly +1/frame the whole time (f1500 `000436` ->
+f60000 `000e8ba`): the scene runs, the input path does not reach it. With the 2026-12-15 cross
+mash (status), no input shape reaches the credits scene on PCSX-Redux, while DuckStation honors
+the user's gamepad START skip (user playtest) - an emulator-side input asymmetry, not a game
+fact. Screenshots confirm the movie itself plays normally on PCSX-Redux (logo on screen at
+f10000, `qa_credits_diag`), so this is not a stalled movie.
+
+**2. Stale state-in is garbage on every current repack.** `d3_junon.state` on `work/hooktest10`
+and `work/hooktest16` Disc 3 (`qa_gatehook_si0`, `qa_gatehook_si16`): state word `2492` at f120,
+then 348 samples of `0000`, clk frozen, no EP. The state carries the capturing build's code and
+disc layout; current repacks shift member offsets (the pack writes names - a longer stem moves
+every file behind it), so restored RAM code matches nothing the rebuilt image expects. Every
+state-in episode measurement on a current build is void - including the 2026-12-15
+`qa_chord_held`/`qa_chord_ctrl` retest, which the status already downgraded to hook-free
+controls.
+
+**3. Build-shape audit: which hooktest carries the current cave.** Decompress `BATTLE/BATTLE.X`
+from each built bin (`psxkit.iso.listing` + `read_file`, gunzip the 8-byte-header member) and
+compare the engine-offset `0x51E78` span against `ffwd_skip.assemble_cave()` (64 bytes):
+`hooktest10`/`hooktest16` match (site `9ec70308` = `j 0x800F1E78`, cave == current);
+`hooktest17`/`hooktest20` carry the guard-first old plan (cave head `0f80013c` = `lui at,0x800a`).
+The `qa_gatehook_boot2` trajectory run rode hooktest20 - the wrong shape - and is void. Rule:
+before trusting any hooktest run, match its disc bytes to the module that produced it.
+
+**4. GV span polling during credits is meaningless.** BATTLE.X loads per scene: before any
+battle, `0x800F1E78` holds another module's bytes (`cc0220ed`/`62f014ba` observed through
+credits), not cave corruption. Span residency is only meaningful in-battle.
+
+**5. probe_capture.lua fixes (2026-12-17).** The battle gate needs menu word 0 (the title-menu
+context also reports mode 2 with menu `4444`; a false BATTLE at f301 led to a mid-boot
+`save_state` and the `0xC0000005` crash); the EP gate needs mode==2; the NAV cycle presses
+up-then-start with `NAVHOLD` (default 6; 380 = near-continuous; the 6-frame tap overlapped the
+START slot at long holds until the cycle became `hold+400`); mid-hold `PAD` word logging tells
+an unseen press from a no-effect one.
+
+**6. Verdict and next.** The hook stays out of the ship pipeline. Playtest set built:
+`work/duckqa_ffwd` (3 discs, stem "+ ffwd-skip test"), hook bytes verified in all three (site
+`j 0x800F1E78` + `site+4` nop, cave == `assemble_cave()`). The ship-target proof is a
+DuckStation playtest - limit break and summon, L2+R2 held vs not - because the credits skip and
+the playtest both live in the user's environment. Checks before these doc edits: pytest 221
+passed (tools + psxkit), ruff clean, mypy tools clean.
+
+## Session 13 (2026-12-17): per-build capture voids session 6's restore-hang; the hook is safe again
+## but the chord never met a real cinematic; menu, confirm and charge facts; the saved zones are
+## encounter-less
+Harness: `tools/qa/probe_epcapture.lua` (save a mid-episode state FROM the build under test,
+first frame the episode word 0x80095DD4 reads 4 in a 18000-26000 window), `probe_epwatch.lua`
+(post-restore watch, 1500 frames), `probe_epamp.lua` (chord held on a restored episode),
+`probe_limtrig.lua` (boot-start legit trigger: wait -> fight mash -> menu nav -> chord),
+`probe_limitstate.lua` (party-struct limit words: forced vs earned).
+
+**1. Session 6's "every clock-preserving shape hangs a mid-episode restore" is void.** Its state
+was captured on build X and restored on build Y; a PCSX-Redux state carries the 2 MB of RAM
+including the loaded EXE text, so every Y-run executed X's cave bytes and the shape bisect
+measured nothing. Per-build capture kills the confound: set A self-restore
+(`qa_selfrest_cap` -> `qa_selfrest_run`) and hook-build self-restore (`qa_hookcap2` ->
+`qa_hookrest`) both run clean - 150 log lines, clock +1/frame retail pace, episode word and mode
+transition normally, no hang in either. The load-free store shape of session 8 survives restore;
+the session-6 hang class was stale-state-on-rebuilt-image (the 2026-12-10 gotcha), not the cave.
+
+**2. The chord is still inert where it was tested - but never in a real cinematic.**
+`qa_hookamp` (hook build, self-captured mid-episode state, L2+R2 held f50-f1200): clock +1/frame,
+no amplification. The shot at post-restore +500 (`qa_hookrest/post_restore_500.png`) is the
+**results window** ("Earned EHP and AP"), not the limit cinematic: the route_ext episode word 4
+at ~f21567 is the battle-end results episode. Wrong class, not a refutation of the hook.
+
+**3. Command-menu facts (opening battle, hook build, `qa_limtrig2/3`, `qa_diag`, `qa_charge4`).**
+Natural menu rows are Attack/Magic/Item with the cursor resting on Attack - no Limit row at bar
+0x7A = 122/255 (`menu_settled.png`); limitforce run12 saw the row at 0xFE, so the entry gate lies
+in (122, 254]. The confirm button is **circle**: a cross mash left the menu word 0001 parked for
+8000 frames (`qa_diag`) because cross is not confirm in the command menu. The limit bar is the
+party-struct +0x0F byte (display matches) and charges **+8 per opening battle** once attacks are
+circle-confirmed (7A -> 82, `qa_charge4` END f19659); a mash that stops at menu open stalls the
+battle because an open menu waits for input by design.
+
+**4. The saved states cannot feed the harness a legit cinematic.** `d3_limit_mid` reads bar=FF +
+ent=FF: forced-state artifact class (limitforce run6/8), triggering it reproduces the orphan
+window, not a cinematic. `d3_junon_hook2` (coastal, rocket-town-like) and `d1_after_open` are
+**encounter-less zones**: 30k and 43k frames of four-direction walking produced zero encounters
+(`qa_limtrig`, `qa_charge5`); input was verified live first (`qa_move`: the party walks). A
+pre-hook state (`d3_junon`, `d3_battle`) cannot test the hook at all: restoring it overwrites the
+EXE text in RAM and erases the hook - hook tests must boot-start on the hook build.
+
+**5. Verdict.** Safety: the shipped load-free shape survives its own mid-episode restore on
+PCSX-Redux (session 6 closed as confound). Function: the chord has still never amplified a real
+limit/summon cinematic, and the harness cannot reach one: the entry gate needs a bar above 122,
+charging is +8/battle, and every saved zone is encounter-less. The doors left are the session-12
+one (DuckStation playtest in the user's environment) plus either a user save from a mid-battle
+state in an encounter zone with a high limit bar, or an RE pass over the BATTLE.X gate/charge
+code. The hook stays out of the ship pipeline.
+
+## Session 14 (2026-12-17): the gate hook is proven inert by counters - the gate function runs ~100
+## beat-driven calls around episode setup and ZERO during the cinematic; the clock-race lever is
+## dead on every resident site
+Harness: `tools/qa/probe_limcin.lua` (fork of probe_limtrig: party limit bars poked to 0xFF at
+the first battle frame - a data poke the menu builder reads from RAM every frame, proven visible
+by limitforce run5/12 - so the LIMIT row is reachable without an encounter farm; after the
+Braver confirm the chord is held f1000..2999 of a 4000-frame window with the beat word,
+episode-mode halfword, decoded pad word and clock logged every 10 frames), run on the count
+diagnostic build (`tools/sac_atb.py --ffwd-skip --ffwd-skip-count`, `work/hookcnt`; counters at
+CAVE+96/CAVE+100 inside the dead gap).
+
+**1. The limit episode class is reachable in-harness and its words are known.** Boot-start
+opening battle, poked bar, circle-confirm Braver: `CONF f18766 st=0002 ep=0002` and both words
+hold through a 4000-frame cinematic (`work/qa_limcin1/2`). The v2 cave's guards match this
+class (episode-mode halfword == 2, pad&3 == 3 while the chord is held: `pad=00030003`). The
+results-class episode of session 13 (`st=4`, `ep=1`) is a different class, which is why the
+earlier chord tests read inert.
+
+**2. Counters settle the v2 question.** `ENT` (gate entries) reads 0x64 = 100 at the confirm
+and stays 100 for the entire cinematic; `AMP` (calls past both guards) never moves. The gate
+function `0x800A1158` is called ~100 times in ~875 frames around episode setup (v19's
+"beat-driven, not per-frame", re-confirmed on the current shape) and not once while the
+cutscene plays - with `ep=2` held the whole time. The hook cannot pace what it never runs in.
+The clock slope is +1/frame in every chord window of the run.
+
+**3. The clock-race lever is now dead on every resident candidate.** v1 (boot-EXE dispatcher
+store `0x8003D854`): traced never executing during the episode (session 10). v2 (gate
+prologue `0x800A1158`): counters prove zero calls in-episode (this session). The cutscene clock
+`0x80051568` writer itself: full-RAM store census empty, DMA/scratch alias suspected
+(session 10). No resident code site runs per frame during a cutscene that has been found yet;
+the pacer lives outside the resident image.
+
+**4. Next RE target, named by elimination.** The beat/callback machine is the only resident
+structure known to run around episodes: callback `0x8001155C` (5-state phase machine reading
+`0x80095DD4`, jump-table dispatch, one handler calling BATTLE.X `0x800D8D78`; session 5). If a
+handler or the machine itself ticks per frame during the cinematic, hooking it (EXE image,
+different cave span) doubles the beat rate - a speed-up by repetition rather than a clock race.
+Whether it ticks in-episode is unmeasured: the interpreter's cutscene frames cost tens of
+seconds each (session 6 harness limit), so the measurement needs a resident-side counter (the
+ENT pattern above) in the callback, not a watchpoint.
+
+**5. Verdict.** The hook stays out of the ship pipeline; the v2 gate shape is closed as inert
+(counters, this session), not merely unproven. Feature #2 stays open under the never-shelve
+ruling; the clock-race family of levers is closed, and the beat-repetition family is the only
+shape with a named resident site left to measure. Checks before these doc edits: pytest 221
+passed, ruff clean, mypy tools clean.
+
+## Session 15 (2026-12-17): the last two resident doors close without a build - script-VM pump inert, st-poke silent
+
+Recipe: `tools/routes/limcin_wcamp.txt` (235 steps, disc-1 menu -> opening battle, probe takes
+over at f17000) with `tools/qa/probe_wcamp.lua`: three script-VM slots (cursor+counter halfwords
+at `0x8015184C`, stride 4) plus st/ep/clk logged every 10 frames over a 4000-frame window past
+the Braver confirm.
+
+**1. Control: the script VM is frozen on this class.** Slot-0 cursor pinned at `0x00C`, wc=0,
+st=2/ep=2 held, clk +1/frame for the whole window; no RESET/END. The `0x0c->0x5d` climb
+`qa_ffwd_script` observed is a different recipe/episode (field mine), not the opening-battle
+limit class.
+
+**2. Pump arm inert.** `PUMP=1` zeros the wait counter (`0x8015184E`) every frame inside the code
+window: behaviour byte-identical to control (cursor frozen, no early end, same clk slope). The VM
+is not pacing this episode class; the wait-counter lever is dead here.
+
+**3. st-poke closes the beat machine without a build.** `tools/qa/probe_stpoke.lua` writes 0 to
+the beat state word `0x80095DD4` at f19550 (mid-cinematic), frame-exact for 120 frames then every
+10: the poke holds (no per-frame writer to st), ep stays 0002, clk slope unchanged, no RESET/END,
+no word or visual reaction. The callback machine `0x8001155C` reads st every tick (session 5); a
+held st=0 with zero reaction means it does not tick in-episode in any way that matters. Session
+14's planned EXE-image ENT-counter build is therefore not needed: the door closes by poke.
+
+**4. Scratchpad/IRAM census is harness-unreachable.** `tools/qa/probe_spdump.lua` tried to read
+`0x1F800000`/`0x1F801000` mid-cinematic through the emulator API: PCSX-Redux Lua exposes main
+RAM only (`getMemPtr` 2 MB; no scratchpad reader - `readMemory` returns nil). The only remaining
+route to scratch-resident code is save-state blob parsing (format RE) or a DuckStation-side
+debugger. Door stays open, not walkable from this harness.
+
+**5. Verdict.** Every resident lever named so far is now closed by evidence: dispatcher store
+(traced inert, s10), gate prologue (counters inert, s14), clock-writer store census (empty, s10),
+script VM (pump inert, s15), beat/callback machine (poke silent, s15). The cutscene-clock pacer
+lives outside every image and census the harness can reach. Feature #2 stays open under the
+never-shelve ruling; remaining doors: DuckStation-side watchpoint RE on `0x80051568` in-episode
+(the ship target; manual or debugger automation), PCSX-Redux state-format RE for a scratchpad
+census, or new RE findings. No shipped-code change this session: diagnostics, routes and docs
+only.

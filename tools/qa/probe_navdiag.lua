@@ -23,6 +23,7 @@ L.on_frame(function(f)
     if f == tonumber(fs) then
       pressed = B[btn:upper()]
       until_f = f + 6
+      pad.setOverride(pressed)
     end
   end
 end)

@@ -1,118 +1,78 @@
-"""Edit 7 - the L2+R2 hold-to-accelerate hook, cutscene clock amplification.
+"""Edit 7 v2 - the L2+R2 hold-to-accelerate hook, on the BATTLE.X episode gate.
 
-PULLED FROM THE SHIP PIPELINE 2026-12-15 (sac_atb.py no longer calls patch_exe,
-verify_final no longer pins it): a 12-variant bisect on PCSX-Redux showed every
-cave shape that preserves the dispatcher's clock semantics hangs the game within
-a frame of a mid-episode state restore, and the amplification was never observed
-end-to-end through the code path (the 2026-12-15 chord QA image carried no hook).
-The clock lever itself is proven by direct poke (work/qa_clkamp_*: K=2 triples
-the clock-gated fraction). Module and unit tests stay in tree as the record and
-as the source of the QA probe bytes; see docs/ffwd-re-findings.md
-("Hook safety closure").
+The amplifier adds K extra counts to the cutscene clock word 0x80051568 per
+frame while L2+R2 are held during an episode (emode 0002 at the gate; the
+beat-machine state reads 0 there - handler 0x800140F4 clears it pre-call). The
+mechanism was validated externally by the CLOCKAMP data-poke test
+(work/qa_clkamp_ctrl/_k2/_k6, 2026-12-17 measured): racing the clock word
+shortens the limit episode from f~4800 to f~4424 (K=2), saturating at K=6.
 
-Holding L2+R2 while a beat-machine episode runs accelerates it: a `j` over the
-dispatcher's clock store (boot EXE 0x8003D854, `sw $v0, 0x1568($at)`) jumps to
-a cave in the EXE's zero padding at 0x80062390 that, while both triggers
-are held AND the beat machine is live (state word 0x80095DD4 nonzero),
-adds K=2 to the clock value on top of the body's own +1 before the store. The
-episode's clock-gated waits then expire in (N/(K+1)) frames instead of N.
-The gate keeps amplification episode-only; the chord itself is read from the
-game's own pad-state RAM word, so the cave never touches SIO0 at all (see
-below): the dispatcher ticks every frame during the opening movie/credits,
-and the bit-bang this replaced raced the game's own per-frame pad read
-(2026-12-15 DuckStation report: no inputs register).
+Site (v1, 2026-12-15, PULLED): the boot-exe dispatcher store 0x8003D854.
+Session 10 proved the dispatcher store never executes during an episode
+(chord-hold, no-chord and control arms share an identical episode clk rate,
+work/qa_hook4_chord/_injfix/_injfixctrl), so a hook there paces nothing: the
+shipped shape was inert. Session 11 (2026-12-17) re-verified residency from
+the existing mid-episode RAM dump instead of burning an emulator session:
+the words at 0x800A1158 in work/qa_hook4_epdump/ram_dump.bin are byte-identical
+to the engine file over the whole gate range, prologue included (0x27BDFFC8 /
+0xAFBF0034 at 0x1158/0x1164 - session 3's record), and the episode-mode
+halfword 0x8009C560 reads 2 mid-episode, the arm under which the EXE dispatch
+loop calls the gate 0x800A1158 every frame (session 3 leg 1, session 10 item 6).
+The gate is therefore a resident, per-frame, in-episode hook site; the clock
+race it hosts is the validated CLOCKAMP lever.
 
-Why the store site and not the dispatcher entry (tools/ffwd_amp.py, shelved
-2026-12-14): that hook re-ran the whole dispatcher body AMPLIFY times per
-tick, scaling the callback fanout and the display rebuild along with the
-clock. The 2026-12-15 QA pair (work/qa_clkamp_ctrl vs work/qa_clkamp_k2,
-probe_ffwd_clockamp.lua poking the clock word instead of patching code) showed
-what actually scales: the post-hit/victory sequence is fully clock-paced (3x
-at K=2) while the animation playback phase has a frame-locked floor of 710
-frames (K=6 added nothing over K=2: 879 vs 886 total frames). Re-entering the
-body would amplify fanout work the floor makes pointless; adding to the
-stored clock is the whole lever, at a tenth of the cave.
+Shape: the site is the gate prologue's first two instructions
+(0x800A1158 addiu $sp,-0x38 / 0x800A115C sw $s0,0x10($sp)). The first is
+replaced by `j CAVE` and the second by a nop (the jump's delay slot must not
+run the store against the unadjusted frame); the cave replays both in order,
+amplifies, and resumes at 0x800A1160. At function entry the caller's
+argument registers ($v0/$v1/$a0-$a3) are live - the gate body consumes them
+after the prologue - so the cave's scratch is $at/$t8/$t9 (caller-saved,
+not argument registers) and it never writes the stack past the replayed
+pair: the caller's frame and the saved registers survive.
 
-Floor and safety, from the same QA pair: the amplified episode ends on a
-byte-identical victory screen (md5 of the victory frames matches the control
-arm), the transient party-HUD oddity in the victory transition appears in the
-control arm too (work/qa_clkamp_ctrl/ep_f4650.png), and the gate closes the
-moment the state word returns to zero, so a held chord cannot bleed into the
-resumed battle. K=2 is shipped: the clock-gated fraction is already saturated
-there, higher K buys nothing but spin time.
-
-Why L2+R2 and not the first candidate: on the retail pad map L1+R1 is the
-native hold-to-escape chord during battle (2026-12-15 user playtest: pressed
-mid-combat it makes the party leave), and Triangle is the in-battle
-character-switch key. L2/R2 are unassigned in both field and battle (PS1
-control table: field "L2/R2 = Nothing", no battle binding), so the chord is
-inert to the game everywhere - the hook still reads it only while the beat
-machine is live.
-
-The chord is read from the game's own pad-state word, 0x80062D78: the EXE's
-per-frame distributor (func_8001CB48, store at 0x8001CBF4) writes the port-1
-button halfword there every frame. It is the game's DECODED word, not the raw
-SIO halfword: active high, L2 = bit 0, R2 = bit 1, L1 = bit 2, R1 = bit 3
-(per-button census, work/qa_ffwd_padmap, 2026-12-16; an earlier draft's "raw
-active low, L2 = bit 8, R2 = bit 9" describes a different word entirely).
-The EXE never bit-bangs SIO0
-itself: it delegates the pad transaction to the BIOS/driver layer (SR poll
-at 0x80048B04, 0xB0-trap stubs from pad init), so a cave-side bit-bang
-collides with a transaction the cave does not own - exactly the DuckStation
-input-killer class. Two instructions (`lui` + `lhu`) read the same bits the
-game reads, with no I/O at all. The cave keeps no debug counters in game
-memory: the first layout parked three in the EXE's zero padding, but
-2026-12-15 QA showed
-that region is live at runtime (the padding holds game string data by the
-first opening frames, work/qa_nav1: counter reads came back as ASCII bytes),
-so a counter there both reads garbage and corrupts game data. The cave now
-touches only the clock word, the state word and the pad word - all RAM.
-
-Register discipline: the store site needs $at = 0x8005 and the body's
-$s0/$s1/$ra/$sp to survive, so the cave parks only the registers it clobbers
-($t1/$t2) below $sp first - an IRQ handler's pushes then land under the
-block, not on it - and restores them on both exits. The hook's delay slot
-(0x8003D858) is patched to a nop: retail's `lui $v0, 0x8005` there clobbered
-$v0 and forced the cave to reload the clock from memory - and the 2026-12-16
-cold-boot trace (work/qa_steptrace; PCSX-Redux JIT and interpreter alike)
-showed every load inside the cave region losing its write-back, so a
-reload-based store path stores page base + 1 (0x80050001) and pins the clock
-word to that garbage on both emulators. With the nop delay slot $v0 arrives
-carrying the dispatcher's own clock+1 and both paths store it directly: the
-store path touches no load at all. The body's first instruction past the hook
-is still `lw $v0, 0x1568($v0)`, so both exits re-establish $v0 = lui 0x8005
-before resuming at 0x8003D85C; the cave makes no calls, so $ra stays the
-caller's.
-
-Cave addressing: the clock word shares the store site's $at page
-(0x80051568 = $at 0x80050000 + 0x1568), so the cave's clock access is a
-single `sw $v0, 0x1568($at)` after `lui $at, 0x8005` - load-free by necessity
-(see register discipline).
+Cave: engine offset 0x51E78 (guest 0x800F1E78), a 115-byte gap (offset
+0x51E75) between live table rows around 0x52000. File-zero screening is not
+enough: the hook-free episode dumps (work/qa_reldump, frames 2000/3000/5000)
+show the game writing its own data into the old span 0x800D1D2C (48 of 64
+bytes nonzero at frame 2000) - a cave built there is clobbered before the
+episode and every hooked shape froze on the corrupted code (2026-12-17
+qa_gate_v12-v16 bisect: cave-only with the site untouched also froze, the
+leftover bytes poison the game's table). The new span is zero in the engine
+image AND in all three hook-free dumps (pre/mid/post episode) and census-
+clean (psxkit.cave.validate, little-endian, the word order these file
+images use). Per-build screening (probe_cavewatch / the GV span sum over
+the claimed span) is required before this shape ships.
 """
+import struct
 
-TEXT = 0x80010000  # PS-X EXE text load address
-HEADER = 0x800  # exe header size; text starts at file offset 0x800
+BASE = 0x800A0000  # BATTLE.X load address in RAM
+ENGINE = 342188  # BATTLE.X member size, all discs
 
-HOOK = 0x8003D854  # sw $v0, 0x1568($at) - the dispatcher's clock store
-HOOK_RETAIL = bytes.fromhex("681522ac")  # 0xAC221568, little-endian
-DELAY_RETAIL = bytes.fromhex("0580023c")  # 0x8003D858 lui $v0, 0x8005
-RESUME = 0x8003D85C  # lw $v0, 0x1568($v0): the hook's nop delay slot ran 0x8003D858
-CLOCK = 0x80051568  # the cutscene clock word the dispatcher increments
+SITE = 0x800A1158  # gate prologue: addiu $sp, $sp, -0x38
+SITE_RETAIL = bytes.fromhex("c8ffbd27")  # 0x27BDFFC8, little-endian
+DELAY_RETAIL = bytes.fromhex("1000b0af")  # 0xAFB00010, little-endian: sw $s0, 0x10($sp)
+RESUME = 0x800A1160  # move $s0, $zero: the first prologue word past the replayed pair
+CLOCK = 0x80051568  # the cutscene clock word the episode advances per frame
 STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 idle
-# 2026-12-17 moves: the old site 0x8004B97C is live game data, not padding -
-# the game overwrote its words 3 and 6 during the New Game intro (the DuckStation
-# black-screen freeze, work/hooktest2/black screen.sav). The second site
-# 0x8005238C stayed write-zero in every monitor run but the credits scene
-# READS it (a neighbouring 16-bit table overruns into it): the hook's code
-# bytes became garbage schedule entries and the game hung at f~4800
-# (work/qa_hook3_cold). This site is the 128-byte zero run between the 4-byte
-# and record tables: write-zero in all five monitor runs (work/qa_cavefree_*);
-# the credits/battle/episode screens below re-check it. Asserted zero below.
-CAVE = 0x80062390 # the 128-byte zero run between the 4-byte and record tables
-CAVE_LEN = 128 # the zero run's length, bytes (code 100 + 12 slack)
-K = 2  # extra clock counts per dispatcher tick while the chord is held
+EMODE = 0x8009C560  # episode-mode halfword: the EXE dispatch arm's own condition
+# 2026-12-17: offset 0x51E78 inside the 115-byte gap (head 0x51E75) between
+# live table rows near 0x52000. Zero in the engine image and in the three
+# hook-free episode dumps (work/qa_reldump ram_f2000/f3000/f5000); census-
+# clean. The former span 0x800D1D2C was file-zero but runtime-live (the
+# game writes 48 bytes there before the episode) - see the module docstring.
+CAVE = 0x800F1E78
+CAVE_LEN = 104  # the span claimed in the cave map, bytes: code (88 with the
+# counter diagnostic) plus the ENT/AMP counter words at CAVE+96/+100
+K = 2  # extra clock counts per gate tick while the chord is held
 PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, decoded active high
 RAW_CHORD = 0x0003  # L2 (bit 0) | R2 (bit 1) in the decoded button halfword
+PURE_CHECK = False  # QA knob (v8 diagnostic): True builds the pure-replay cave
+MIN_CHECK = False  # QA knob (v9 diagnostic): True builds the nop+return cave
+PAD_CHECK = True  # QA knob (v5 diagnostic): False drops the chord gate from
+# the cave - sac_atb --ffwd-skip-nopad. Isolates gate-fire from the pad word's
+# value at gate time (work/qa_gate_v4: the chord reads 0003 at the frame
+# boundary in-episode, yet clk stayed +1/frame).
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
@@ -121,126 +81,168 @@ _LHU = lambda rt, rs, imm: ((0x25 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFF
 _SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ANDI = lambda rt, rs, imm: ((0x0C << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
-_BNE = lambda op, rs, tgt: ((op << 26) | (rs << 21))  # I-format: rt=0, imm16 set by the resolver
-_J = lambda op, tgt: ((op << 26) | ((tgt or 0) >> 2) & 0x03FFFFFF)
+_BEQ = lambda rs, rt: ((0x04 << 26) | (rs << 21) | (rt << 16))
+_BNE = lambda rs, rt: ((0x05 << 26) | (rs << 21) | (rt << 16))
+_J = lambda tgt: ((0x02 << 26) | ((tgt & 0x0FFFFFFF) >> 2))
 _NOP = 0
 
-T0, T1, V0, V1, SP, T8, T9, T2, AT = 8, 9, 2, 3, 29, 24, 25, 10, 1
-# stack slots of the prologue's push block, in emit order.
-# $v0 is absent on purpose: the restore path re-establishes it with
-# `lui $v0, 0x8005`; $ra is never clobbered (the cave makes no calls).
-_SAVED = ((T1, 0), (T2, 4))
-SP_BLOCK = 8
+SP, AT = 29, 1
+S0 = 16  # the prologue's saved register: the delay slot stores it into the frame
+T8, T9 = 24, 25  # amplifier scratch: caller-saved, NOT argument registers
+
+# the replayed prologue pair and the amplifier, in emit order. Branch targets
+# are resolved in a second pass (the SKIP label is only known at the end).
+# v4 (2026-12-17): the episode guard reads the emode halfword 0x8009C560 -
+# the dispatch arm's own condition - instead of the beat-machine state: the
+# EXE per-frame handler 0x800140F4 stores 0x80095DD4 = 0 right before the
+# gate call (session 10 item 6), so the state word reads 0 at gate time and
+# a state==2 check can never pass (the v2/v3 shape was inert for this reason;
+# the v3 diagnostic that counted gate entries froze at the first post-reload
+# call - work/qa_gate_diag - implicating its data-word writes, not the guard).
+# The dispatch loop only calls the gate in the emode==2 arm, so inside the
+# cave emode reads 2: the check is a cheap double-guard, and the amplifier
+# runs whenever the gate is called with the chord held (the CLOCKAMP lever,
+# validated by direct poke: K=2 triples the clock-driven fraction).
+# v5 fix (2026-12-17): _PLAN_EMODE's lui pairs with 0x800A, not 0x8009 -
+# the 16-bit load offset is signed, so 0xC560 sign-extends to -0x3AA0 and
+# the v4 pairing (lui 0x8009 + 0xC560) read 0x8008C560 instead of
+# 0x8009C560: the guard saw garbage, always SKIPped, and the chord never
+# fired (qa_gate_v4: pad 0003 in-episode with the hooked site loaded, yet
+# clk +1.000/frame end to end and no EPEND). 0x800A0000 - 0x3AA0 =
+# 0x8009C560, the emode word the dispatch arm tests.
+# v5 diagnostic (2026-12-17): PAD_CHECK=False drops _PLAN_PAD - the gate-fire
+# isolation build (sac_atb --ffwd-skip-nopad). If the nopad run amplifies, the
+# gate is per-frame in-episode and the pad word's gate-time value was the
+# blocker; if clk stays +1/frame, the gate site is not the per-frame pacer and
+# the episode clk writer (session 10 item 4, still open) is the next door.
+# v7 fix (2026-12-17): scratch moves off $v0/$v1 onto $t8/$t9. $v0/$v1 are
+# the gate function's incoming argument registers: the prologue replay does
+# not consume them and the body reads them after RESUME. Every v4-v6 shape
+# clobbered $v1 on all paths (the guard's lhu ran before the branch), so the
+# menu-close/limit-activation call ran the body on garbage arguments: the
+# episode never ended (qa_gate_v4/v5/v6: state pinned at 0002 from the first
+# in-episode frame, no EPEND, while the control completes at 4796) and clk
+# never diverged. $t8/$t9 are caller-saved and not argument registers -
+# ABI-safe callee scratch; the body initialises its temps before reading.
+# v8 fix (2026-12-17): the freeze was never the scratch registers - the clean
+# rerun of v6/v7 on their own builds (qa_gate_v8/v10) froze identically with
+# pre-episode frames byte-identical to control. The v7 register move was
+# necessary but not sufficient.
+# v9 fix (2026-12-17): v8's "faithful replay" replayed the wrong word. The
+# retail delay slot is `sw $s0, 0x10($sp)` (DELAY_RETAIL, 0xAFB00010, asserted
+# by patch_engine); v8's plan put a clock read `lw $v0, 0x1568($v0)` in its
+# place, so every gate call (a) skipped the prologue's s0 save - the body's
+# epilogue then restores the CALLER's s0 from a stale frame slot, desyncing
+# the dispatch loop - and (b) overwrote the incoming $v0 argument with the
+# clock word. qa_gate_v8/v10/v11/v12 all froze identically: menu stuck open
+# from f3576, phase word pinned at 2, EPEND nil against control's 4796, and
+# the freeze survived even a pure-replay cave (qa_gate_v12) because the
+# defect is in the replayed pair itself, not the guards. v9 replays the true
+# delay slot: $v0 leaves the cave as the incoming argument, s0 lands in the
+# frame exactly once, and the amplifier reads the clock on its own $at/$t8.
+_PLAN_REPLAY = (
+    (_ADDIU(SP, SP, -0x38), None),  # replay site word 1
+    (_SW(S0, SP, 0x10), None),  # replay site word 2: the retail delay slot
+)
+_PLAN_EMODE = (
+    (_LUI(AT, 0x800A), None),  # 0x800A0000 + signed 0xC560 = 0x8009C560
+    (_LHU(T9, AT, 0xC560), None),  # episode-mode halfword (dispatch condition)
+    (_ADDIU(T9, T9, -2), None),
+    (_BNE(T9, 0), "SKIP"),  # not an episode: retail
+)
+_PLAN_PAD = (
+    (_LUI(AT, 0x8006), None),
+    (_LHU(T8, AT, 0x2D78), None),  # pad decoded halfword
+    (_ANDI(T8, T8, RAW_CHORD), None),
+    (_ADDIU(T8, T8, -RAW_CHORD), None),
+    (_BNE(T8, 0), "SKIP"),  # chord not fully held: retail
+)
+_PLAN_AMP = (
+    (_LUI(AT, 0x8005), None),
+    (_LW(T8, AT, 0x1568), None),
+    (_ADDIU(T8, T8, K), None),
+    (_SW(T8, AT, 0x1568), None),  # the amplified clock store
+    (_J(RESUME), None),  # resume past the replayed pair; SKIP lands here
+)
+_CAVE_PLAN = _PLAN_REPLAY + _PLAN_EMODE + _PLAN_PAD + _PLAN_AMP
+# v8 diagnostic (qa_gate_v12): pure replay - site pair + j RESUME, nothing else.
+_CAVE_PLAN_PURE = _PLAN_REPLAY + ((_J(RESUME), None),)
+# v9 diagnostic (qa_gate_v14): no replay at all - nops + j RESUME. If this
+# completes, the gate never executes in-episode and the site word is being
+# consumed as data/identity somewhere; if it freezes, the replay pair is toxic.
+_CAVE_PLAN_MIN = ((_NOP, None),) * 15 + ((_J(RESUME), None),)
+_CAVE_PLAN_NOPAD = _PLAN_REPLAY + _PLAN_EMODE + _PLAN_AMP
+# v17/v20 diagnostic (2026-12-17): count gate entries (ENT = CAVE+96) and
+# guard-passing calls (AMP = CAVE+100) into spare words past the plan, inside
+# the claimed dead span: separates "gate never runs in-episode" (ENT stays 0)
+# from "guards fail at gate time" (ENT climbs, AMP stays 0) from "amp runs
+# but is invisible" (both climb). v19 measured ENT ~100 per 600 frames: the
+# gate is beat-driven, not per-frame.
+_CAVE_PLAN_COUNT = (
+    (_LUI(AT, 0x800F), None),
+    (_LW(T8, AT, 0x1EB8), None),  # ENT word: CAVE + 96 = 0x800F1EB8
+    (_ADDIU(T8, T8, 1), None),
+    (_SW(T8, AT, 0x1EB8), None),
+) + _PLAN_REPLAY + _PLAN_EMODE + _PLAN_PAD + (
+    (_LUI(AT, 0x800F), None),  # the pad guard clobbered AT: reload the span page
+    (_LW(T9, AT, 0x1EBC), None),  # AMP word: CAVE + 100 = 0x800F1EBC
+    (_ADDIU(T9, T9, 1), None),
+    (_SW(T9, AT, 0x1EBC), None),
+) + _PLAN_AMP
+COUNT_CHECK = False  # QA knob (v17/v20 diagnostic): True builds the counters
+
+
+def _le(word: int) -> bytes:
+    return struct.pack("<I", word & 0xFFFFFFFF)
+
 
 def assemble_cave() -> bytes:
-    """The amplifier's body, hand-encoded (no assembler in this repo).
-    Two-pass: instructions are appended with symbolic targets resolved at the
-    end, so branch indices can never drift the way hand-counted ones did."""
-    ins: list = []  # [word, target-label-or-None]
-    labels = {}
-
-    def emit(word, label=None, tgt=None):
-        if label:
-            labels[label] = len(ins)
-        ins.append([word, tgt])
-
-    # prologue: park the clobbered scratch registers below $sp (moved first so
-    # an IRQ handler's own pushes land under this block, not on it)
-    emit(_ADDIU(SP, SP, -SP_BLOCK))
-    for reg, off in _SAVED:
-        emit(_SW(reg, SP, off))
-    emit(_LUI(AT, 0x8005))  # clock page base, the store site's own $at
-
-    # gate FIRST: the beat machine must be live (state 0002 episode / 0004
-    # transition); a held chord in a normal battle changes nothing.
-    emit(_LUI(T2, (STATE >> 16) & 0xFFFF))
-    emit(_LW(T2, T2, STATE & 0xFFFF))
-    emit(_BNE(0x04, T2, None), tgt="retail")  # beqz: state == 0 -> retail store
-    emit(_NOP)
-
-    # live episode: read the chord off the game's own decoded pad-state word
-    # (active high). No SIO0 at all: the game's pad transaction is BIOS/
-    # driver-delegated, and a cave bit-bang there is the DuckStation input-killer.
-    emit(_LUI(T2, (PAD_WORD >> 16) & 0xFFFF))
-    emit(_LHU(T1, T2, PAD_WORD & 0xFFFF))
-
-    # chord held = both L2+R2 bits set in the active-high halfword. Mask the
-    # two bits and subtract the chord: the result is 0 iff both are set (any
-    # proper submask is numerically smaller, so it wraps nonzero -> retail).
-    emit(_ANDI(T1, T1, RAW_CHORD))
-    emit(_ADDIU(T1, T1, -RAW_CHORD))
-    emit(_BNE(0x05, T1, None), tgt="retail")
-    emit(_NOP)
-
-    # gated: $v0 arrives carrying the dispatcher's own clock+1 (the hook's
-    # delay slot is a nop now, so nothing clobbered it); bump by K on top.
-    # $at is already 0x8005 from the prologue's lui and stays untouched here.
-    # The store path is load-free on purpose: cave-region loads lose their
-    # write-back on PCSX-Redux (work/qa_steptrace, 2026-12-16).
-    emit(_ADDIU(V0, V0, K))
-    emit(_SW(V0, AT, CLOCK & 0xFFFF))
-    emit(_J(0x02, None), tgt="restore")
-    emit(_NOP)
-
-    # released or gated off: the retail store the hook displaced. $v0 still
-    # carries the dispatcher's clock+1 (nop delay slot), so this is the
-    # displaced `sw $v0, 0x1568($at)` verbatim - no reload, no bump.
-    emit(_SW(V0, AT, CLOCK & 0xFFFF), label="retail")
-
-    # both exits: pop the scratch registers, resume the body past the hook's
-    # nop delay slot. No calls were made, so $ra is still the caller's.
-    # $v0 must leave as 0x80050000: the body's first instruction past the hook
-    # is `lw $v0, 0x1568($v0)`, so a clock value left there reloads from a
-    # garbage base. Retail's delay slot used to leave that base in $v0; the
-    # nop takes its place, so the restore re-establishes it.
-    emit(_LUI(V0, 0x8005), label="restore")
-    for reg, off in _SAVED:
-        emit(_LW(reg, SP, off))
-    emit(_ADDIU(SP, SP, SP_BLOCK))
-    emit(_J(0x02, None), tgt=RESUME)
-    emit(_NOP)
-
-    out = bytearray()
-    for i, (word, tgt) in enumerate(ins):
-        if tgt is not None:
-            addr = tgt if isinstance(tgt, int) else CAVE + labels[tgt] * 4
-            op = word >> 26
-            if op in (0x04, 0x05):  # bnez/beqz: I-format, 16-bit word offset
-                # hardware branch target is (PC+4)+off*4, PC = the branch word
-                off = (addr - (CAVE + i * 4 + 4)) >> 2
-                assert -(1 << 15) <= off < (1 << 15), "bnez offset out of I-format range"
-                word = word & 0xFFFF0000 | (off & 0xFFFF)
-            else:  # j: absolute
-                imm = (addr >> 2) & 0x03FFFFFF
-                word = word & 0xFC000000 | imm
-        out += word.to_bytes(4, "little")
-    return bytes(out)
+    """The amplifier's body, hand-encoded (no assembler in this repo)."""
+    plan = (
+        _CAVE_PLAN_COUNT
+        if COUNT_CHECK
+        else _CAVE_PLAN_MIN
+        if MIN_CHECK
+        else _CAVE_PLAN_PURE
+        if PURE_CHECK
+        else _CAVE_PLAN
+        if PAD_CHECK
+        else _CAVE_PLAN_NOPAD
+    )
+    skip = len(plan) - 1  # SKIP lands on the trailing j
+    out = []
+    for idx, (word, target) in enumerate(plan):
+        if target == "SKIP":
+            pc = CAVE + idx * 4
+            word = (word & 0xFFFF0000) | (((CAVE + skip * 4 - (pc + 4)) // 4) & 0xFFFF)
+        out.append(word)
+    return b"".join(_le(w) for w in out)
 
 
-def file_offset(ram: int) -> int:
-    """Guest RAM address -> byte offset in the exe image."""
-    return HEADER + (ram - TEXT)
+def patch_engine(engine: bytes, site: bool = True) -> bytes:
+    """SAC+atb_port engine bytes -> the gate-hooked engine.
 
-
-def patch_exe(exe: bytes) -> bytes:
-    """SAC exe -> the shipped exe, including the hold-to-accelerate hook."""
-    off = file_offset(HOOK)
-    if exe[off : off + 4] != HOOK_RETAIL:
-        raise ValueError(
-            f"hook site drifted from the retail clock store: {exe[off : off + 4].hex()}"
-        )
-    if exe[off + 4 : off + 8] != DELAY_RETAIL:
-        raise ValueError(
-            f"delay slot drifted from the retail clock reload: {exe[off + 4 : off + 8].hex()}"
-        )
-    c0 = file_offset(CAVE)
-    if any(exe[c0 : c0 + CAVE_LEN]):
-        raise ValueError("cave region is not zero padding")
+    Asserts the retail prologue pair at the site and a zero cave span before
+    writing: drift at either site, or an occupied cave, is a build error.
+    site=False writes the cave only (the site stays retail): the QA control
+    shape that separates a cave-clobber stall from a cave-execution stall.
+    """
+    if len(engine) != ENGINE:
+        raise ValueError(f"BATTLE.X is {len(engine)} bytes, expected {ENGINE}")
+    site_off = SITE - BASE
+    if engine[site_off : site_off + 4] != SITE_RETAIL:
+        raise ValueError(f"site {SITE:#x} is not the retail prologue word")
+    if engine[site_off + 4 : site_off + 8] != DELAY_RETAIL:
+        raise ValueError(f"delay slot {SITE + 4:#x} is not the retail sw $s0 word")
+    cave_off = CAVE - BASE
+    if any(engine[cave_off : cave_off + CAVE_LEN]):
+        raise ValueError(f"cave {CAVE:#x} is not a zero run")
     code = assemble_cave()
-    if len(code) + 12 > CAVE_LEN:
-        raise ValueError(f"cave code {len(code)} + counters does not fit in {CAVE_LEN}")
-    out = bytearray(exe)
-    out[off : off + 4] = _J(0x02, CAVE).to_bytes(4, "little")
-    out[off + 4 : off + 8] = bytes(4)  # nop delay slot: carry $v0 across the jump
-    out[c0 : c0 + len(code)] = code
+    if len(code) > CAVE_LEN:
+        raise ValueError(f"cave code is {len(code)} bytes, span is {CAVE_LEN}")
+    out = bytearray(engine)
+    if site:
+        out[site_off : site_off + 4] = _le(_J(CAVE))
+        out[site_off + 4 : site_off + 8] = _le(_NOP)
+    out[cave_off : cave_off + len(code)] = code
     return bytes(out)

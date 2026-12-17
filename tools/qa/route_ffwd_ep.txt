@@ -1,0 +1,15 @@
+# limit-episode route for the ffwd gate-hook QA (qa_hook2_ep shape): menu nav, four-circle
+# limit recipe, then a 1000-frame L2+R2 hold across the episode window, then the tail.
+800 -
+2200 right
+100 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+150 -
+6 circle
+200 -
+1000 l2+r2
+1500 -

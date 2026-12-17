@@ -463,3 +463,100 @@
   across cold boot + intro + battle + field + episode before building; prove a freeze
   offline by parsing the state's RAM with `tools/qa/parse_duckstate.py` (container header at
   0xA8, zstd core, host-order u32 words, RAM base located by marker word).
+- **Module/EXE file images carry instruction words little-endian; a big-endian census silently
+  misses references (2026-12-17, cave tool).** Every image in this repo's pipeline (module
+  extracts, boot EXE) stores each instruction word in little-endian byte order, and the
+  census/validate decoders must be told: `tools/sac_atb.py` `gate_caves` passed `endian="big"`,
+  so the two live `jal 0x800D1530` at the old cave head (`4c45030c`) decoded as a non-`jal`
+  opcode, the census saw zero references, and an invalid cave was waved through. Same bytes,
+  little-endian: `jal`, 2 refs, reject. Rule: scan these images with `endian="little"`
+  explicitly. Pinned by `tools/tests/test_sac_atb.py`.
+
+## Emulator QA: injected pad input is blind during the FF7 credits on PCSX-Redux (2026-12-17)
+
+- Scripted overrides never reach the credits scene: pad word `0x80062D78` reads `00000000`
+  through 6-frame taps and 380-frame near-continuous holds alike, while the cutscene clock keeps
+  advancing +1/frame (`qa_credits_pad`, `qa_credits_hold`). DuckStation honors a gamepad START
+  skip; PCSX-Redux honors no injected input shape there. Never build a clean-boot capture chain
+  on PCSX-Redux; ride state-in (on a matching build) or DuckStation. Log the pad word mid-hold
+  (`probe_capture.lua` `PAD` lines) to tell an unseen press from a no-effect one.
+
+## Save states carry the capturing build's code and layout (2026-12-17)
+
+- Restoring `d3_junon.state` onto a current repack yields garbage RAM (state word `2492` at f120,
+  clk frozen): pack offsets depend on member names, and a stem change moves every file behind it,
+  so the restored code matches nothing the rebuilt image expects (`qa_gatehook_si0/_si16`). A
+  state is valid only on a build whose layout matches the capture; sanity-check the state word in
+  the first frames before trusting any state-in run, and recreate states after any ISO change.
+
+## Engine files load per scene: cave-span RAM reads mean nothing outside battle (2026-12-17)
+
+- BATTLE.X is not resident during credits/field: `0x800F1E78` holds another module's bytes
+  (`cc0220ed`/`62f014ba` through credits). Span-residency polling (the GV line) is only
+  meaningful in-battle; a non-cave sum there is not corruption.
+
+## FF7 title screen: credits never end; menu confirm is CIRCLE; PCSX-Redux takes injected input past the logo (2026-12-17)
+
+- Corrects the "injected pad input is blind during the credits" entry above: that probe tapped
+  before the FF7 logo card (f2164). A 300-frame START hold at f5000 (past the logo) skips the
+  credits on PCSX-Redux and lands on the title menu (`qa_navfix14` s1 at f5600). An input-free
+  timeline is still in credits at f14500 (`qa_navfix13`) - the credits truly never end, so the
+  skip press is the only way in.
+- The Squaresoft card (~f10500-11300) sits mid-credits and the menu is preceded by a black fade:
+  "dark background" pixel gates fire on both, and a hand-glyph gate misfires on the Squaresoft
+  text. Scene-gating the title menu by pixels is a trap; use the fixed-frame route instead (the
+  boot sequence is deterministic per build: logo f2164 in every run).
+- Title menu buttons: UP moves the hand (Continue -> New Game); **confirm is CIRCLE only** -
+  300-frame START holds at f6200/f8000 and CROSS at f9200 left the menu untouched
+  (`qa_navfix14`/`qa_navfix15`); CIRCLE at f9200 -> starfield (`qa_navfix16` s4). The repo's own
+  `tools/routes/disc1-opening-battle.txt` already used circle. Verified recipe:
+  `tools/routes/disc1-title-menu.txt`, run `qa_route1` reaches prologue gameplay (Aerith scene,
+  f11000) with no human input.
+- `L.shot` writes raw `.psx`: header `[w lo, w hi, h lo, h hi, 0]`; 16bpp on menu/field scenes,
+  24bpp BGR on movie/prologue scenes - converters must branch on pixel depth (153600 vs 230400
+  bytes at 320x240), not assume 16bpp.
+
+## Lua `L.save_state` with a relative path lands in the emulator's CWD, not `--out` (2026-12-17)
+A capture probe that writes `save_state("name.state")` drops the file next to the PCSX-Redux
+binary (`tools/pcsx/`), because the Lua script's CWD is the emulator process's, not emu.py's
+`--out` directory. Pass an absolute path or move the file afterwards; a capture run that
+"finished" with an empty `--out` is the tell.
+
+## Save states carry the capturing build's code: shape bisects must capture per build (2026-12-17)
+A PCSX-Redux state includes the 2 MB of RAM, EXE text included. Restoring a state captured on
+build X onto a rebuilt image Y runs X's code, not Y's: a bisect over hook shapes that reuses one
+state measures nothing but X, and a pre-hook state erases a hook on restore. Capture the state
+FROM the build under test (boot to the episode, `save_state`, restore that same build) before
+drawing any conclusion from a restore run.
+
+## FF7 battle menu: confirm is circle; a mash that stops at menu open stalls the battle (2026-12-17)
+In the command menu circle confirms and cross does not: an 8000-frame cross mash left the menu
+word parked at 0001 (`work/qa_diag`). An open menu waits for input by design, so any auto-mash
+that stops pressing when the menu opens freezes the battle forever - mash through the menu or
+never open it. The limit bar charges +8 per opening battle once attacks are circle-confirmed
+(`work/qa_charge4`: 7A -> 82); cross-mashing never charged it.
+
+## Saved-state zones can be encounter-less safe zones (2026-12-17)
+`d3_junon_hook2` (coastal) and `d1_after_open` produced zero encounters in 30k/43k frames of
+four-direction walking while input was verified live (`qa_move`: the party walks). Blind walking
+cannot farm encounters from an arbitrary state: verify the zone actually has encounters (or use
+a state from one) before building a charge-to-full-bar plan on it.
+
+## PCSX-Redux: save_state in the boot/menu context crashes with 0xC0000005 (2026-12-17)
+
+- Unmapped RAM words read as mode 2 in the first seconds, so a naive "mode 2 = battle" gate
+  fires a false BATTLE at f301 and the following `save_state` takes the emulator down. Guard any
+  state-capture path with `f >= 1200` plus a menu-word sanity check (`probe_capture.lua`).
+
+## PCSX-Redux Lua cannot read scratchpad/IRAM (2026-12-17)
+`PCSX.getMemPtr()` exposes the 2 MB main RAM only; there is no scratchpad reader in the Lua API
+(`readMemory(0x1F800000, 4)` returns nil). A scratchpad/IRAM code census mid-run is impossible
+from a probe; the only routes are parsing a save-state blob (format RE) or DuckStation's
+debugger. Do not budget a probe run for a scratch dump.
+
+## Data-poke closure for per-frame reader/writer doors (2026-12-17)
+When a resident machine is suspected of ticking per-frame on a RAM word, poke the word
+mid-episode and log frame-exact: a held poke plus zero reaction (words and screen) proves
+neither a per-frame writer nor a per-frame reacting reader exists. This closed the
+beat-machine counter-build door for free (findings Session 15) - prefer it over building a
+resident-side counter diagnostic.

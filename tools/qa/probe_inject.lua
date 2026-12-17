@@ -5,8 +5,8 @@
 -- first and patching RAM afterwards makes the injected bytes the live code.
 -- INJECT=0 (default) logs only; INJECT=1 writes. CHORD=1 arms L2+R2 from the first
 -- state==2 frame (same contract as probe_chord.lua).
-local HOOK, CAVE = 0x8003d854, 0x80062390
-local HOOK_WORD, CAVE_CODE = "e4880108", "f8ffbd270000a9af0400aaaf0580013c09800a3cd45d4a8d0b0040110000000006800a3c782d499503002931fdff2925050020150000000002004224681522acf788010800000000681522ac0580023c0000a98f0400aa8f0800bd2717f6000800000000"
+local HOOK, CAVE = 0x800a1158, 0x800f1e78
+local HOOK_WORD, CAVE_CODE = "9ec70308", "0f80013cb81e388c01001827b81e38acc8ffbd271000b0af0a80013c60c53994feff39270d0020170680013c782d389403001833fdff1827080000170f80013cbc1e398c01003927bc1e39ac0580013c6815388c02001827681538ac58840208"
 local STATE, CLK = 0x80095DD4, 0x80051568
 local MENU, PAUSE = 0x800F3896, 0x800F7DE8
 local B = PCSX.CONSTS.PAD.BUTTON
@@ -23,8 +23,9 @@ CHORD = CHORD or tonumber(os.getenv("FFWD_CHORD") or "") or 0
 local done, chord, t0, held = false, false, 0, false
 L.on_frame(function(f)
   if f % 20 == 0 then
-    L.log(string.format("f%d state=%04x clk=%08x gate=%08x padw=%04x",
-      f, rd(STATE) & 0xFFFF, rd(CLK), rd(HOOK), rd(0x80062D78)))
+    L.log(string.format("f%d state=%04x clk=%08x gate=%08x padw=%04x ent=%08x amp=%08x",
+      f, rd(STATE) & 0xFFFF, rd(CLK), rd(HOOK), rd(0x80062D78),
+      rd(0x800F1EB8), rd(0x800F1EBC)))
   end
   -- freeze window: verdict-route hard-hang sits at f2440 (verdict2); log every
   -- frame 2360..2560 with the cave words and menu/pause so the freeze frame and
@@ -53,55 +54,68 @@ L.on_frame(function(f)
   elseif chord and held and f - t0 > 900 then
     pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
   end
-  -- the state restore lands in RAM a frame or two after the first on_frame: wait
-  -- for the hook site to read non-zero (retail store word, or a hooked word)
-  -- instead of assuming the first frame.
+  -- The state restore lands in RAM a frame or two after the first on_frame, and
+  -- the hook site word only carries meaning once the member loads: pre-load it
+  -- reads whatever the previous scene left (0c02c094 on the disc-3 boot). Wait
+  -- for the retail word or the baked hook word, then act. A build that bakes
+  -- the hook into the disc reloads the site word at every member load, but the
+  -- cave span is not a member, so an injected cave survives: baked site ->
+  -- inject the cave only; retail site -> patch site, delay nop and cave.
   if not done then
-    if f > 300 then
+    if f > 3000 then
       done = true
-      L.log("INJ TIMEOUT: site never left zero")
+      L.log(string.format("INJ TIMEOUT: site=%08x", rd(HOOK)))
       return
     end
     local site = rd(HOOK)
-    if site == 0 then return end
+    if site ~= 0xAC221568 and site ~= 0x803c79e then return end
     done = true
-    -- cave region must still be zero padding in the restored (older) image
+    -- cave region must still be zero padding in the restored (older) image;
+    -- the counter plan's code fills the span up to +96, so check all 26 words
     local dirty = 0
-    for i = 0, 15 do if rd8(CAVE + i * 4) ~= 0 then dirty = dirty + 1 end end
-    L.log(string.format("INJ f%d site=%08x dirty=%d/16 code=%d", f, site, dirty, 100))
-    if site == 0xAC221568 and dirty == 0 then
+    for i = 0, 25 do if rd8(CAVE + i * 4) ~= 0 then dirty = dirty + 1 end end
+    local patch_site = site == 0xAC221568
+    local want_cave = dirty == 0
+    L.log(string.format("INJ f%d site=%08x dirty=%d/26 code=%d mode=%s",
+      f, site, dirty, 96,
+      patch_site and "site+cave" or (want_cave and "cave-only" or "skip")))
+    if patch_site or want_cave then
       if INJECT ~= 0 then
-        -- address-order bytes: the baked cave's RAM image is the module byte
-        -- string verbatim (probe_bytedump, work/qa_hook4_bytedump2), so a wr32
-        -- of the chunk word lands LE-swapped; the injected j then leaps into
-        -- the swapped cave at the first dynarec retranslation of the hook
-        -- block (verdict2 hard hang at f2440, menu state).
-        for i = 1, 25 do
-          for b = 0, 3 do
-            local p = (i - 1) * 8 + b * 2 + 1
-            wr8(CAVE + (i - 1) * 4 + b, tonumber(CAVE_CODE:sub(p, p + 1), 16))
+        if want_cave then
+          -- address-order bytes: the baked cave's RAM image is the module byte
+          -- string verbatim (probe_bytedump, work/qa_hook4_bytedump2), so a wr32
+          -- of the chunk word lands LE-swapped; the injected j then leaps into
+          -- the swapped cave at the first dynarec retranslation of the hook
+          -- block (verdict2 hard hang at f2440, menu state).
+          for i = 1, 24 do
+            for b = 0, 3 do
+              local p = (i - 1) * 8 + b * 2 + 1
+              wr8(CAVE + (i - 1) * 4 + b, tonumber(CAVE_CODE:sub(p, p + 1), 16))
+            end
           end
         end
-        wr32(HOOK, 0x80188e4)
-        -- the shipped patch nops the displaced store's delay slot (the base-
-        -- leaving instruction the cave's $v0 contract replaces); an injected
-        -- hook must nop it too or that instruction runs as the j's delay slot
-        -- and clobbers $v0 before the cave sees it (clk pinned to 0x80050000).
-        wr32(HOOK + 4, 0)
+        if patch_site then
+          wr32(HOOK, 0x803c79e)
+          -- the shipped patch nops the displaced store's delay slot (the base-
+          -- leaving instruction the cave's $v0 contract replaces); an injected
+          -- hook must nop it too or that instruction runs as the j's delay slot
+          -- and clobbers $v0 before the cave sees it (clk pinned to 0x80050000).
+          wr32(HOOK + 4, 0)
+        end
       end
       local bad = 0
-      for i = 1, 25 do
-        for b = 0, 3 do
-          local p = (i - 1) * 8 + b * 2 + 1
-          if rd8(CAVE + (i - 1) * 4 + b) ~= tonumber(CAVE_CODE:sub(p, p + 1), 16) then
-            bad = bad + 1
+      if want_cave then
+        for i = 1, 24 do
+          for b = 0, 3 do
+            local p = (i - 1) * 8 + b * 2 + 1
+            if rd8(CAVE + (i - 1) * 4 + b) ~= tonumber(CAVE_CODE:sub(p, p + 1), 16) then
+              bad = bad + 1
+            end
           end
         end
       end
       L.log(string.format("INJ done readback=%08x dly=%08x cavebad=%d/%d",
-        rd(HOOK), rd(HOOK + 4), bad, 100))
-    else
-      L.log("INJ SKIP: site not retail or cave dirty")
+        rd(HOOK), rd(HOOK + 4), bad, 96))
     end
   end
 end)

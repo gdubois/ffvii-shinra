@@ -596,7 +596,34 @@ Therefore: **edit 7 pulled** - `sac_atb.py` no longer calls `ffwd_skip.patch_exe
 hook-free on the v1.6.2 stack (gates green; not byte-identical to the published record -
 `sac_atb` builds are not byte-reproducible, skill gotchas), the v1.7.0 reservation lifted.
 The skip/speed-up item stays open under the 2026-12-14 never-shelve ruling and must cover
-summons, not only limits (user, 2026-12-15). The one recorded door: a hook shape that survives
-a mid-episode restore on PCSX-Redux, or DuckStation-side proof that the shipped shape is safe
-there. The module, its unit
-tests and the probe routes stay in tree.
+summons, not only limits (user, 2026-12-15). The safety door is closed on PCSX-Redux as of
+session 13 (2026-12-17): session 6's restore-hang was a stale-state confound - a state captured
+on build X and restored on build Y runs X's RAM code (the state carries the EXE text) - and with
+per-build capture the shipped load-free shape survives its own mid-episode restore clean. What
+remains open is the functional door, not safety: the chord has never amplified a real
+limit/summon cinematic and the harness cannot reach one (the LIMIT-row entry gate needs a bar
+above 122, charging is +8/battle, and every saved zone is encounter-less). The doors left are a
+DuckStation playtest in the user's environment (session 12's), a user save from an encounter-zone
+battle with a high limit bar, or an RE pass over the BATTLE.X gate/charge code. The module, its
+unit tests and the probe routes stay in tree.
+**Session 14 (2026-12-17) closes the harness-reach door and the clock-race family.**
+`tools/qa/probe_limcin.lua` pokes the party limit bars to 0xFF at the first battle frame and
+reaches a real limit cinematic at boot-start (`st=2 ep=2`, chord held, 4000-frame window). On the
+count-diagnostic build the gate-entry counter never moves past its ~100 beat-driven setup calls:
+`0x800A1158` is not called while the cutscene plays, so the v2 hook is inert by counter evidence.
+v1 (dispatcher store) was traced never executing in-episode, and the clock `0x80051568` writer is
+not a resident store (DMA/scratch alias suspected) - every clock-race site is dead. The remaining
+named resident site is the beat/callback machine `0x8001155C` (5-state phase machine, session 5)
+as a beat-repetition hook; whether it ticks in-episode is unmeasured and needs a resident-side
+counter (the ENT pattern), not a watchpoint. Full evidence: findings Session 14.
+**Session 15 (2026-12-17) closes the last two resident doors without a build.** Script-VM pump
+A/B on the opening-battle limit class (`tools/qa/probe_wcamp.lua` + route `limcin_wcamp.txt`):
+zeroing the wait counter every frame inside the cinematic window is behaviour-identical to
+control - the VM does not pace this class. st-poke (`tools/qa/probe_stpoke.lua`): forcing the
+beat state word `0x80095DD4` to 0 mid-cinematic holds with zero reaction across words and
+screen - the beat/callback machine `0x8001155C` does not tick in-episode, so session 14's
+EXE-side ENT-counter build is unnecessary. The scratchpad/IRAM census is harness-unreachable
+(PCSX-Redux Lua exposes main RAM only; skill gotchas). The cutscene-clock pacer is therefore
+outside every resident image and census the harness can reach; remaining doors: DuckStation-side
+watchpoint RE on `0x80051568` in-episode, or PCSX-Redux save-state-format RE for a scratchpad
+census. Full evidence: findings Session 15.

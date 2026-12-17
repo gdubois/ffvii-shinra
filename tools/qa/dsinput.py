@@ -1,0 +1,162 @@
+"""dsinput.py - keyboard/mouse injection for DuckStation autonomous QA.
+
+DuckStation's Qt loop consumes queued WM_KEYDOWN/WM_KEYUP but ignores desktop-level
+injection: SendInput keys never reach it (verified 2026-12-17 - a Notepad control test
+accepted the same SendInput burst), while PostMessageW of the same keys does. Keys are
+therefore posted straight to the window (no focus needed); mouse stays on SendInput
+absolute clicks, which DuckStation accepts.
+
+    python dsinput.py fg
+    python dsinput.py press RETURN 3 150     # vk name, count, hold ms
+    python dsinput.py hold RETURN 3000       # one press held for ms
+    python dsinput.py tap UP 100             # single press, hold ms
+    python dsinput.py click 832 333          # screen-coordinate left click
+"""
+import ctypes
+import sys
+import time
+
+user32 = ctypes.windll.user32
+
+VK = {
+    "ENTER": 0x0D, "RETURN": 0x0D, "SPACE": 0x20, "ESC": 0x1B, "BACK": 0x08, "TAB": 0x09,
+    "UP": 0x26, "DOWN": 0x28, "LEFT": 0x25, "RIGHT": 0x27,
+    "F1": 0x70, "F2": 0x71, "F3": 0x72, "F4": 0x73, "F5": 0x74, "F6": 0x75,
+    "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B,
+}
+for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+    VK[c] = ord(c)
+for d in range(10):
+    VK[str(d)] = 0x30 + d
+
+
+def _pid_of(hwnd):
+    pid = ctypes.c_ulong()
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def find_hwnd(name="duckstation"):
+    """The top-level window of the duckstation process (title is the game name)."""
+    import subprocess
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                         check=False).stdout
+    pids = {int(line.split(",")[1].strip('"')) for line in out.splitlines()
+            if line.startswith('"') and name in line.lower()}
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(hwnd, _):
+        if _pid_of(hwnd) in pids and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(cb, None)
+    if not found:
+        raise SystemExit("duckstation window not found")
+    return found[0]
+
+
+def foreground(hwnd):
+    user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+    # Windows refuses a foreground steal from a background process; the AttachThreadInput
+    # dance is the standard workaround and is enough for our own QA window.
+    fg = user32.GetForegroundWindow()
+    if fg != hwnd:
+        tid_fg = user32.GetWindowThreadProcessId(ctypes.c_void_p(fg), None)
+        tid_me = user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), None)
+        user32.AttachThreadInput(tid_me, tid_fg, True)
+        user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        user32.AttachThreadInput(tid_me, tid_fg, False)
+    time.sleep(0.15)
+    return user32.GetForegroundWindow() == hwnd
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort),
+                ("dwFlags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                ("dwExtraInfo", ctypes.c_ulonglong)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long),
+                ("mouseData", ctypes.c_ulong), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_ulonglong)]
+
+
+class INPUT(ctypes.Structure):
+    # The OS validates cbSize against its own sizeof(INPUT) (40 on x64): the union
+    # must carry the largest variant (mouse), not just the keyboard one.
+    class _Union(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+    _fields_ = [("type", ctypes.c_ulong), ("union", _Union)]
+    _anonymous_ = ("union",)
+
+
+_HWND = None
+
+
+def _hwnd():
+    global _HWND
+    if _HWND is None:
+        _HWND = find_hwnd()
+    return _HWND
+
+
+def _send(vk, down):
+    # Qt key events carry the scan code in lParam bits 16-23; bit 30 marks a repeat.
+    scan = user32.MapVirtualKeyW(vk, 0)
+    lparam = 1 | (scan << 16) | (0 if down else 0xC0000000)
+    msg = 0x0100 if down else 0x0101
+    if user32.PostMessageW(ctypes.c_void_p(_hwnd()), msg, vk, lparam) == 0:
+        raise SystemExit(f"PostMessage failed err={ctypes.get_last_error()}")
+
+
+def click(x, y):
+    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    for flags in (0x0001 | 0x0002, 0x0001 | 0x0004):
+        inp = INPUT(type=0, mi=MOUSEINPUT(dx=int((x + 0.5) * 65536 / sw),
+                                          dy=int((y + 0.5) * 65536 / sh), dwFlags=flags))
+        if user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp)) != 1:
+            raise SystemExit(f"SendInput click failed err={ctypes.get_last_error()}")
+        time.sleep(0.12)
+
+
+def press(vk, hold_ms=60):
+    _send(vk, True)
+    time.sleep(hold_ms / 1000.0)
+    _send(vk, False)
+
+
+def hold(vk, ms):
+    _send(vk, True)
+    time.sleep(ms / 1000.0)
+    _send(vk, False)
+
+
+def main(argv):
+    mode = argv[1]
+    if mode == "fg":
+        hwnd = find_hwnd()
+        if not foreground(hwnd):
+            raise SystemExit("could not raise the window")
+        return
+    if mode == "click":
+        click(float(argv[2]), float(argv[3]))
+        return
+    vk = VK[argv[2].upper()]
+    if mode == "press":
+        for _ in range(int(argv[3])):
+            press(vk, int(argv[4]) if len(argv) > 4 else 60)
+            time.sleep(0.12)
+    elif mode == "hold":
+        hold(vk, int(argv[3]))
+    elif mode == "tap":
+        press(vk, int(argv[3]) if len(argv) > 3 else 60)
+    else:
+        raise SystemExit(f"bad mode {mode}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

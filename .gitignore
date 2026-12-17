@@ -46,6 +46,7 @@ __pycache__/
 # symlinked-to-elsewhere variants are ignored too
 rom
 tools/pcsx
+tools/duckstation
 tools/bios
 tools/xdelta3
 saves/

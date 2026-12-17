@@ -1,0 +1,80 @@
+{
+  "d1:BATTLE/BATTLE.X": {
+    "claims": [
+      {
+        "name": "ffwd_skip",
+        "size": 104,
+        "start": "0x800f1e78"
+      }
+    ],
+    "span": [
+      "0x800a0000",
+      "0x800f38ac"
+    ]
+  },
+  "d1:SCUS_941.63": {
+    "claims": [
+      {
+        "name": "ffwd_amp",
+        "size": 616,
+        "start": "0x8004b9a0"
+      }
+    ],
+    "span": [
+      "0x8000f800",
+      "0x80070800"
+    ]
+  },
+  "d2:BATTLE/BATTLE.X": {
+    "claims": [
+      {
+        "name": "ffwd_skip",
+        "size": 104,
+        "start": "0x800f1e78"
+      }
+    ],
+    "span": [
+      "0x800a0000",
+      "0x800f38ac"
+    ]
+  },
+  "d2:SCUS_941.64": {
+    "claims": [
+      {
+        "name": "ffwd_amp",
+        "size": 616,
+        "start": "0x8004b9a0"
+      }
+    ],
+    "span": [
+      "0x8000f800",
+      "0x80070800"
+    ]
+  },
+  "d3:BATTLE/BATTLE.X": {
+    "claims": [
+      {
+        "name": "ffwd_skip",
+        "size": 104,
+        "start": "0x800f1e78"
+      }
+    ],
+    "span": [
+      "0x800a0000",
+      "0x800f38ac"
+    ]
+  },
+  "d3:SCUS_941.65": {
+    "claims": [
+      {
+        "name": "ffwd_amp",
+        "size": 616,
+        "start": "0x8004b9a0"
+      }
+    ],
+    "span": [
+      "0x8000f800",
+      "0x80070800"
+    ]
+  }
+}
