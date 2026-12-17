@@ -2,7 +2,11 @@
 -- 0x80051568. The shipped hook site (exe 0x8003D854) never executes, so the
 -- +1/frame writer is elsewhere; this catches its PC. Needs --debugger.
 -- Logs every write PC in frames [WLO, WHI), plus a distinct-PC census at the end.
-local WLO, WHI = 3600, 4200
+-- window overridable per run via --var FFWD_WLO=<n> --var FFWD_WH=<n>
+-- (mid-episode restore runs need a window starting at 0: the frame counter
+-- restarts at the restore, and the cold recipe cannot reach 3600 under
+-- --debugger anyway - the ~f2200 Junon interpreter freeze is in the way)
+local WLO, WHI = tonumber(_G.FFWD_WLO) or 3600, tonumber(_G.FFWD_WH) or 4200
 local census = {}
 local total = 0
 

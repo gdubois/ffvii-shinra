@@ -84,6 +84,9 @@ section in order; a new entry adds its own line there.
 - [ffwd hook safety closure: a 12-variant hang bisect kills every clock-preserving cave shape; edit 7 is pulled and both sets rebuild hook-free on the v1.6.2 stack (2026-12-15)](#ffwd-hook-safety-closure-a-12-variant-hang-bisect-kills-every-clock-preserving-cave-shape-edit-7-is-pulled-and-both-sets-rebuild-hook-free-on-the-v162-stack-2026-12-15)
 - [Release v1.6.3 (2026-12-16): the hook-free v1.6.2 stack, published after playtest](#release-v163-2026-12-16-the-hook-free-v162-stack-published-after-playtest)
 - [ffwd hook Session 8: cave-region load write-back loss pinned; the new load-free store shape is cold-boot and state-in clean; the chord is still PCSX-Redux-inert (2026-12-16)](#ffwd-hook-session-8-cave-region-load-write-back-loss-pinned-the-new-load-free-store-shape-is-cold-boot-and-state-in-clean-the-chord-is-still-pcsx-redux-inert-2026-12-16)
+- [ffwd hook Session 9 (2026-12-17): write-free is not read-free - the 12-variant bisect was confounded; cave moved to 0x80062390 and per-build screening is green across credits, battle, limit, field and episode](#ffwd-hook-session-9-2026-12-17-write-free-is-not-read-free-the-12-variant-bisect-was-confounded-cave-moved-to-0x80062390-and-per-build-screening-is-green-across-credits-battle-limit-field-and-episode)
+- [ffwd hook Session 10 (2026-12-17): the delay-slot nop fixes the injector-side pin; the dispatcher is proven not the episode pacer; the clk-writer census is empty; the gate module residency disagrees with session 3](#ffwd-hook-session-10-2026-12-17-the-delay-slot-nop-fixes-the-injector-side-pin-the-dispatcher-is-proven-not-the-episode-pacer-the-clk-writer-census-is-empty-the-gate-module-residency-disagrees-with-session-3)
+- [Cave tool and persisted cave map file (2026-12-17)](#cave-tool-and-persisted-cave-map-file-2026-12-17)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2495,3 +2498,81 @@ save-state load, with its amplification never observed end-to-end through the co
 - Open door unchanged: a DuckStation playtest of `work/hooktest2` (hold L2+R2 through a limit
   episode or summon). If DuckStation's dynarec writes loads back normally the chord fires
   there; if it also fails, the next avenue is moving the cave to a different zero region.
+
+## ffwd hook Session 9 (2026-12-17): write-free is not read-free - the 12-variant bisect was confounded; cave moved to 0x80062390 and per-build screening is green across credits, battle, limit, field and episode
+- **The pull reason dissolves.** The 2026-12-15 closure ("every clock-preserving cave shape hangs
+  a mid-episode restore", Session 6) ran 12 rebuilt images against ONE state
+  (`d3_cap3600.state`) captured from a single build. A PCSX-Redux save state carries all of main
+  RAM - including the loaded EXE text - so restoring overrode the rebuilt image's code on 11 of
+  the 12 runs: every "shape" actually executed the captured cave, and the shape-to-hang
+  correlation measured nothing. The bisect is void; the safety pull it forced is dissolved.
+- **Site 1 was live data.** The original cave `0x8004B97C` is not padding: the New Game intro
+  overwrites its words 3 and 6 (the DuckStation black-screen freeze, `work/hooktest2/black
+  screen.sav`) - the hook jumped into game data.
+- **Site 2 was write-zero but read.** `0x8005238C` (the 260-byte zero run inside the loaded text)
+  stayed zero in all five monitor runs, but the credits scene READS it through a neighbouring
+  16-bit table overrun: `work/qa_hook3_cold` hung at f~4800 with the hook live, while the
+  hook-off control passed 40k. Write-free is not read-free.
+- **Site 3 (shipped in `work/hooktest4`).** `0x80062390`: the 128-byte zero run between the
+  4-byte and record tables, write-zero in all five monitor runs; `CAVE_LEN` 128 (code 100 + 12
+  slack). `tools/ffwd_skip.py` updated; `tools/qa/probe_inject.lua` regenerated from the module
+  (hook `0x8003d854` -> `0x80062390`, 100 code bytes); unit tests 23 passed.
+- **Per-build screening, all exit 0 (`work/qa_hook4_*`).** Cold credits 6k with the hook LIVE:
+  the E window's code loads once at f400 and stays constant - the credits hang is gone. Battle
+  20k / mid-limit 15k / field 20k (state-in): E stays zero, no crash. Injected episode run
+  (`probe_inject` + `d3_junon.state` + the disc-1 opening route, 30k): cave intact every poll,
+  zero rewrites, no hang.
+- **Verdict path still open.** The chord-hold + live-episode amplification has never been
+  observed end-to-end on a clean site: the 2026-12-15 "cave loads misread" negative was measured
+  on the old clobbered site. First attempt (`work/qa_hook4_verdict`, recipe route
+  `tools/qa/route_hook2_ep.txt`) timed out at f2440 - the restored-state menu scene runs ~4 fps
+  on PCSX-Redux JIT; relaunched as `work/qa_hook4_verdict2` with a 2100 s deadline.
+- Still owed: a DuckStation playtest (the ship target) and summon coverage, not only limits.
+
+## ffwd hook Session 10 (2026-12-17): the delay-slot nop fixes the injector-side pin; the dispatcher is proven not the episode pacer; the clk-writer census is empty; the gate module residency disagrees with session 3
+- **Injector pin root-caused and fixed.** The shipped patch nops the displaced store's delay slot at
+  `HOOK+4`; `probe_inject` wrote only the hook word, so the original base-leaving delay-slot
+  instruction ran as the injected `j`'s delay slot and clobbered `$v0` before the cave - the cave's
+  retail store then pinned the clock word to `0x80050000` (the f2453 pin). The template now nops
+  `HOOK+4` on inject; the verdict route with `FFWD_INJECT=1` passes menu and episode at the
+  control's exact +1/frame rate, exit 0 (`work/qa_hook4_injfix`). Probe globals are env-driven
+  (`FFWD_INJECT`/`FFWD_CHORD`), default log-only.
+- **Baked hook verified live on cold boot** (j word at `0x8003D854`, cave first word at
+  `0x80062390`, `work/qa_hook4_scan`); every "retail at D854" reading was a `--state-in` artifact
+  (state restore replaces the loaded code image).
+- **Dispatcher is not the episode pacer.** Chord-hold, no-chord and control runs share an identical
+  episode clk rate with the hook live and the pad gate passing in-episode: the hook site never
+  executes during the episode. Session 5's "store pacer" was a poke artifact. The clock-race lever
+  through the dispatcher cannot pace episodes.
+- **clk-writer census empty.** Full-RAM dumps (credits + mid-episode) scanned for every store form
+  reaching `0x80051568`: only the dispatcher pair `0x8003D7F4`/`0x8003D854`. The episode's +1/frame
+  advance is not a resident-code store - DMA/scratch alias suspected, open.
+- **Byte-order invariant recorded:** code images are LE-serialized per word on disc and in RAM;
+  disassembly must byte-swap each word before capstone.
+- **Gate chain re-confirmed** (dispatcher `0x800146C4`, halfword `0x8009C560`, arms 2/4) but the
+  words at `0x800A1158` disagree with session 3's recorded prologue in both dumps: residency or
+  attribution moved; do not patch that address without a live re-verify.
+- Full evidence: `docs/ffwd-re-findings.md` Session 10.
+
+## Cave tool and persisted cave map file (2026-12-17)
+
+User ruling: the cave tool must populate and update a cave map file recording where each new
+function lives, so no patch can silently reuse a claimed span.
+
+- `psxkit/psxkit/cave.py` is the shared tool (psxkit submodule, CLI `python3 -m psxkit cave
+  find|check`): `find_zero_runs` for candidate spans, `census` for references into a span
+  (pointer words, `lui`+offset pairs, `j`/`jal` targets, each with its six surrounding words for
+  adjudication), `validate` for a candidate span, and the `CaveMap` claim registry.
+- `CaveMap.allocate` now moves a same-name claim to its new span (the file records where each
+  function lives now) and raises on a cross-name overlap or a span leaving the image;
+  `load_registry`/`save_registry` persist the maps to JSON, one entry per module image, hex
+  addresses.
+- `tools/sac_atb.py` `gate_caves` runs per hooked build: it registers every active cave
+  (`ffwd_amp`, `ffwd_skip`), validates each span against the patched exe bytes (all-zero padding,
+  no references), and repopulates `cave_map.json` at the repo root. Smoke-tested: idempotent
+  rerun, cross-name overlap raise, dirty-span raise.
+- Census bug fix: the `lui` page was extracted from bits 16-31 (opcode+rt) instead of the low
+  16-bit immediate, so `lui`+offset references never hit; `test_census_lui_offset_pair_hits`
+  pins the fix. Test geometry bugs in the new suite (big-endian words carry zero bytes) fixed in
+  the same pass.
+- Checks: pytest 206 passed (tools + psxkit), ruff clean, mypy tools clean.

@@ -11,7 +11,13 @@
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
-forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-15 (updated
+forbids shelving the animation speed-up / skip.** It stays an active work item. **2026-12-17: the
+2026-12-15 pull reason (12-variant hang bisect) is confounded and dissolved** - the bisect ran 12
+rebuilt images against one captured state, whose full-RAM restore overrode 11 of the 12 builds'
+code. The cave site is now `0x80062390` (128-byte zero run between the 4-byte and record tables;
+old sites were live data / credits-read), per-build screening is green across credits, battle,
+limit, field and episode on `work/hooktest4`, and what remains unproven is the verdict path
+end-to-end on a clean site plus a DuckStation playtest (history Session 9). **2026-12-15 (updated
 same day): the code hook went live in both shipped sets and was pulled the same day** (hook
 safety closure, §10) - `tools/ffwd_skip.py` edit 7 (boot-EXE dispatcher store `0x8003D854` ->
 cave `0x8004B97C`, L2+R2 hold amplifies the cutscene clock K=2) was applied by `sac_atb` and

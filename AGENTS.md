@@ -43,6 +43,8 @@ python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_ch
   point `docs/ffwd-re-handoff.md` (verdict, dead-end map, address map, harness limits,
   reproduction); chronological evidence: `docs/ffwd-re-findings.md`.
 - `docs/names.md` - the naming gate, enforced by `tools/namecheck.py`.
+- `cave_map.json` - code-cave registry: which patch's function lives at which address of which
+  module image; `tools/sac_atb.py`'s build gate repopulates it per hooked build (`psxkit.cave`).
 - `docs/draft-brief.md` - the drafter's brief for shorter wording (`work/draft/`).
 - `coding-standards.md` - review rules.
 - Disc images, `.cue`, `.bin`, screenshots and patch archives are gitignored: the release ships

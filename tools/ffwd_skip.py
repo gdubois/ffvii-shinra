@@ -12,7 +12,7 @@ as the source of the QA probe bytes; see docs/ffwd-re-findings.md
 
 Holding L2+R2 while a beat-machine episode runs accelerates it: a `j` over the
 dispatcher's clock store (boot EXE 0x8003D854, `sw $v0, 0x1568($at)`) jumps to
-a cave in the EXE's nop padding at 0x8004B97C that, while both triggers
+a cave in the EXE's zero padding at 0x80062390 that, while both triggers
 are held AND the beat machine is live (state word 0x80095DD4 nonzero),
 adds K=2 to the clock value on top of the body's own +1 before the store. The
 episode's clock-gated waits then expire in (N/(K+1)) frames instead of N.
@@ -99,8 +99,17 @@ DELAY_RETAIL = bytes.fromhex("0580023c")  # 0x8003D858 lui $v0, 0x8005
 RESUME = 0x8003D85C  # lw $v0, 0x1568($v0): the hook's nop delay slot ran 0x8003D858
 CLOCK = 0x80051568  # the cutscene clock word the dispatcher increments
 STATE = 0x80095DD4  # beat-machine state: 0002 episode, 0004 transition, 0000 idle
-CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
-CAVE_LEN = 668  # the zero run's length, bytes
+# 2026-12-17 moves: the old site 0x8004B97C is live game data, not padding -
+# the game overwrote its words 3 and 6 during the New Game intro (the DuckStation
+# black-screen freeze, work/hooktest2/black screen.sav). The second site
+# 0x8005238C stayed write-zero in every monitor run but the credits scene
+# READS it (a neighbouring 16-bit table overruns into it): the hook's code
+# bytes became garbage schedule entries and the game hung at f~4800
+# (work/qa_hook3_cold). This site is the 128-byte zero run between the 4-byte
+# and record tables: write-zero in all five monitor runs (work/qa_cavefree_*);
+# the credits/battle/episode screens below re-check it. Asserted zero below.
+CAVE = 0x80062390 # the 128-byte zero run between the 4-byte and record tables
+CAVE_LEN = 128 # the zero run's length, bytes (code 100 + 12 slack)
 K = 2  # extra clock counts per dispatcher tick while the chord is held
 PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, decoded active high
 RAW_CHORD = 0x0003  # L2 (bit 0) | R2 (bit 1) in the decoded button halfword

@@ -144,6 +144,54 @@ change (gotchas 2026-12-10).
   stack, gates green on the rebuild (not a byte-return to the published record: `sac_atb`
   builds are not byte-reproducible, skill gotchas - the published v1.6.2 bytes stay the
   published deltas + SHA256SUMS).
+- **2026-12-17: the hook's cave got a site that survives every scene - and the old pull reason
+  dissolved.** The pull (2026-12-15) rested on "every clock-preserving cave shape hangs a
+  mid-episode restore"; that bisect was confounded - the 12 shapes ran against one state captured
+  from a single build, so restored RAM code overrode 11 of the 12 rebuilt images and the "shape"
+  differences measured nothing. Re-screened per-build on `work/hooktest4` (cave moved twice:
+  0x8004B97C is live game data - words 3/6 overwritten in the New Game intro, the DuckStation
+  black screen; 0x8005238C is write-zero but the credits scene READS it through a neighbouring
+  16-bit table overrun - hang at f~4800): the new site 0x80062390 is the 128-byte zero run
+  between the 4-byte and record tables, write-zero in all five monitor runs. Screening (all exit
+  0, `work/qa_hook4_*`): cold credits with the hook LIVE pass (code loads f400, constant), and an
+  injected mid-episode run (probe_inject + d3_junon.state + limit recipe) keeps the cave intact
+  30k frames with no hang. Correction (same day): the battle/limit/field screens used
+  `--state-in`, and a state restore carries the capturing build's code - the baked hook never
+  survives it - so those three runs were hook-free controls and prove nothing about the hook;
+  only injected runs (or cold boots) run the hook under state-in. The hook is no longer pulled
+  for safety on PCSX-Redux; what is still unproven is the verdict path end-to-end (chord hold +
+  live episode -> amplified clock) on the new site - the 2026-12-15 "misread loads" negative was
+  measured on the old clobbered site - plus a DuckStation playtest, the ship target. The one
+  open failure: the injected verdict recipe route hard-hangs at f2440 in menu state
+  (menu=ffff/pause=0001, clock pinned, hook word and cave intact, no frames after; the control
+  arm on the identical route runs clean). **RESOLVED same day (Session 10):** the injector was
+  missing the delay-slot nop the shipped patch applies at `HOOK+4`, so the original base-leaving
+  instruction ran as the injected `j`'s delay slot and pinned the clock word before the cave;
+  with the nop the verdict route passes menu and episode at the control's exact rate, exit 0
+  (`work/qa_hook4_injfix`). **But the amplified verdict is now proven NEGATIVE on PCSX-Redux for
+  this site:** chord-hold, no-chord and control arms share an identical episode clk rate (+1/frame)
+  with the hook live and the cave's pad gate passing in-episode - the dispatcher store never
+  executes during the episode, so the clock-race lever through it cannot pace episodes (findings
+  Session 10). Remaining doors: the episode clk writer (not a resident-code store - full-RAM store
+  census empty; DMA/scratch alias suspected), a gate-condition patch (the `0x800A1158` gate fn
+  residency disagrees with Session 3's record - re-verify against a live trace before patching),
+  and the DuckStation playtest, the ship target.
+  Summon coverage is static-only: limit and summon
+  cinematics are the same cutscene episode class (findings 2026-12-12 census), so the beat-state
+  gate should cover them, but no summon test run exists yet. Unit tests 23 passed;
+  `verify_final` not yet run against a hook-free rebuild (hooktest4 is a test build, not the
+  release).
+- **2026-12-17 (later): code caves are a shared, tested tool with a persisted map file.**
+  `psxkit/psxkit/cave.py` (CLI `python3 -m psxkit cave find|check`) gives zero-run search, a
+  reference census (pointer words, `lui`+offset pairs, `j`/`jal` targets, six-word context each),
+  span validation and the `CaveMap` claim registry; `tools/sac_atb.py` `gate_caves` registers
+  every active hook cave per hooked build, validates the span against the patched exe, and
+  repopulates `cave_map.json` at the repo root - one entry per module image, recording which
+  patch's function lives at which address. Same-name re-claim moves the recorded span; a
+  cross-name overlap or a dirty span raises at build time. Census `lui` page extraction was
+  wrong (bits 16-31, opcode+rt, instead of the 16-bit immediate); fixed and pinned by test.
+  Checks: pytest 206 passed (tools + psxkit), ruff clean, mypy tools clean; `gate_caves`
+  smoke-tested (idempotent rerun, overlap raise, dirty-span raise).
 - **USER RULING (2026-12-14): the animation speed-up / skip (feature #2) is NEVER shelved.** Every
   "shelve / closed for good" disposition in these bullets is overridden: the RAM-lever evidence
   stands, but the feature stays active and the §7 code-hook path (handoff) is greenlit, with

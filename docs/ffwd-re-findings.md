@@ -2127,3 +2127,207 @@ stand.
   fires there; if it also fails, the next avenue is moving the cave to a different zero region
   (the region-specificity hypothesis) - which needs a runtime-free zero run in the EXE
   (`qa_nav1`: EXE zero padding is live string data, so region choice must be verified).
+
+## Session 9 (2026-12-17): the old cave is live data - DuckStation freeze forensics, cave moved
+## to 0x8005238C, hook verified loaded and intact on hooktest3
+
+**The DuckStation New Game freeze, root-caused offline.** The user reported (hooktest2 build,
+DuckStation 1.4): cursor to New Game, START, black screen, game slow. The freeze state
+(`work/hooktest2/black screen.sav`) was parsed without the emulator by the new
+`tools/qa/parse_duckstate.py` (DuckStation .sav container: 14-u32 header at 0xA8, zstd core
+blob, RAM as host-order u32 words; the RAM base located by searching the blob for the
+little-endian hook word at 0x8003D854 - one occurrence, base at blob 0x1a63). Findings:
+clock 0x80051568 = 0x8bf and advancing (the dispatcher still ticks), beat state 0x80095DD4 = 0
+(idle - the scene never resumed), and the old cave at 0x8004B97C no longer holds the hook's
+code: words 3 and 6 are live game data. The hook's `j` over the clock store therefore jumps
+into game data every dispatcher tick - the black screen is the hook executing clobbered bytes.
+
+**The clobber is reproducible without DuckStation.** `tools/qa/probe_cavefree.lua` (sum/nonzero
+per poll over word-aligned regions) on the hook-free monitor build, cold route: region B
+(0x8004B97C, 16 words) is zero until f=240, takes load-writeback values at f=390, then is
+clobbered to (sum 4139, nz 28) at f=4740 - during the New Game intro. The region is not
+padding: it is indexed live data (a 16-bit table neighborhood), exactly what `qa_nav1` warned
+("EXE zero padding is live string data, so region choice must be verified").
+
+**Five-run freedom monitor for the candidate window.** probe_cavefree over cold boot->intro->
+opening battle (40k frames), Junon field idle (30k), d3 battle (20k), mid-limit state-in (15k),
+post-opening field (20k): the aligned 256-byte window at 0x8005238C (inside the 260-byte zero
+run at 0x8005238B, sandwiched between two 16-bit tables) stays zero in every run except the
+cold run, where its first non-zero appearance is the hook's own code at load. The old cave's
+clobber appears only on the cold intro run - consistent with load/writeback, not with the
+episode.
+
+**The move.** `tools/ffwd_skip.py`: CAVE 0x8004B97C -> 0x8005238C, CAVE_LEN 668 -> 256 (the
+aligned window; the 4-byte run at the window's tail is unused padding). The unit tests read
+the constants symbolically and follow the move (23 passed). `tools/qa/probe_inject.lua`
+regenerated from the module (hook 0x8003d854 -> 0x8005238c, 100 code bytes). `tools/qa/
+probe_cavefree.lua` monitors the new window as region G. `tools/ffwd_amp.py` keeps its dead
+site with a DEAD SITE banner: its 520-byte code has no write-free site that fits, so edit 6
+must not be built.
+
+**Retraction, scoped.** Sessions 6 and 8 judged cave shapes against states that carry the
+clobbered old cave in their RAM (a save state restores the full 2 MB, code included): every
+shape that jumped to 0x8004B97C executed clobbered data after restore, so the 12-shape
+"every clock-preserving shape hangs" bisect and the load-write-back trace measured the
+clobber, not the shapes. The hook shape was never the suspect; the site was. This does not
+re-open the chord verdict (still unproven end-to-end) - it removes the false safety blocker
+"every shape hangs on restore".
+
+**hooktest3 verification (PCSX-Redux).** Cold route on the rebuilt hook disc: region G holds
+the assembled cave's exact signature (sum 6195, 72 nonzero bytes of 100) from f=390 onward -
+code loaded once, never rewritten; region B reproduces the intro clobber as control; no
+freeze through the New Game selection. Episode/state-in run with probe_inject: pending at
+write time, result appended below when it lands.
+
+### Session 9 addendum (same day): write-free is not read-free - the D window hangs the
+### credits; cave moved to the E run at 0x80062390
+
+The hooktest3 cold run (new cave at 0x8005238C) did not complete: the emulator went silent
+after f=4800 and the 900 s timeout killed it (work/qa_hook3_cold). The cave code was intact
+(region G signature = the assembled code, unchanged) and the gate was closed (st=0, credits),
+so the hook's executed path was retail-equivalent - the hang was not in the cave's logic.
+Discriminators:
+
+- hooktest2 (old cave, same code bytes at 0x8004B97C) cold 6000 frames on PCSX-Redux JIT:
+  **passes** (work/qa_hook2_cold). Same code, old address, no hang - including the frames
+  before the intro clobber and after it.
+- hook-free cold 40k: passes, and the D window (0x8005238B+260, superset of the new cave
+  window) stays zero for the whole run - the game never WRITES it.
+- The only remaining consistent mechanism: the credits scene READS the window around f4800
+  (the neighbouring 16-bit tables overrun into the gap; the gap is read as schedule entries).
+  hooktest3 put code bytes there -> garbage entries -> hang. hooktest2's old gap is not read
+  by credits (its code ran there for 4600 frames without hanging), and after the intro
+  clobber it holds game data again - which is why hooktest2 passes on PCSX-Redux while
+  hanging on DuckStation at New Game for the clobber reason.
+
+Writes are monitorable (probe_cavefree sums every poll); reads are not. A write-free site
+is therefore necessary but not sufficient: each candidate must also survive a credits
+run and a battle/episode run with the hook live.
+
+**The move.** `tools/ffwd_skip.py`: CAVE -> 0x80062390, CAVE_LEN -> 128 (the 128-byte zero
+run between the 4-byte and record tables; code 100 + 12 slack fits). The five-run monitor
+covers it for writes; the hooktest4 chain (work/qa_hook4_*) screens it for reads: cold
+credits 6k first, then battle 20k / mid-limit 15k / field 20k / injected-episode 30k.
+
+### Session 9 addendum (2026-12-17, cont.): byte order closed, E-clobber closed, the
+### battle/limit/field screens were hook-free, and the freeze is menu-state-local
+
+Three closures and one correction from the hooktest4 verdict chain (work/qa_hook4_*):
+
+- **Byte order is closed; bake and inject agree.** `tools/qa/probe_bytedump.lua` (address-order
+  byte dump at hook, cave, clock and state, cold hooktest4 credits, f600:
+  work/qa_hook4_bytedump2) shows the on-RAM byte sequences are the module byte strings verbatim
+  (`e4880108` hook word; `f8ffbd27 0000a9af ...` cave) and the clock word reads `b3 00 00 00`
+  (179, sane): guest RAM words are host-LE, so an LE uint32 read is the semantic word and every
+  cave word decodes as valid MIPS under that view (op 9 addiu, op 43 sw with rs=$sp, rt=$t1/$t2,
+  imm 0/4 verified bit-wise). The "injected cave is byte-swapped" line of suspicion is dead:
+  bake (file bytes copied verbatim into RAM) and inject (`wr32` of the same semantic words)
+  produce identical RAM bytes.
+- **The E site is not clobbered by the trigger scene.** The cavefree monitor on the control
+  build over the identical verdict route (work/qa_hook5_cavefree) holds E at 0/0 for the whole
+  run, including the f2240-f2400 state=0003 window and the menu that opens at f2305 in both
+  arms. The "trigger scene writes the cave" hypothesis is dead.
+- **Correction: the battle/limit/field screens proved nothing about the hook.** All three used
+  `--state-in`, and a state-restore carries the capturing build's code region: the baked hook
+  never survives it. Only runs that inject (probe_inject, INJECT default-on) actually run the
+  hook under state-in. So the hook-live evidence on the E site is: cold credits 6k PASS
+  (baked), injected episode 30k PASS, injected verdict recipe route HANG at f2440. The
+  battle/limit/field passes were hook-free control runs.
+- **The verdict freeze is menu-state-local.** verdict2's last frame log is f2440 with the clock
+  word pinned at 0x3b2e, state=0000 and the hook word intact; menu=ffff/pause=0001 have held
+  since f2325 (the route's circle opens the menu in the field). The emulator then stops
+  producing frames entirely (hard hang), while the control arm on the same route runs to 6500.
+  A standalone probe_freeze.lua died at boot (0xC0000005, zero frames logged) with state-in,
+  so the frame-exact window was folded into probe_inject.lua (the proven state-in probe) as
+  FZ lines over f2360..2560; the run is work/qa_hook4_freeze2.
+
+### Session 9 addendum (2026-12-17, cont. 2): the verdict hang is the injector's byte order -
+### probe_inject wrote the cave LE-swapped; fixed to address-order bytes
+
+The frame-exact run (work/qa_hook4_freeze2, probe_inject with the FZ window) hangs at f2453 -
+the same menu-state window as verdict2 (f2440-f2460) - and its FZ lines carry the smoking gun:
+`c0=f8ffbd27 c3=0580013c` on an LE uint32 read means the RAM bytes at the cave are
+`27 bd ff f8` and `3c 01 80 05`, i.e. each chunk word stored LE - the byte image of the baked
+cave reversed word-for-word (probe_bytedump: the baked image is the module byte string verbatim,
+`f8 ff bd 27 ...`). The CPU's fetch view reads those bytes as op 0x3E / invalid REGIMM forms:
+the killed run's final line is exactly that fault - `Unknown instruction for dynarec -
+address 80062394, instruction f8ffbd27 / First chance exception: ReservedInstruction from
+0x80062390` (cave word 0). Mechanism, whole chain:
+
+1. state-in restore wipes the baked hook; probe_inject patches it back into RAM after restore.
+2. the injector wrote the hook word correctly (`wr32(HOOK, 0x80188e4)` = baked bytes
+   `e4 88 01 08`) but the cave chunks through `wr32(chunk_value)`, which stores them LE:
+   byte-swapped against the baked image.
+3. the hook site's `j CAVE` sits in a dynarec-cached block, so the poked word does not fire
+   until the block is retranslated (the standing poke gotcha): the swapped cave stays unexecuted
+   while the dispatcher runs from cached retail code - clock advances normally, cave "intact"
+   on readback (readback compares through the same LE view, so it self-agrees).
+4. the menu opening at f2305 changes the block layout; the hook-site block is retranslated
+   around f2440-f2460; the `j` fires into the swapped cave; ReservedInstruction; the game's
+   exception path cannot recover; the emulator stops producing frames (hard hang).
+5. the control arm has neither the hook word nor the cave bytes, so it never faults - which is
+   why the identical route "hangs with the hook" and runs clean without it.
+
+This also voids the earlier injected-run readings: in every state-in run so far the injected
+cave was never executed (cache-inert), so "hook-live episode pass" was really "hook word
+present, cave unexecuted, retail semantics". The amplification mechanism itself was validated
+separately by the data-poke test (clock word poked from Lua, CLOCKAMP arms), which does not
+touch code.
+
+Fix (tools/qa/make_probe_inject.py template + regenerated probe_inject.lua): write and verify
+the cave per byte in address order (`wr8`/`rd8` over the chunk hex), so the injected image is
+byte-identical to the baked one. The hook-word write was already correct.
+
+## Session 10 (2026-12-17): the delay-slot nop is the injector-side pinning cause; the dispatcher is proven NOT the episode pacer; the clk-writer census is empty; the gate module residency disagrees with session 3
+
+**1. Injector delay-slot contract (root cause of the f2453 clk pin).** The shipped patch nops the
+displaced store's delay slot at `HOOK+4` (`0x8003D858`: the base-leaving instruction that feeds the
+cave's `$v0` contract). `probe_inject` wrote only the hook word, so the original delay-slot
+instruction executed as the injected `j`'s delay slot and clobbered `$v0` to base before the cave
+saw it - the cave's retail store then wrote `0x80050000` into the clock word on the first tick
+after retranslation. Fix: the template nops `HOOK+4` on inject and logs `dly=` in the readback.
+Verdict route (`d3_junon` state-in, hooktest4 Disc 3, `FFWD_INJECT=1`): menu passes, episode runs,
+clk +1/frame at the control's exact rate (`work/qa_hook4_injfix`, exit 0). Probe globals are now
+env-driven (`FFWD_INJECT`/`FFWD_CHORD`); the default stays log-only.
+
+**2. The baked hook is live on cold boot; every "retail at D854" reading is a state-in artifact.**
+Cold byte scan of hooktest4 Disc 3 at f600 (`work/qa_hook4_scan`): j word at `0x8003D854`, cave
+first word `0x27BDFFF8` at `0x80062390`. A `--state-in` run replaces all RAM - including the
+loaded code image - with the capture build's, wiping both the baked hook and (pre-fix) injected
+ones. Sessions that read retail at D854 after a state restore measured the state's RAM, not the
+disc.
+
+**3. The dispatcher is not the episode pacer.** Chord-hold vs no-chord vs control
+(`work/qa_hook4_chord` / `_injfix` / `_injfixctrl`): identical episode-window clk rate (+1/frame;
+f2600 = `0x3bce` in all three) while the hook is live and the cave's pad gate passes in-episode
+(decoded halfword bits 0/1 set, `padw=2003`, so `(pad & 3) - 3 == 0`). Had the hook site executed
+in-episode, the chord arm would add K per tick. Therefore the dispatcher store does not run during
+the episode and session 5's "store pacer" reading was a poke artifact - the poke-void gotcha
+applies. The clock-race lever through the dispatcher cannot pace episodes.
+
+**4. clk-writer census over decompressed RAM is empty.** Two full-RAM dumps (credits f600 cold;
+mid-episode f2500 state-in) scanned for every store form (op 0x28-0x2B) reaching `0x80051568`
+under any base split (imm families `0x?568` for base `0x8005?000`): the only true sites are
+`0x8003D7F4` and `0x8003D854` (the dispatcher pair; the latter reads retail in the state-in dump
+per point 2). No resident-code store writes the episode's +1/frame: the episode clock advance is
+not a static store (DMA/copy or scratch alias suspected) - open.
+
+**5. Byte-order invariant.** Code images in RAM and on disc are little-endian serialized per word
+(raw bytes at D854 = `e4 88 01 08` for the j word, `68 15 22 ac` for retail store). `patch_exe`'s
+LE packing is correct. Disassembly must byte-swap each word before capstone (BE mode on the
+swapped stream); BE-on-raw yields garbage (`swc2` et al).
+
+**6. Gate chain re-confirmed statically; gate module residency disagrees with session 3.** From
+the swapped cold dump: EXE dispatcher `0x800146C4` reads halfword `0x8009C560`; `==2` -> per-frame
+`0x800140F4` (stores `0x80095DD4 = 0`, sets cutscene buffers) then gate fn `0x800A1158` with
+`a0=5`; `==4` -> `0x800A00CC` with `a0=3`; else loop exit. But the words at `0x800A1158` in both
+of today's dumps do not match session 3's recorded gate prologue (`addiu $sp,-0x38` /
+`sw $ra,0x34($sp)`) in either dump: module residency/layout moved between the Dec-15 and Dec-16
+builds, or session 3's module attribution/base was wrong. Do NOT patch `0x800A1158` without
+re-verifying against a live trace.
+
+**7. Verdict.** The hook shape is safe (cold, injected and state-in screens green) but paces
+nothing in-episode. The feature stays open under the never-shelve ruling. Next doors: (a) find the
+episode clk writer via DMA/scratch tracing or a watchpoint in a mode that reaches the episode;
+(b) re-verify the gate fn address on a live build before any condition patch; (c) DuckStation
+playtest of the baked shape (the ship target).

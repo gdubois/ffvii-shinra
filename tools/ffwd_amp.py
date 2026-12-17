@@ -54,6 +54,11 @@ HOOK_RETAIL = bytes.fromhex("0580023C")  # 0x3C028005, little-endian
 DELAY_RETAIL = bytes.fromhex("6815428C")  # 0x8C421568 lw $v0, 0x1568($v0)
 BODY = 0x8003D830  # body after entry+delay slot: frame, clock+1, fanout
 CLOCK = 0x80051568  # the cutscene clock word the body increments
+# DEAD SITE 2026-12-17: this region is live game data, not padding - the game
+# overwrites it during the New Game intro (work/hooktest2/black screen.sav),
+# so any hook jumping here executes game data. tools/ffwd_skip.py moved to
+# 0x8005238C; this shape's 520-byte code has no write-free site that fits,
+# so edit 6 must not be built (see docs/ffwd-re-findings.md).
 CAVE = 0x8004B97C  # nop padding after the jump table; asserted zero below
 CAVE_LEN = 668  # the zero run's length, bytes
 # The code is 125 words = 500 B; the counters go past the code end (the first

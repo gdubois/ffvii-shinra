@@ -5,9 +5,10 @@
 -- first and patching RAM afterwards makes the injected bytes the live code.
 -- INJECT=0 (default) logs only; INJECT=1 writes. CHORD=1 arms L2+R2 from the first
 -- state==2 frame (same contract as probe_chord.lua).
-local HOOK, CAVE = 0x8003d854, 0x8004b97c
-local HOOK_WORD, CAVE_CODE = "5f2e0108", "f8ffbd270000a9af0400aaaf0580013c09800a3cd45d4a8d0b0040110000000006800a3c782d49950003293106002015000000006815228c03004224681522ac742e0108000000006815228c01004224681522ac0580023c0000a98f0400aa8f0800bd2717f6000800000000"
+local HOOK, CAVE = 0x8003d854, 0x80062390
+local HOOK_WORD, CAVE_CODE = "e4880108", "f8ffbd270000a9af0400aaaf0580013c09800a3cd45d4a8d0b0040110000000006800a3c782d499503002931fdff2925050020150000000002004224681522acf788010800000000681522ac0580023c0000a98f0400aa8f0800bd2717f6000800000000"
 local STATE, CLK = 0x80095DD4, 0x80051568
+local MENU, PAUSE = 0x800F3896, 0x800F7DE8
 local B = PCSX.CONSTS.PAD.BUTTON
 local pad = PCSX.SIO0.slots[1].pads[1]
 local mem = PCSX.getMemPtr()
@@ -15,11 +16,24 @@ local function rd(a) return ffi.cast("uint32_t*", mem + (a - 0x80000000))[0] end
 local function rd8(a) return ffi.cast("uint8_t*", mem + (a - 0x80000000))[0] end
 local function wr32(a, v) ffi.cast("uint32_t*", mem + (a - 0x80000000))[0] = v end
 local function wr8(a, v) ffi.cast("uint8_t*", mem + (a - 0x80000000))[0] = v end
+local function r16(a) return ffi.cast("uint16_t*", mem + (a - 0x80000000))[0] end
+-- globals may be pre-set by the wrapper; fall back to env so log-only stays default
+INJECT = INJECT or tonumber(os.getenv("FFWD_INJECT") or "") or 0
+CHORD = CHORD or tonumber(os.getenv("FFWD_CHORD") or "") or 0
 local done, chord, t0, held = false, false, 0, false
 L.on_frame(function(f)
   if f % 20 == 0 then
     L.log(string.format("f%d state=%04x clk=%08x gate=%08x padw=%04x",
       f, rd(STATE) & 0xFFFF, rd(CLK), rd(HOOK), rd(0x80062D78)))
+  end
+  -- freeze window: verdict-route hard-hang sits at f2440 (verdict2); log every
+  -- frame 2360..2560 with the cave words and menu/pause so the freeze frame and
+  -- any last write are visible in one run.
+  if f >= 2360 and f <= 2560 then
+    L.log(string.format(
+      "FZ %d clk=%08x st=%04x hook=%08x c0=%08x c3=%08x pad=%04x menu=%04x pause=%04x",
+      f, rd(CLK), rd(STATE) & 0xFFFF, rd(HOOK), rd(CAVE), rd(CAVE + 12),
+      r16(0x80062D78), r16(MENU), r16(PAUSE)))
   end
   local st = rd(STATE) & 0xFFFF
   if st == 2 and not chord then
@@ -30,13 +44,13 @@ L.on_frame(function(f)
     if held then pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false end
     chord = false
   end
-  if chord and CHORD ~= 0 and f - t0 <= 1400 then
+  if chord and CHORD ~= 0 and f - t0 <= 900 then
     if not held then pad.setOverride(B.L2); pad.setOverride(B.R2); held = true end
-    if f - t0 == 1400 then
+    if f - t0 == 900 then
       L.log(string.format("EP_HOLD_END f%d", f))
       pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
     end
-  elseif chord and held and f - t0 > 1400 then
+  elseif chord and held and f - t0 > 900 then
     pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
   end
   -- the state restore lands in RAM a frame or two after the first on_frame: wait
@@ -54,21 +68,38 @@ L.on_frame(function(f)
     -- cave region must still be zero padding in the restored (older) image
     local dirty = 0
     for i = 0, 15 do if rd8(CAVE + i * 4) ~= 0 then dirty = dirty + 1 end end
-    L.log(string.format("INJ f%d site=%08x dirty=%d/16 code=%d", f, site, dirty, 108))
+    L.log(string.format("INJ f%d site=%08x dirty=%d/16 code=%d", f, site, dirty, 100))
     if site == 0xAC221568 and dirty == 0 then
       if INJECT ~= 0 then
-        for i = 1, 27 do
-          wr32(CAVE + (i - 1) * 4, tonumber(CAVE_CODE:sub((i - 1) * 8 + 1, i * 8), 16))
+        -- address-order bytes: the baked cave's RAM image is the module byte
+        -- string verbatim (probe_bytedump, work/qa_hook4_bytedump2), so a wr32
+        -- of the chunk word lands LE-swapped; the injected j then leaps into
+        -- the swapped cave at the first dynarec retranslation of the hook
+        -- block (verdict2 hard hang at f2440, menu state).
+        for i = 1, 25 do
+          for b = 0, 3 do
+            local p = (i - 1) * 8 + b * 2 + 1
+            wr8(CAVE + (i - 1) * 4 + b, tonumber(CAVE_CODE:sub(p, p + 1), 16))
+          end
         end
-        wr32(HOOK, 0x8012e5f)
+        wr32(HOOK, 0x80188e4)
+        -- the shipped patch nops the displaced store's delay slot (the base-
+        -- leaving instruction the cave's $v0 contract replaces); an injected
+        -- hook must nop it too or that instruction runs as the j's delay slot
+        -- and clobbers $v0 before the cave sees it (clk pinned to 0x80050000).
+        wr32(HOOK + 4, 0)
       end
       local bad = 0
-      for i = 1, 27 do
-        if rd(CAVE + (i - 1) * 4) ~= tonumber(CAVE_CODE:sub((i - 1) * 8 + 1, i * 8), 16) then
-          bad = bad + 1
+      for i = 1, 25 do
+        for b = 0, 3 do
+          local p = (i - 1) * 8 + b * 2 + 1
+          if rd8(CAVE + (i - 1) * 4 + b) ~= tonumber(CAVE_CODE:sub(p, p + 1), 16) then
+            bad = bad + 1
+          end
         end
       end
-      L.log(string.format("INJ done readback=%08x cavebad=%d/%d", rd(HOOK), bad, 27))
+      L.log(string.format("INJ done readback=%08x dly=%08x cavebad=%d/%d",
+        rd(HOOK), rd(HOOK + 4), bad, 100))
     else
       L.log("INJ SKIP: site not retail or cave dirty")
     end

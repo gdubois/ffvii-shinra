@@ -31,7 +31,7 @@ import ffwd_amp
 import ffwd_skip
 import winfont
 
-from psxkit import codecs, iso
+from psxkit import cave, codecs, iso
 
 ENGINE = 342188
 OUTDIR = "archeology_ctb"
@@ -46,6 +46,11 @@ MEMBERDIR = (
 )
 FFWD_AMP = "--ffwd-amp" in sys.argv
 FFWD_SKIP = "--ffwd-skip" in sys.argv
+# Cave map file (psxkit.cave): records which patch's function lives at which
+# address of which module image; the build gate below repopulates it per run.
+CAVE_MAP_FILE = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "cave_map.json")
+)
 # BATINI.X damage limit (tools/dmgcap.py): the ARMs DMB half the CTBplus archive omits.
 # SymphoniC's PAL Damage Break patch vs a clean PAL BATINI.X = these two immediates.
 # DMGCAP=8 builds a causal-test image (every hit then lands at 8).
@@ -64,6 +69,33 @@ def write_bytes(path: str, data: bytes) -> None:
     """Write `data` to `path`."""
     with open(path, "wb") as f:
         f.write(data)
+
+
+def gate_caves(exe_key: str, exe: bytes, claims: list[tuple[str, int, int]]) -> None:
+    """Register every hook cave in the map file and validate it against the exe.
+
+    Args:
+        exe_key: cave-map key for this module image.
+        exe: patched exe bytes about to be written.
+        claims: (patch name, cave start, cave length) per active hook.
+
+    Raises:
+        cave.CaveError: a claim overlaps another, leaves the image, or the
+            span is not clean zero padding free of references.
+    """
+    span = ffwd_skip.TEXT - ffwd_skip.HEADER
+    cmap = cave.CaveMap(span, span + len(exe))
+    for name, start, size in claims:
+        cmap.allocate(name, start, size)
+        report = cave.validate(exe, start, size, base=span, endian="big")
+        if not report.ok:
+            raise cave.CaveError(
+                f"{name} cave {start:#010x}+{size}: all_zero={report.all_zero} "
+                f"references={len(report.references)}"
+            )
+    registry = cave.load_registry(CAVE_MAP_FILE)
+    registry[exe_key] = cmap
+    cave.save_registry(CAVE_MAP_FILE, registry)
 
 
 def collect_members(srcdir: str, overlay: str) -> dict[str, bytes]:
@@ -172,6 +204,13 @@ if __name__ == "__main__":
             exe_out = ffwd_amp.patch_exe(exe_out)
         if FFWD_SKIP:
             exe_out = ffwd_skip.patch_exe(exe_out)
+        if FFWD_AMP or FFWD_SKIP:
+            claims: list[tuple[str, int, int]] = []
+            if FFWD_AMP:
+                claims.append((ffwd_amp.__name__, ffwd_amp.CAVE, ffwd_amp.CAVE_LEN))
+            if FFWD_SKIP:
+                claims.append((ffwd_skip.__name__, ffwd_skip.CAVE, ffwd_skip.CAVE_LEN))
+            gate_caves(f"d{disc}:{exe_name}", exe_out, claims)
         write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
             os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)

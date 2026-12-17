@@ -451,3 +451,15 @@
   "cave executes but verdict misreads" traces as this quirk, not as a logic bug. DuckStation's
   dynarec is a separate codebase and was never shown to have it - ship-target proof still needs
   a real DuckStation run.
+- **PS1 boot EXE "zero padding" is not dead space - and a save state carries the clobber with
+  it (2026-12-17, ffwd session 9).** The boot EXE region around `0x8004B97C` looks like nop
+  padding between tables but is indexed live data: the game rewrites words 3 and 6 during the
+  New Game intro, so a hook cave placed there executes garbage and the game black-screens
+  (DuckStation report). Two traps compound: (1) a DuckStation/PCSX save state restores the
+  full 2 MB RAM including loaded code, so a state captured after the clobber drags the
+  clobbered cave into every later run - shape bisects against such states measure the
+  clobber, not the shapes; (2) cold-boot monitors that stop before the intro never see the
+  write. Protocol: pick candidate zero runs, monitor them with `tools/qa/probe_cavefree.lua`
+  across cold boot + intro + battle + field + episode before building; prove a freeze
+  offline by parsing the state's RAM with `tools/qa/parse_duckstate.py` (container header at
+  0xA8, zstd core, host-order u32 words, RAM base located by marker word).
