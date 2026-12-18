@@ -599,3 +599,10 @@ encounter-less anyway). Related but unproven as causal: a DS session whose first
 lands ~10 s after launch read a dead pad for its whole life, and a cold run whose first START
 tap landed ~6 s in never reached the title menu at all ("title menu never came up; abort");
 a 60 s settle before the first tap showed a live pad word in field and battle.
+
+The runtime IVT is not readable through the main-RAM probe API: `tools/qa/probe_ivt.lua` (f300,
+cold boot) reads the vector slots as non-address words (`0x800000B0` -> `3C080000`, `0x80000100`
+-> `A000E004` - instruction-looking values, not kseg0 handlers), so the VBlank-handler door for
+the post-set-phase hook cannot be opened by dumping vectors through `getMemPtr`. If that door is
+ever revisited, get the handler address another way (trace, or the kernel's own table in EXE
+data) - not this probe.

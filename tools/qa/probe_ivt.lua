@@ -1,0 +1,16 @@
+-- probe_ivt.lua: dump the runtime IVT once (VBlank handler address for the
+-- post-set-phase hook door). Read-only main RAM; vectors are installed at boot.
+local ffi = require("ffi")
+local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
+local function off(a) return a - 0x80000000 end
+local function r32(a)
+  local o = off(a)
+  return mem[o] + mem[o+1]*256 + mem[o+2]*65536 + mem[o+3]*16777216
+end
+L.on_frame(function(f)
+  if f ~= 300 then return end
+  for vec = 0x80, 0x180, 0x10 do
+    L.log(string.format("IVT %04X -> %08X", vec, r32(0x80000000 + vec)))
+  end
+  -- run out the frames
+end)
