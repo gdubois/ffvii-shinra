@@ -37,6 +37,8 @@ python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_ch
 - `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only; its
   TOC block at the top is the one maintained region - a new entry adds its own line there.
 - `docs/skill-gotchas.md` - PS1/ff7tools/emulator traps; append the gotcha you just found.
+- `psxkit/docs/` - the emulator QA references: `emulator-qa.md` (PCSX-Redux)
+  and `duckstation-qa.md` (DuckStation, the ship target).
 - RE/disassembly: Ghidra 12.2 at `C:\Ghidra` (WSL2 `/mnt/c/Ghidra`; headless via `cmd.exe` - no WSL
   JRE), plus capstone 6.0.0 / objdump on the WSL side. Live RE record: `docs/ffwd-re-findings.md`.
 - FFWD animation-skip RE (feature #2 - NEVER shelved, user ruling 2026-12-14): fresh-session entry

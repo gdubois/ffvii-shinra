@@ -18,8 +18,8 @@ for offline disassembly.
 Protocol: packets are ``$payload#checksum`` (hex sum of payload bytes mod 256),
 acked by the peer with ``+``/``-``. Watchpoint packets are ``Z2<addr>,<len>``
 (write) and ``z2`` (remove). A stop is reported as a ``T`` packet; ``g``
-returns the register file in the target.xml order (here r0..r31, lo, hi, pc,
-so pc is word 34).
+returns the register file in DuckStation's target.xml order, big-endian on
+the wire (``pc`` sits at ``PC_REG_INDEX``).
 """
 from __future__ import annotations
 
