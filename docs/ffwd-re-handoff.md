@@ -9,7 +9,7 @@
 > closed with hardware or static evidence.
 
 > **2026-12-18: a fresh session picks up at `## Next-session plan (2026-12-18)` at the bottom of
-> this file (after findings Session 20); read it before §3.**
+> this file (after findings Session 22); read it before §3.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -659,11 +659,12 @@ the removed mask was an invalid attempt to stop that. A valid CP0 mask or a rest
 the next door. The mini-interpreter's clobber test was validating the fake mask words and is now
 xfail(strict) with the real problem spelled out. Full evidence: findings Session 20.
 
-## Next-session plan (2026-12-18, after findings Session 20)
+## Next-session plan (2026-12-18, after findings Session 22)
 
-Read findings §Session 19-20 first (both appended 2026-12-18). Session 20 root-caused and fixed the
+Read findings §Session 19-21 first (all appended 2026-12-18). Session 20 root-caused and fixed the
 f400-500 stall - the Session-19 plan's item 1 is closed - and opened the real blocker, the VBlank
-clobber. Then, in order:
+clobber. Session 21 ran item 3's discriminator on a post-fix build and voided its gv view while
+proving the clobber deterministic and phase-locked. Then, in order:
 
 1. **DONE (2026-12-18): the hang fix is confirmed end-to-end.** Fresh ship-shape build
    (`sac_atb --font --dat work/colorfix_r07_dats --ffwd-amp`, `work/qa_ampfix`, all disc gates
@@ -671,16 +672,29 @@ clobber. Then, in order:
    FRAMES=2000, `work/qa_ampfix_pulse`): `PL f100` through `PL f2000`, exit 0 - the f400-500
    stall is gone and di/ei is pinned as its sole cause; the cave move (v28) and chord-gate drop
    (v29) are not implicated (the stall-branch bisect never fired).
+   **Session 22 closes the tail:** the only directories still stalling on the 900-frame matrix
+   (`qa_ampship` Dec 18 04:54, `qa_stview` Dec 17) predate `87c243e` and are deleted; ship and
+   st-view shapes rebuilt with current tools (`qa_ship_now`, `qa_stview_now`) flow 900 frames in
+   ~3 s, so no stale image remains on disk to re-confuse a future session.
 2. **Solve the VBlank clobber - the feature's real blocker.** The guard window (`lhu $t8` ->
    `bne $t8`) is clobbered when the VBlank handler lands mid-window (qa_ampst2: tested word read
    8008FFFE while st was 0002), so an in-episode guard takes the skip path and the episode never
    amplifies. The removed di/ei pair was an INVALID attempt to mask this (both words illegal
    MIPS). A valid fix is a CP0 interrupt mask (correct status-register sequence around the
    window) or a guard restructure that survives VBlank entry. Until this lands the feature cannot
-   amplify in-episode regardless of the phase answer in item 3.
-3. **Get the phase discriminator.** Run `tools/qa/probe_stview.lua` on the st-view build
+   amplify in-episode regardless of the phase answer in item 3. **Session 21 sharpens this:** the
+   clobber is deterministic and phase-locked - the gv word is the clobbered `$t8` on all 369
+   samples while a matched hook-free control reads 0 (findings Session 21 #3) - so the guard
+   window loses on every frame, not occasionally; the first census is the VBlank handler's
+   clobber set (`$t8` proven, value `0x8008FFFE`; `$t9` unproven either way).
+3. **Get the phase discriminator.** RUN 2026-12-18, VOID AS BUILT (Session 21 #4): the gv word
+   is the clobbered register after the window, never `st-2`, so it cannot answer the phase
+   question; re-run only after item 2's fix lands and the knob stores a handler-safe register
+   (or stores before the window opens). Original plan, kept for that re-run: run
+   `tools/qa/probe_stview.lua` on the st-view build
    (`--ffwd-amp --ffwd-amp-st`; cave stores its own guard-tested value at `0x8004A77C` per
-   dispatcher entry). The gv word is the dispatcher-phase value; compare gv at battle frames vs
+   dispatcher entry; flowing build on disk: `work/qa_stview_now`, Session 22). The gv word is the
+   dispatcher-phase value; compare gv at battle frames vs
    episode frames vs post-episode. That comparison - not the probe's on-frame read of
    `0x80095DD4` (Session 19 #3 shows on-frame and dispatcher-phase can differ) - is the
    discriminator. Note the clobber (item 2) can itself perturb gv, so treat item 2's fix as the
@@ -697,6 +711,7 @@ clobber. Then, in order:
    heartbeat from f3000 instead of a RAM condition); the suspected scratch alias word census
    (`work/clk_alias_census.py`, Session 10); or a windowless shape with an explicit leak analysis.
    Do NOT re-walk §3 dead ends; poke evidence is void on dynarec.
-6. Record results as findings Session 21 and refresh the state line at the top of this file.
+6. Record results as findings Session 23+ and refresh the state line at the top of this file
+   (Sessions 21-22 already recorded).
    The never-shelve ruling (2026-12-14) stands and coverage must include summons, not only
    limits.

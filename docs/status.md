@@ -1,7 +1,11 @@
 # status - ffvii-shinra (current, 2026-12-18)
 
 **DuckStation QA harness (2026-12-18): the MCP control plane makes cold boot-to-battle a 150-second
-operation; state-resume remains the episode-QA entry.**
+operation; state-resume remains the episode-QA entry. The PCSX-Redux f421 stall class is closed
+(Session 22): the only stalling images were stale pre-di/ei-fix builds (`qa_ampship` Dec 18 04:54,
+`qa_stview` Dec 17 - deleted); every current-toolchain shape (ship, st-view, census, cv1, control,
+base) flows 900 frames in ~3 s, so each knob has a flowing build on disk (`work/qa_stview_now` for
+the st-view discriminator).**
 The QA fork ships an MCP server (Streamable HTTP, 127.0.0.1:2346) and `tools/qa/dsmcp.py` drives
 the whole cold sequence over it: reset, START-spam the credits, gate the title menu on hand glyph +
 sword blade, self-correcting New Game confirm, 6x intro, route-cycle until the battle word reads 2.

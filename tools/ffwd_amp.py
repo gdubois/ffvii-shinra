@@ -91,6 +91,23 @@ _NOP = 0
 
 T8, T9 = 24, 25 # amplifier scratch: caller-saved, dead across the site
 AT = 1 # $at holds 0x80050000 at cave entry (set by the dispatcher, dead after)
+V0, V1, A0, A1 = 2, 3, 4, 5 # census candidates: the cave only reads these
+# census words (diagnostic knob, Session 21): entry/exit snapshots of the
+# candidate registers, in the claim slack past the census body. The claim
+# span is boot-dead by proof: the ship build writes its code bytes there
+# from the first dispatcher entry and survives, so the slack is too. The
+# wider gap (0x8004A800) hung every first-25-frame run and is not used.
+# $t8/$t9 are the cave's own scratch (the clock value lives in $t9 by exit),
+# so the census covers the caller-saved candidates only; $t8's clobber is
+# already proven by the gv word (Session 21). $at and $v0 enter the cave
+# known (0x80050000, the delay-slot lui), so they need exit stores only.
+CENSUS = CAVE + 136  # shortcut: diagnostic; past st_check's proven word at +132
+CENSUS_EXIT_AT = CENSUS + 0
+CENSUS_EXIT_V0 = CENSUS + 4
+CENSUS_ENT_V1 = CENSUS + 8
+CENSUS_EXIT_V1 = CENSUS + 12
+CENSUS_ENT_A0 = CENSUS + 16
+CENSUS_EXIT_A0 = CENSUS + 20
 RA = 31
 SP = 29
 ZERO = 0
@@ -112,6 +129,7 @@ def assemble_cave(
     st_check: bool = False,
     force: bool = False,
     state_word: int = STATE_WORD,
+    census: bool = False,
 ) -> bytes:
     """The amplifier's body, hand-encoded (no assembler in this repo).
 
@@ -126,6 +144,8 @@ def assemble_cave(
     and the count word lives past it in the claim. $t9 is the counter base
     ($t8 holds the loaded value, and $t9 is free until the clock reload).
     """
+    if census and (counters or st_check):
+        raise ValueError("census is a diagnostic-only knob: no counters/st_check with it")
     ins: list = []  # [word, target-label-or-None]
     labels = {}
 
@@ -141,6 +161,12 @@ def assemble_cave(
         emit(_LW(T8, T9, _cnt_imm(CNT_ENT)))
         emit(_ADDIU(T8, T8, 1))
         emit(_SW(T8, T9, _cnt_imm(CNT_ENT)))
+
+    if census:
+        # entry snapshot: the unknown-entry candidates as the cave finds
+        # them, so the exit stores below tell clobber from stability.
+        emit(_SW(V1, AT, _cnt_imm(CENSUS_ENT_V1)))
+        emit(_SW(A0, AT, _cnt_imm(CENSUS_ENT_A0)))
 
     # No interrupt mask here. Session 17 wrapped the guard in a di/ei pair
     # (0x4440003F/0x4440001F) to stop a VBlank clobbering $t8 in the
@@ -184,8 +210,20 @@ def assemble_cave(
     if st_check:
         # which path ran, per entry: the amplified store's own value
         emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 8)))
-    emit(_NOP)  # delay slot of the resume jump
-    emit(_J(0x02), tgt=RESUME)
+    if not census:
+        emit(_NOP)  # delay slot of the resume jump
+        emit(_J(0x02), tgt=RESUME)
+    if census:
+        # exit snapshot, common to both paths (the amplified path falls
+        # through here): a register whose exit word differs from its entry
+        # word (or from its known entry value, $at/$v0) was clobbered while
+        # the cave body ran. No store rides a jump delay slot: the
+        # interpreter and hardware would disagree on it.
+        emit(_SW(AT, AT, _cnt_imm(CENSUS_EXIT_AT)), label="tail")
+        emit(_SW(V0, AT, _cnt_imm(CENSUS_EXIT_V0)))
+        emit(_SW(V1, AT, _cnt_imm(CENSUS_EXIT_V1)))
+        emit(_SW(A0, AT, _cnt_imm(CENSUS_EXIT_A0)))
+        emit(_J(0x02), tgt=RESUME)
     # skip: the retail store, verbatim
     emit(_ADDIU(T9, T9, 1), label="skip")
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
@@ -193,8 +231,11 @@ def assemble_cave(
     if st_check:
         # the skip path's own value: always clock+1 when it runs
         emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 12)))
-    emit(_NOP)  # delay slot of the resume jump
-    emit(_J(0x02), tgt=RESUME)
+    if not census:
+        emit(_NOP)  # delay slot of the resume jump
+    # census: this jump's delay slot is the file-zero claim slack (a nop on
+    # hardware), so the nop is omitted to keep the body at 22 words.
+    emit(_J(0x02), tgt="tail" if census else RESUME)
 
     out = bytearray()
     for i, (word, tgt) in enumerate(ins):
@@ -221,6 +262,7 @@ def patch_exe(
     st_check: bool = False,
     force: bool = False,
     state_word: int = STATE_WORD,
+    census: bool = False,
 ) -> bytes:
     """SAC exe -> the shipped exe, including the amplifier hook."""
     off = file_offset(SITE)
@@ -235,7 +277,7 @@ def patch_exe(
     c0 = file_offset(CAVE)
     if any(exe[c0 : c0 + CAVE_LEN]):
         raise ValueError("cave region is not zero padding")
-    code = assemble_cave(counters, st_check, force, state_word)
+    code = assemble_cave(counters, st_check, force, state_word, census)
     if len(code) > CAVE_LEN:
         raise ValueError(f"cave code {len(code)} does not fit in {CAVE_LEN}")
     out = bytearray(exe)

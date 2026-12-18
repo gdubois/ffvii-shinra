@@ -96,6 +96,7 @@ section in order; a new entry adds its own line there.
 - [DuckStation QA harness (2026-12-18): state-resume episode path, the movie crawl, and the hook A/B move to the cold boot](#duckstation-qa-harness-2026-12-18-state-resume-episode-path-the-movie-crawl-and-the-hook-ab-move-to-the-cold-boot)
 - [ffwd Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook resident](#ffwd-session-17-2026-12-18-the-dispatcher-phase-guard-is-blind-by-phase-the-ep-word-leaks-from-boot-the-force-knob-proves-the-hook-resident)
 - [DuckStation MCP control plane: cold boot-to-battle in 150 s (2026-12-18)](#duckstation-mcp-control-plane-cold-boot-to-battle-in-150-s-2026-12-18)
+- [ffwd Session 22 (2026-12-18): the f421 stall class is stale pre-fix images; the current toolchain flows every shape](#ffwd-session-22-2026-12-18-the-f421-stall-class-is-stale-pre-fix-images-the-current-toolchain-flows-every-shape)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2882,3 +2883,12 @@ Every `press_button` landed across the session's cold runs: the per-session dead
 (0x0 pad word while Qt hotkeys keep firing) is specific to PostMessageW injection, not to
 DuckStation input itself. Tests: `tools/tests/test_dsmcp.py` (hold conversion, LE word parse,
 cycle loop, deadline, menu gate, confirm self-correction, save-screen bail).
+
+## ffwd Session 22 (2026-12-18): the f421 stall class is stale pre-fix images; the current toolchain flows every shape
+
+Sequential 900-frame matrix on an idle host (`--shot-every 50`): base, ctl2, stview2, cv1 and
+census all flow in ~2.6 s; `qa_ampship` (Dec 18 04:54) and `qa_stview` (Dec 17) stall at f421 =
+first dispatcher execution because both predate the di/ei fix (`87c243e`). Ship and st-view
+shapes rebuilt with current tools (`qa_ship_now`, `qa_stview_now`): 900 frames in 2.7 s / 3.2 s.
+Stale dirs and their run dirs deleted. No live stall in the current toolchain; the item-3
+st-view re-run uses `qa_stview_now`. Findings Session 22.

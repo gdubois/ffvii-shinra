@@ -40,6 +40,12 @@ _PRESERVED = (
     (ffwd_amp.RA, CALLER),
     (ffwd_amp.SP, SP0),
     (0, 0xBEEF0000),  # $zero reads zero, never written
+    # census candidates: the cave only reads these, so they keep sentinels
+    (ffwd_amp.AT, 0x80050000),  # the dispatcher's $at at cave entry
+    (ffwd_amp.V0, 0x10000002),
+    (ffwd_amp.V1, 0x10000003),
+    (ffwd_amp.A0, 0x10000004),
+    (ffwd_amp.A1, 0x10000005),
 )
 
 
@@ -99,9 +105,10 @@ def test_cave_is_within_its_region() -> None:
 def test_cave_never_touches_sio0() -> None:
     """Edit 6's boot-time bit-bang bricked the game's pad init (v25/v26):
     no word of the cave may address the 0x1F8010xx serial registers."""
-    for i in range(0, len(ffwd_amp.assemble_cave()), 4):
-        word = int.from_bytes(ffwd_amp.assemble_cave()[i : i + 4], "little")
-        assert (word >> 16) & 0xFFFF != 0x1F80, hex(word)
+    for code in (ffwd_amp.assemble_cave(), ffwd_amp.assemble_cave(census=True)):
+        for i in range(0, len(code), 4):
+            word = int.from_bytes(code[i : i + 4], "little")
+            assert (word >> 16) & 0xFFFF != 0x1F80, hex(word)
 
 
 # --- mini MIPS interpreter: runs the cave against a fake state -------------
@@ -117,12 +124,15 @@ class _Machine:
         irq_clobbers: bool = False,
         force: bool = False,
         state_word: int = ffwd_amp.STATE_WORD,
+        census: bool = False,
     ) -> None:
         self.mem = {
             ffwd_amp.CLOCK: CLOCK0,
             state_word: state,
         }
-        code = ffwd_amp.assemble_cave(counters, force=force, state_word=state_word)
+        code = ffwd_amp.assemble_cave(
+            counters, force=force, state_word=state_word, census=census
+        )
         for i in range(0, len(code), 4):
             self.mem[ffwd_amp.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
         self.init_keys = set(self.mem)
@@ -189,8 +199,9 @@ def _run_cave(
     counters: bool = False,
     force: bool = False,
     state_word: int = ffwd_amp.STATE_WORD,
+    census: bool = False,
 ) -> tuple[_Machine, int]:
-    m = _Machine(state, counters, force=force, state_word=state_word)
+    m = _Machine(state, counters, force=force, state_word=state_word, census=census)
     assert m.run(), f"cave did not reach the resume point ({m.steps} steps)"
     return m, m._load(ffwd_amp.CLOCK)
 
@@ -267,6 +278,36 @@ def test_interrupt_clobber_cannot_defeat_the_guard() -> None:
     m2 = _Machine(0, irq_clobbers=True)  # outside an episode: still +1
     assert m2.run()
     assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
+
+
+def test_census_stores_entry_and_exit_values() -> None:
+    """Diagnostic build: the entry and exit snapshots hold the candidate
+    registers' values, so a hardware run can tell per register whether the
+    VBlank handler clobbers it while the cave body runs (Session 21)."""
+    for irq in (False, True):
+        # the clobber model hits $t8 only: the census words stay true either
+        # way; with the clobber the guard itself loses (the open Session-21
+        # defect), so the clock tells the two cases apart.
+        m = _Machine(ffwd_amp.STATE_EPISODE, census=True, irq_clobbers=irq)
+        assert m.run()
+        assert m._load(ffwd_amp.CLOCK) == (
+            CLOCK0 + 1 if irq else CLOCK0 + ffwd_amp.AMPLIFY
+        )
+        sent = {r: s for r, s in _SCRATCH + _PRESERVED}
+        assert m.mem.get(ffwd_amp.CENSUS_EXIT_AT) == sent[ffwd_amp.AT], irq
+        assert m.mem.get(ffwd_amp.CENSUS_EXIT_V0) == sent[ffwd_amp.V0], irq
+        for addr in (ffwd_amp.CENSUS_ENT_V1, ffwd_amp.CENSUS_EXIT_V1):
+            assert m.mem.get(addr) == sent[ffwd_amp.V1], (irq, addr)
+        for addr in (ffwd_amp.CENSUS_ENT_A0, ffwd_amp.CENSUS_EXIT_A0):
+            assert m.mem.get(addr) == sent[ffwd_amp.A0], (irq, addr)
+
+
+def test_census_build_fits_the_claim_and_is_diagnostic_only() -> None:
+    # the body must stop where the census words begin
+    assert len(ffwd_amp.assemble_cave(census=True)) <= ffwd_amp.CENSUS - ffwd_amp.CAVE
+    for kwargs in ({"counters": True}, {"st_check": True}):
+        with pytest.raises(ValueError):
+            ffwd_amp.assemble_cave(census=True, **kwargs)
 
 
 def test_counter_counts_cave_entries() -> None:

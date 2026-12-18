@@ -2788,3 +2788,60 @@ illegal MIPS; removing them fixes the hang and re-opens the real VBlank-clobber 
  open question), the clobber - not Session 17's blind guard - is what sends the episode
  down the skip path. Next harness step: rebuild a hooked build and run past f420; it should
  now flow, but will still take the skip path in-episode until the clobber is solved.
+
+## Session 21 (2026-12-18): the guard-window clobber is deterministic and phase-locked; the
+st-check gv word is the clobbered register, not the tested state - the phase view is void as built
+
+1. **Matched A/B, same route and probes, 19400 frames.** Hooked st-view build
+ (`work/qa_stview2`, post-di/ei-fix, `--ffwd-amp --ffwd-amp-st`) vs a matched hook-free control
+ (`work/qa_ctl2`, same command minus the amp knobs), both `tools/qa/probe_limcin.lua` +
+ `tools/qa/probe_stview.lua`, route `tools/routes/disc1-opening-battle.txt`. Battle at f17891,
+ limit confirm at f18766 in both; `clk` identical at f18776 (`000047B2`) - the hook perturbs
+ no timing.
+2. **The control keeps the claim region dead at runtime:** the gv word `0x8004A77C` reads
+ `00000000` at every sampled frame f1000..f19350. The v27/v28 census-clean gap is dead at
+ runtime, confirmed.
+3. **The hooked build's gv word is `8008FFFE` at all 369 samples, constant across every phase,
+ pre-battle included.** The st_check store writes on every cave entry (so the cave executes per
+ frame and its clock store lands - the C-line slope is the cave's skip path), but the stored
+ value is the clobbered `$t8` every single time: VBlank lands inside the `lhu`..`bne` window at a
+ phase-locked point every frame. The clobber is deterministic, not a rare race; `qa_ampst2`'s
+ "tested word read 8008FFFE while st was 0002" was this every-entry clobber, not one observed
+ interruption. The ship-shape in-episode slope +1 now has its whole explanation: the guard's
+ tested value is clobbered to nonzero on every entry, so the skip path runs every frame and the
+ episode never amplifies.
+4. **The st_check/gv knob is void as the phase discriminator (plan item 3).** What it stores is
+ the register after the clobber window, never `st-2`: it cannot answer "is st==2 at the
+ dispatcher phase". A phase view needs the state halfword stored through a register the handler
+ does not clobber, or stored before the window opens.
+5. **Next door (plan item 2, unchanged but sharpened):** the fix must survive a clobber that
+ lands at a deterministic phase every frame. Two candidate mechanisms remain: a CP0 status
+ interrupt mask around the window (PS1: VBlank = IRQ0 per psx-spx; the mask sequence's own
+ read-modify-write window must itself be clobber-safe, so the mask registers must be ones the
+ handler preserves - an open question), or a guard restructure whose value register the handler
+ does not clobber. The handler's clobber set is now the first census: `$t8` proven clobbered
+ (value `0x8008FFFE`); `$t9` unproven either way (the clock reload's window may simply never
+ overlap the VBlank point). Find the VBlank handler and census its clobbers, or mask via a
+ known-safe register.
+
+## Session 22 (2026-12-18): the f421 stall class is entirely stale pre-fix images; every current-toolchain shape flows in ~3 s
+
+1. **Sequential matrix, idle host, 900-frame cap, `--shot-every 50`, per-image last shot.**
+   Flow (900 frames in ~2.6 s, shots through f900): base release set, `qa_ctl2`, `qa_stview2`,
+   `qa_cv1`, `qa_census`. Stall: `qa_ampship` (built Dec 18 04:54) and `qa_stview` (Dec 17):
+   fast-zone shots land f50-f400 inside one second, then silence from f421 = the first
+   dispatcher execution, the exact class Session 20 removed.
+2. **Both stalling directories predate the di/ei fix (`87c243e`, Dec 18 12:36).** Their caves
+   still carry the illegal `di`/`ei` words, so they hang at the first dispatcher execution. The
+   Sessions 19-20 leftovers ("stview/ampship stall") and the census stall seen during a slow-host
+   window were stale artifacts and host contention, not a live regression: census flows on the
+   same matrix, and stview2 (pre-di/ei introduction) always flowed.
+3. **Rebuilds with the current toolchain.** `--ffwd-amp` (`work/qa_ship_now`) and
+   `--ffwd-amp --ffwd-amp-st` (`work/qa_stview_now`): 900 frames in 2.7 s / 3.2 s, shots through
+   f900 (`work/mx_qa_ship_now`, `work/mx_qa_stview_now`). No live stall exists in the current
+   toolchain; the item-3 st-view re-run has a flowing build in `qa_stview_now`.
+4. **Cleanup.** `work/qa_ampship`, `work/qa_stview` and their `work/mx_*` run dirs deleted
+   (proven stale, ~2.2 GB per set); every flowing set kept.
+5. Handoff next-session item 1 is closed in both halves: post-fix ship shapes flow (`qa_ampfix`,
+   `qa_ship_now`) and every stalling image on disk is identified pre-fix and deleted. The VBlank
+   clobber (item 2) remains the feature's real blocker; its session records as Session 23+.
