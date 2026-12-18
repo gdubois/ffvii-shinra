@@ -2662,3 +2662,85 @@ restore before resume); (b) RE the episode body's pacing constant in BATTLE.X: a
 behavior-changing lever with no window constraint, but a different QA contract than clock
 amplification; (c) the DuckStation user-playtest door for window confirmation (Session 16 #4:
 pad injection is dead there, F10 hotkeys are not).
+
+## Session 18 (2026-12-18): the dispatcher decodes clean; the documented set-sites are stale; every static writer form is closed
+
+1. **Dispatcher fully decoded** (`work/colorfix_tree_d1/SCUS_941.63`, LE-serialized image,
+   capstone 5.0.7 with `CS_MODE_MIPS32 | CS_MODE_LITTLE_ENDIAN`; file offset = RAM - 0x80010000
+   + 0x800): prologue saves s0/s1/ra; `s0 = 0x80051548` (8-slot callback table); clk+1 formed at
+   `0x8003D84C` (`addiu`), stored at `0x8003D854` (the hook site); reload; loop over the 8 slots
+   (`lw` slot, `beqz` skip, `jalr` slot, `s1 < 8`); epilogue. There is **no threshold table in the
+   dispatcher** - the callbacks read clk themselves, so the pacing lever is the clk delta the
+   callbacks see, consistent with the CLOCKKAMP K=2 result (fixed 68 saved on the 502-frame class).
+2. **The documented set-sites `0x800144A0` / `0x800B3828` are stale for this image**: zero `jal`
+   callers, zero data-word pointers, zero lui+addiu/ori formation pairs across the EXE and every
+   Disc 1 module (decompressed). The handoff's addresses do not name this build's writer.
+3. **The dispatcher itself has no static caller either**: zero `jal` targets, zero data pointers,
+   zero formation pairs anywhere (EXE + modules). It is entered through a runtime-formed pointer
+   (`jalr`), so caller discovery by static census is blocked - the same wall §3 records, now with
+   positive evidence on both ends.
+4. **Static-writer closure, strengthened and re-run correctly.** The Session 17 census silently
+   scanned a nonexistent module-tree path (`work/arb_tree_d1`); the real trees are
+   `work/atb_tree_d1` and the decompressed `work/*_dec.bin`. Re-run on the correct inputs: the
+   immediate census (imm 0x5DD4/0xC560) is still zero; new forms closed this session:
+   field-relative register-flow scan (`sw/sb/sh` with offset in {-8,-4,0,4} preceded within 8 words
+   by `lui 0x8009`): 13 candidates, all disassembled, all false (generic copy loops, stride-0x108
+   OR loops, halfword writes to the neighbouring 0x800967xx struct, `sh` to 0x80095DBC); and a
+   pointer-global scan for data words in 0x80095D00-0x80095E00: zero. The beat struct
+   (0x80095D80-0x80095DDC) is demonstrably live - EXE cluster 0x800354EC-0x800361F8 touches its
+   fields - but st (0x80095DD4) is only ever reached as -8 from the 0x80095DDC base, and that base
+   is passed as arg a2 to BATTLE.X `0x800A460C`, which disassembles to a UI-word writer
+   (0x80163758/66/68), not to an st write. Conclusion stands in strengthened form: **st is written
+   only through runtime-formed pointer chains**; a dynamic trace remains the only locator.
+5. **Module image format**: the trees hold raw module files - 8-byte header + gzip
+   (BATTLE.X header words 0x538AC = decompressed size); the decompressed copies live at
+   `work/*_dec.bin` (`battle_x_dec.bin` = 342188 bytes). BATTLE.X RAM base 0x800A0000 anchored by
+   the gate prologue `0xAFBF0034` at decompressed offset **0x1164** (the handoff's 0x800A1158 is
+   off by eight). The module region at 0x800A0000 reads zero at f60 and f1500 on the opening route.
+6. **Ship build leaks nothing after the episode, trivially**: `work/qa_ampship_ep` C-lines from
+   f18776 on run +1/frame - the ship guard never fires anywhere (blind at the dispatcher phase),
+   so the no-leak is vacuous. The leak question stays live for any future late-phase guard: st
+   holds 2 after the episode (Session 16 VBlank reads), so `st == 2` alone is **not** a sufficient
+   window; a late-phase hook needs an episode-active gate as well.
+7. **Consistent phase model**: per frame = [main-loop head: clear st to 0] -> [dispatcher: store
+   (guard sees 0), then callbacks: set st to 2] -> [VBlank: reads 2]. This is the only ordering
+   consistent with the blind guard plus VBlank-2. It makes the setter one of the 8 callbacks:
+   a runtime dump of the table (`tools/qa/probe_cbtbl.lua`, gated on a live battle clock) plus
+   static disasm of each entry locates it, and a register-safe cave at the dispatcher's `jalr`
+   (`0x8003D870`, ra := 0x8003D874 literal in the cave) would amplify exactly on the frames the
+   setter runs, with no post-episode leak (the setter stops after the episode).
+
+## Session 19 (2026-12-18): the harness stalls hook builds at f400-500 today; the phase model took a hit from an old flowing log
+
+1. **New heartbeat probe** (`tools/qa/probe_pulse.lua`, `PL f%d` every 100 frames): the
+ st-view diagnostic build (`work/qa_stview`, `--ffwd-amp --ffwd-amp-st`) logs PL f300, f400
+ and then silence for 60 s; the ship-shape control build (`work/qa_ampship`) stalls at the
+ same place **today**. The stall is therefore not diagnostic-build-specific.
+2. **But runs of the same builds flowed before.** `work/qa_ampship_ep/log.txt` carries
+ `C f18776/18786` lines (frames ~18.8k) from the same ship-shape build, and
+ `work/qa_limcin1/2` reached f19400. Same route head in `work/qa_ampship_ep/_run.lua`
+ (ROUTE_STEPS begins 3000/-, 6/circle, 1200/-, 6/up, ... identical to the current route
+ file's head; its tail, truncated in the dump, carries ~40 extra 300-frame waits the current
+ file lacks). The stall begins at f400-500, before the route's first input at f3006, so
+ route inputs did not cause it. Prime suspect: harness/emulator revision drift since those
+ runs (`tools/pcsx/pcsx-redux.main`, `emu.py`), not the patch. Unresolved; first item of the
+ next-session plan.
+3. **The old flowing log breaks the simple phase model.** Its C lines read
+ `st=0002 ep=0002` at f18776-86 - the state word reads 2 at the on-frame phase *after* the
+ episode window the old model called f17891-18393. Either the episode window was wrong, the
+ word latches, or on-frame and dispatcher-phase reads genuinely differ. The guard-blind
+ conclusion (Session 17) was measured at dispatcher phase only; the discriminator question
+ must compare the cave's own tested value (st-view `gv` word, dispatcher phase) between
+ battle and episode frames, not the probe's on-frame read.
+4. **Static closure of the threshold door.** Loose scan (any `lw off 0x1568`, then any
+ compare-vs-immediate within 8 words, over the Disc-1 EXE and all `work/*_dec.bin`): exactly
+ two hits, both dispatcher-internal (0x8003CF20 loop exit, 0x8003D85C reload cmp). No module
+ code compares the cutscene clock against an immediate threshold => the episode body does not
+ pace on an immediate clk compare; patching such a threshold (the old door (b)) is closed.
+5. `tools/qa/probe_cbtbl.lua` (callback-table dump gated on a plausible in-battle clk value)
+ never fired in 700 s - consistent with the stall: battle init is never reached. Not a
+ probe-logic bug on its own; re-run only after the stall is explained.
+6. Probes added this session: `tools/qa/probe_stview.lua` (guard-tested value every 50
+ frames from f1000), `tools/qa/probe_pulse.lua` (heartbeat), `tools/qa/probe_cbtbl.lua`
+ (condition-gated table dump). Diagnostic build: `work/qa_stview` (both Disc sets, knobs
+ `--ffwd-amp --ffwd-amp-st`); it boots clean (probe_ivt f300-400 in 1.8 s).

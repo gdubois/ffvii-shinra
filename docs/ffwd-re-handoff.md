@@ -8,6 +8,9 @@
 > and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
 > closed with hardware or static evidence.
 
+> **2026-12-18: a fresh session picks up at `## Next-session plan (2026-12-18)` at the bottom of
+> this file (after findings Session 19); read it before §3.**
+
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
 empirically dead on hardware. **But the feature is NEVER shelved: a user ruling (2026-12-14)
@@ -640,3 +643,38 @@ a post-set phase (VBlank handler entry or late main-loop site, register-safe cav
 episode-pacing-constant RE (behavior-changing lever, no window constraint), or the DuckStation
 playtest door. Session 16's interpreter trace stands: the dispatcher store is the per-frame
 in-episode writer; it is simply the wrong phase for a guard. Full evidence: findings Session 17.
+
+## Next-session plan (2026-12-18, after findings Session 19)
+
+Read findings §Session 18-19 first (both appended 2026-12-18). Then, in order:
+
+1. **Explain the f400-500 frame stall before any more episode runs.** Today `probe_pulse`
+   stalls at f400-500 on BOTH the ship-shape build (`work/qa_ampship`) and the diagnostic
+   build (`work/qa_stview`), while the same builds flowed to f~19k in earlier runs
+   (`work/qa_ampship_ep`, `work/qa_limcin1/2`). The stall precedes the route's first input
+   (f3006), so it is emulator/harness drift, not the patch and not route inputs. Check
+   `tools/pcsx/pcsx-redux.main` and the emu wrapper against the emulator revision those old
+   runs used (run dirs carry dates; `work/qa_ampship_ep/_run.lua` shows the invocation);
+   heartbeat-probe a no-hook retail set today as the third control. If the emulator
+   regressed, restore/pin the working revision first - every phase probe below depends on
+   frames flowing past f3000.
+2. **Get the discriminator.** Once frames flow: run `tools/qa/probe_stview.lua` on the
+   st-view build (`--ffwd-amp --ffwd-amp-st`; cave stores its own guard-tested value at
+   `0x8004A77C` per dispatcher entry). The gv word is the dispatcher-phase value; compare
+   gv at battle frames vs episode frames vs post-episode. That comparison - not the probe's
+   on-frame read of `0x80095DD4` (Session 19 #3 shows on-frame and dispatcher-phase can
+   differ) - is the discriminator.
+3. **If gv differs between phases:** parameterize the guard offset (replace the
+   `STATE_EPISODE` constant in `tools/ffwd_amp.py` with a knob, e.g. `--ffwd-amp-stval N`;
+   mini-MIPS machine in `tools/tests/test_ffwd_amp.py` already covers lui/lw/lhu/sw/addiu/
+   bne/j, add a test for the new offset), rebuild both sets, verify slope +1+K in-episode
+   and +1 outside, THEN the full safety suite (mid-episode restore on PCSX-Redux; the
+   DuckStation user-playtest door for window confirmation) before anything ships.
+4. **If gv is the same in every phase:** next discriminators, cheapest first: callback-table
+   slot contents at dispatcher phase (re-run `tools/qa/probe_cbtbl.lua` with its clk gate
+   relaxed to a heartbeat from f3000 instead of a RAM condition); the suspected scratch
+   alias word census (`work/clk_alias_census.py`, Session 10); or a windowless shape with an
+   explicit leak analysis. Do NOT re-walk §3 dead ends; poke evidence is void on dynarec.
+5. Record results as findings Session 20 and refresh the state line at the top of this file.
+   The never-shelve ruling (2026-12-14) stands and coverage must include summons, not only
+   limits.
