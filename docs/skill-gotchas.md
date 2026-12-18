@@ -606,3 +606,18 @@ cold boot) reads the vector slots as non-address words (`0x800000B0` -> `3C08000
 the post-set-phase hook cannot be opened by dumping vectors through `getMemPtr`. If that door is
 ever revisited, get the handler address another way (trace, or the kernel's own table in EXE
 data) - not this probe.
+
+## DuckStation MCP control plane (2026-12-18)
+The QA fork's MCP server (Streamable HTTP, 127.0.0.1:2346) is the reliable control plane: every
+press_button / set_speed / read_memory / take_screenshot call landed across four cold driver runs
+the same day, where PostMessageW injection goes dead per session. Transport traps, all measured:
+`initialize` hands the session id in the MCP-Session-Id response header and every later call must
+carry it; sessions expire between runs (re-initialize per run); `take_screenshot` rejects relative
+paths with a non-JSON error body - resolve screenshot paths client-side. Game gates the server
+does not solve for you: the boot logo's white glyphs score inside the title-menu hand bands (a
+hand-only gate false-positives at ~10 s; discriminate with the sword-blade band,
+`dsscreen.menu_sword`), the title menu ignores input while fading in (the first tap lands on
+nothing - re-read the hand and re-tap), and a stray Continue confirm lands on the save-select
+screen (scene 'slot'; Start backs out). With `set_speed` 4/6 the cold sequence is menu 12.4 s +
+confirm 15.3 s + route-cycle battle ~87 s = 150 s total (`tools/qa/dsmcp.py`); the ~15-minute
+boot-to-battle figure is the speed-1 shape.

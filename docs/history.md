@@ -95,6 +95,7 @@ section in order; a new entry adds its own line there.
 - [ffwd hook Session 15 (2026-12-17): script-VM pump inert, st-poke silent - every named resident lever closed by evidence](#ffwd-hook-session-15-2026-12-17-script-vm-pump-inert-st-poke-silent---every-named-resident-lever-closed-by-evidence)
 - [DuckStation QA harness (2026-12-18): state-resume episode path, the movie crawl, and the hook A/B move to the cold boot](#duckstation-qa-harness-2026-12-18-state-resume-episode-path-the-movie-crawl-and-the-hook-ab-move-to-the-cold-boot)
 - [ffwd Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook resident](#ffwd-session-17-2026-12-18-the-dispatcher-phase-guard-is-blind-by-phase-the-ep-word-leaks-from-boot-the-force-knob-proves-the-hook-resident)
+- [DuckStation MCP control plane: cold boot-to-battle in 150 s (2026-12-18)](#duckstation-mcp-control-plane-cold-boot-to-battle-in-150-s-2026-12-18)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2855,3 +2856,29 @@ post-set-phase hook (VBlank handler entry or late main-loop site, register-safe 
 BATTLE.X pacing-constant RE (behavior-changing lever, no window constraint), or the DuckStation
 playtest door. Evidence: `docs/ffwd-re-findings.md` Session 17; QA runs `work/qa_force_ep`,
 `work/qa_epguard_ep` (both idle-hang, empty probe logs).
+
+## DuckStation MCP control plane: cold boot-to-battle in 150 s (2026-12-18)
+
+The QA fork ships an MCP server (Streamable HTTP, 127.0.0.1:2346) and the new `tools/qa/dsmcp.py`
+drives the whole cold sequence over it: reset, START-spam the credits, gate the title menu on
+hand glyph + sword blade, self-correcting New Game confirm, 6x intro, route-cycle until the
+battle word reads 2. Proven cold run the same day: menu 12.4 s, confirm 15.3 s, battle at route
+cycle 3, 150 s total wall (`work/qa_mcp/battle_arrive.png` is the battle frame). The ~15-minute
+figure this doc has carried is the speed-1 shape; MCP `set_speed` 4/6 collapses the crawl.
+
+Four gate failures surfaced in live runs, each now pinned as a measured fact:
+
+- the boot logo's white glyphs score inside the title-menu hand bands, so a hand-only gate
+  false-positives at ~10 s; the discriminator is the sword-blade band (`dsscreen.menu_sword`:
+  menu 14913 bright pixels vs logo 0 and save-select 5598, threshold 8000);
+- the title menu ignores input while fading in, so the first Up lands on nothing and Circle
+  confirms Continue; confirm now re-reads the hand each iteration and re-presses Up while it
+  rests on Continue;
+- a stray Continue confirm lands on the save-select screen (scene 'slot'); Start backs out;
+- `take_screenshot` rejects relative paths with a non-JSON error body, and MCP sessions expire
+  between runs: the client resolves screenshot paths and re-initializes per run.
+
+Every `press_button` landed across the session's cold runs: the per-session dead-pad flakiness
+(0x0 pad word while Qt hotkeys keep firing) is specific to PostMessageW injection, not to
+DuckStation input itself. Tests: `tools/tests/test_dsmcp.py` (hold conversion, LE word parse,
+cycle loop, deadline, menu gate, confirm self-correction, save-screen bail).

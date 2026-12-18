@@ -47,6 +47,7 @@ __pycache__/
 rom
 tools/pcsx
 tools/duckstation
+tools/duckstation-mcp
 tools/bios
 tools/xdelta3
 saves/

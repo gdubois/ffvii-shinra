@@ -1,10 +1,20 @@
 # status - ffvii-shinra (current, 2026-12-18)
 
-**DuckStation QA harness (2026-12-18): state-resume path works, pad injection is flaky per
-session, and the chord A/B has no reachable target on DS.**
-DS boot-to-battle is a ~15-minute movie crawl on retail AND patched builds (opening movie presents
-at 14.95 fps on both; credits phase 29.9 fps on retail and on the translated base), so cold-boot
-QA on DS is impractical - but DS save states restore in seconds: `save_states/limit available.sav`
+**DuckStation QA harness (2026-12-18): the MCP control plane makes cold boot-to-battle a 150-second
+operation; state-resume remains the episode-QA entry.**
+The QA fork ships an MCP server (Streamable HTTP, 127.0.0.1:2346) and `tools/qa/dsmcp.py` drives
+the whole cold sequence over it: reset, START-spam the credits, gate the title menu on hand glyph +
+sword blade, self-correcting New Game confirm, 6x intro, route-cycle until the battle word reads 2.
+Proven cold run 2026-12-18: menu 12.4 s, confirm 15.3 s, battle at route cycle 3, 150 s total.
+Every MCP tap landed across the session's runs: the per-session dead-pad flakiness (0x0 pad word
+while Qt hotkeys fire) is specific to PostMessageW injection, not to DuckStation input itself.
+Measured traps pinned in `psxkit/docs/duckstation-qa.md` and `docs/skill-gotchas.md`: the boot
+logo's white glyphs false-positive the hand gate (blade-band discriminator), the title menu
+ignores input while fading in, a stray Continue confirm lands on the save-select screen (Start
+bails), screenshot paths must be absolute, MCP sessions expire between runs.
+DS boot-to-battle at native speed is a ~15-minute movie crawl on retail AND patched builds
+(opening movie presents at 14.95 fps on both; credits phase 29.9 fps on retail and on the
+translated base), so speed-1 cold-boot QA stays impractical - but DS save states restore in seconds: `save_states/limit available.sav`
 (Dec 15 limit QA capture, mid-battle with LIMIT ready) loads straight into the patched build and
 lands in the battle menu, which is the DS episode-QA entry point (`tools/qa/dsepisode.py
 --in-battle` resumes from it without the credits/menu/route phases; its episode watch is a

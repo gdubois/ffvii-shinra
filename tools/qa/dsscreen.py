@@ -34,6 +34,8 @@ BATTLE_HAND = {
     "magic": (0.17, 0.80, 0.24, 0.85),
     "item": (0.17, 0.855, 0.24, 0.905),
 }
+SWORD_BAND = (0.50, 0.55, 0.75, 0.85)  # blade region, frame-relative; measured
+# 2026-12-18: title menu 14913 bright pixels, save-select 5598, boot logo 0.
 
 
 def newest_shot(directory=SHOT_DIR):
@@ -91,6 +93,20 @@ def hand(path, box=None):
                            if (r + g + b) / 3.0 > 180)
     best = max(scores, key=scores.get)
     return best if scores[best] > 30 else None
+
+
+def menu_sword(path, box=None):
+    """True when the title menu's sword blade is on screen.
+
+    The boot logo's white glyphs overlap the hand bands, so the hand score
+    alone false-positives on logo frames; the blade band separates them.
+    """
+    box = box or frame_box(path)
+    if box is None:
+        return False
+    rgb = _crop_rgb(path, box, SWORD_BAND)
+    bright = sum(1 for (r, g, b) in rgb.getdata() if (r + g + b) / 3.0 > 90)
+    return bright > 8000
 
 
 def battle_hand(path, box=None):

@@ -283,7 +283,7 @@ def sleep_for(target: float) -> None:
         time.sleep(0.02)
 
 
-def pad_alive(rsp: dsgdb.RSP, log, key: str = PAD_UP, tries: int = 3) -> bool:
+def pad_alive(rsp: dsgdb.RSP, log, key: str = PAD_UP, seconds: float = 90.0) -> bool:
     """Hold a mapped pad key and check the game's pad word for the bit.
 
     DuckStation pad injection is flaky per session, not per tap: a session
@@ -294,18 +294,52 @@ def pad_alive(rsp: dsgdb.RSP, log, key: str = PAD_UP, tries: int = 3) -> bool:
     harmless in every phase the driver enters (credits ignore it, the menu
     cursor walks where the recipe walks anyway, a closed battle menu moves
     the target).
+
+    Patient by deadline, not by probe count. The pad word is game RAM: it
+    stays 0x0 until the game is past boot and actually reading port 1, so the
+    old 3-probe / ~8 s gate declared a merely-booting session dead. Measured
+    2026-12-18: a ~60 s settle shows a live pad word where an early first tap
+    leaves the session dead for its life. Retry until the deadline and return
+    the instant the word goes live; only a genuinely dead session runs out.
     """
-    for i in range(tries):
+    deadline = time.monotonic() + seconds
+    i = 0
+    while time.monotonic() < deadline:
+        i += 1
         dsinput._send(dsinput.VK[key], True)
         time.sleep(0.4)
         dsinput._send(dsinput.VK[key], False)
         time.sleep(0.3)
         word = int.from_bytes(dsgdb.read_mem(rsp, PAD_WORD, 2), "little")
-        log.write(f"pad probe {i + 1}: word={word:04X}\n")
+        log.write(f"pad probe {i}: word={word:04X}\n")
         if word:
             return True
         time.sleep(2.0)
     return False
+
+
+_FF_ON = False
+
+
+def ff(on: bool, log=None) -> None:
+    """Enable/disable DuckStation fast-forward via the TAB hotkey.
+
+    TAB is the [Hotkeys] FastForward binding: a Qt hotkey, so it fires even
+    when pad injection is dead and it needs no pad binding - the reliable
+    lever for the ~4-minute opening movie, which is the whole cold-boot cost.
+    The hotkey is assumed to toggle; track the desired state and press only
+    on a change so a repeated ff(True) does not flip it back off.
+    shortcut: toggle-vs-hold semantics unverified; first live run must confirm
+    one TAB press latches fast-forward on (watch the DS OSD / movie rate).
+    """
+    global _FF_ON
+    if on == _FF_ON:
+        return
+    tap("TAB")
+    time.sleep(0.3)
+    _FF_ON = on
+    if log is not None:
+        log.write(f"fast-forward {'on' if on else 'off'} t={time.monotonic():.1f}\n")
 
 
 def run(
@@ -317,6 +351,7 @@ def run(
     window_frames: float,
     past_menu: bool = False,
     in_battle: bool = False,
+    no_ff: bool = False,
 ) -> list[int]:
     out.mkdir(parents=True, exist_ok=True)
     global _HWND
@@ -370,11 +405,16 @@ def run(
             log.write(f"in battle, recipe from menu top t={opened:.1f}\n")
         else:
             deadline = time.monotonic() + 900.0
+            if not no_ff:
+                ff(True, log)
             if not replay_route(rsp, log, deadline):
+                ff(False, log)
                 log.write("battle never started; abort\n")
                 tap("F10")
                 rsp.close()
                 return []
+            # normal speed from here: the battle recipe is frame-timed
+            ff(False, log)
             log.write(f"battle started t={time.monotonic():.1f}\n")
             tap("F10")
             menu_opened = open_menu(rsp, 60.0)
@@ -428,6 +468,11 @@ def main() -> int:
         help="a save state dropped the game into a running battle with the "
         "command menu up: skip credits, title menu and route replay",
     )
+    ap.add_argument(
+        "--no-ff",
+        action="store_true",
+        help="do not accelerate the opening movie with fast-forward",
+    )
     a = ap.parse_args()
     run(
         a.port,
@@ -438,6 +483,7 @@ def main() -> int:
         a.window_frames,
         past_menu=a.past_menu,
         in_battle=a.in_battle,
+        no_ff=a.no_ff,
     )
     return 0
 

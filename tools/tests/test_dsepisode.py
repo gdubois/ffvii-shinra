@@ -85,27 +85,56 @@ class _Log:
         self.lines.append(s)
 
 
-def test_pad_alive_gate_fails_fast(monkeypatch):
-    # a dead-pad session must burn exactly `tries` probes, not the whole run
-    sends: list[tuple[int, bool]] = []
-    monkeypatch.setattr(
-        dsepisode.dsinput, "_send", lambda vk, down: sends.append((vk, down))
-    )
-    monkeypatch.setattr(dsepisode.time, "sleep", lambda s: None)
+class _FakeTime:
+    """Stand-in for the time module: monotonic() reads a controllable clock and
+    sleep() advances it, so the deadline-driven pad gate runs instantly and
+    deterministically in unit tests."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, s: float) -> None:
+        self.now += s
+
+
+def test_pad_alive_gate_gives_up_for_dead_pad(monkeypatch):
+    # a dead-pad session must keep retrying until the deadline and then give
+    # up: it must not hang, not report a live pad, and not declare defeat on
+    # the first read (a merely-booting pad reads 0x0 for a while)
+    monkeypatch.setattr(dsepisode, "time", _FakeTime())
+    monkeypatch.setattr(dsepisode.dsinput, "_send", lambda vk, down: None)
     monkeypatch.setattr(
         dsepisode.dsgdb, "read_mem", lambda rsp, addr, n: b"\x00\x00"
     )
     log = _Log()
-    assert dsepisode.pad_alive(None, log, tries=3) is False
-    assert len(sends) == 6  # one press + release per probe
-    assert any("pad probe 3" in ln for ln in log.lines)
+    assert dsepisode.pad_alive(None, log, seconds=3.0) is False
+    # more than one probe: the gate must outlast a pad that is still booting
+    assert sum("pad probe" in ln for ln in log.lines) >= 2
 
 
-def test_pad_alive_gate_passes_on_second_probe(monkeypatch):
+def test_pad_alive_gate_passes_when_word_goes_live(monkeypatch):
+    # the pad word can read 0x0 while the game is still booting and then go
+    # live; the gate must keep probing and pass the moment it lands
+    monkeypatch.setattr(dsepisode, "time", _FakeTime())
     monkeypatch.setattr(dsepisode.dsinput, "_send", lambda vk, down: None)
-    monkeypatch.setattr(dsepisode.time, "sleep", lambda s: None)
-    words = iter([b"\x00\x00", b"\x00\x40"])
+    words = iter([b"\x00\x00", b"\x00\x00", b"\x00\x40"])
     monkeypatch.setattr(
         dsepisode.dsgdb, "read_mem", lambda rsp, addr, n: next(words)
     )
     assert dsepisode.pad_alive(None, _Log()) is True
+
+
+def test_ff_taps_only_on_state_change(monkeypatch):
+    # TAB is a toggle hotkey; ff() tracks the desired state so a repeated
+    # call does not flip fast-forward back off
+    taps: list[str] = []
+    monkeypatch.setattr(dsepisode, "tap", lambda key, hold_ms=0: taps.append(key))
+    monkeypatch.setattr(dsepisode, "time", _FakeTime())
+    monkeypatch.setattr(dsepisode, "_FF_ON", False)
+    dsepisode.ff(True)
+    dsepisode.ff(True)  # already on: no second tap
+    dsepisode.ff(False)
+    assert taps == ["TAB", "TAB"]
