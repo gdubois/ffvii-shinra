@@ -2744,3 +2744,47 @@ pad injection is dead there, F10 hotkeys are not).
  frames from f1000), `tools/qa/probe_pulse.lua` (heartbeat), `tools/qa/probe_cbtbl.lua`
  (condition-gated table dump). Diagnostic build: `work/qa_stview` (both Disc sets, knobs
  `--ffwd-amp --ffwd-amp-st`); it boots clean (probe_ivt f300-400 in 1.8 s).
+
+## Session 20 (2026-12-18): the f400-500 stall is the Session-17 di/ei pair - both words are
+illegal MIPS; removing them fixes the hang and re-opens the real VBlank-clobber problem
+
+1. **Root cause: the Session-17 "interrupt mask" is not valid MIPS.** capstone (MIPS32,
+ little-endian - it needs the `CS_MODE_MIPS32` width flag or it silently decodes nothing)
+ decodes the cave's old first word `DI = 0x4440003F` and its unmask `EI = 0x4440001F` as
+ **UNDECODABLE**. The R3000A has no `di`/`ei` opcode - those are x86 mnemonics; MIPS masks
+ interrupts via the CP0 status register. Executing `DI` as the cave's first instruction
+ raised a CPU exception and hung every hooked build at its first dispatcher execution: the
+ f400-500 stall IS the first cave execution, not harness/emulator drift. This also
+ dissolves Session 17's "force knob hangs at boot = proof the hook is resident" reading -
+ every Session-17 hooked build carries the same illegal `DI`, so that boot hang was the
+ illegal instruction too, not clock amplification.
+2. **Timeline confirms it.** Every flowing run (`qa_limcin1/2` Dec 17 18:49,
+ `qa_ampship_ep` 04:42, `qa_ampship_clktrace` 04:48) predates Session 17's commit
+ `5fd72be` (Dec 18 05:36); every stalled run (`qa_cr_hook*`, `qa_svx_hang`, `qa_pulse_*`,
+ `qa_stview`) is post-`5fd72be`. Session 17 shipped di/ei, the cave move (v28) and the
+ chord-gate drop (v29) together; only the illegal di/ei can hard-hang, and it is the first
+ word the cave executes.
+3. **Fix: the di/ei pair is removed** from `tools/ffwd_amp.py` (the `DI`/`EI` constants and
+ their emits); the cave now opens with a valid `lui`. Verified with capstone: all four
+ variants decode word-for-word with zero undecodable words - plain 68 B / 17 words,
+ counters 84 B / 21, st_check 84 B / 21, force 72 B / 18, all inside the 128-byte claim -
+ and the plain body is the intended guard -> amplify/skip shape. The cave move and
+ chord-gate drop are kept, so an end-to-end rebuild that flows pins di/ei as the sole
+ cause. Full project check green: 239 passed, 1 xfailed; ruff and mypy clean.
+4. **The clobber test was validating a fiction; the clobber itself is real.** The mini MIPS
+ interpreter special-cased the exact `0x4440003F`/`0x4440001F` words as mask/unmask ops and
+ only clobbered `$t8` when `not masked`, so `test_interrupt_clobber_cannot_defeat_the_guard`
+ could only pass by honoring words silicon rejects. That fiction is stripped (the
+ interpreter now clobbers whenever `irq_clobbers` is set). But the clobber is
+ hardware-observed (`qa_ampst2`: the guard-tested word read `8008FFFE` while st was
+ `0002`), so removing the mask re-opens a real hole: VBlank can clobber `$t8` between the
+ state `lhu` and the `bne`, and an in-episode guard then takes the skip path (no
+ amplification). The test is now `xfail(strict=True)` with the open problem spelled out;
+ `test_mask_covers_the_guard_window` (di/ei positions) is deleted.
+5. **Open problem - the clobber, not the hang.** The hang is fixed, but the feature still
+ cannot amplify in-episode until the guard window is protected by a VALID mechanism: a CP0
+ interrupt mask (correct status-register sequence, not the fake di/ei) or a restructured
+ guard that survives the VBlank entry. If st==2 at the dispatcher phase (Session 19 #3's
+ open question), the clobber - not Session 17's blind guard - is what sends the episode
+ down the skip path. Next harness step: rebuild a hooked build and run past f420; it should
+ now flow, but will still take the skip path in-episode until the clobber is solved.

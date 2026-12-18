@@ -74,7 +74,7 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# 19-word cave body (di/ei masked) is 76 bytes; the claim keeps 52 slack.
+# 17-word cave body is 68 bytes; the claim keeps 60 slack.
 CAVE = 0x8004A700
 CAVE_LEN = 128
 AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated)
@@ -91,8 +91,6 @@ _NOP = 0
 
 T8, T9 = 24, 25 # amplifier scratch: caller-saved, dead across the site
 AT = 1 # $at holds 0x80050000 at cave entry (set by the dispatcher, dead after)
-DI = 0x4440003F # mask interrupts: the guard window must not be interrupted
-EI = 0x4440001F # unmask: emitted on both paths once the store is complete
 RA = 31
 SP = 29
 ZERO = 0
@@ -124,7 +122,7 @@ def assemble_cave(
     slot, whose $v0 clobber the cave never depends on.
 
     counters=True prepends an entry counter (the ffwd_skip COUNT_CHECK
-    pattern, diagnostic builds only): the body grows past the plain 76 bytes
+    pattern, diagnostic builds only): the body grows past the plain 68 bytes
     and the count word lives past it in the claim. $t9 is the counter base
     ($t8 holds the loaded value, and $t9 is free until the clock reload).
     """
@@ -144,14 +142,15 @@ def assemble_cave(
         emit(_ADDIU(T8, T8, 1))
         emit(_SW(T8, T9, _cnt_imm(CNT_ENT)))
 
-    # Interrupt mask on for the whole body: the guard's lhu..bne window sits
-    # exactly where the per-frame VBlank entry lands (hardware-fixed phase),
-    # and the handler clobbers $t8 between the lhu and the branch, so an
-    # unmasked guard always took the skip path in-episode (2026-12-18,
-    # qa_ampst/qa_ampst2 guard-view probes). The mask covers the clock reload
-    # and both stores too; the entry is deferred by <= the body's length once
-    # per frame, which the game's own loop absorbs.
-    emit(DI)
+    # No interrupt mask here. Session 17 wrapped the guard in a di/ei pair
+    # (0x4440003F/0x4440001F) to stop a VBlank clobbering $t8 in the
+    # lhu..bne window, but those words are NOT valid MIPS - capstone decodes
+    # both as UNDECODABLE (the R3000A has no di/ei opcode; interrupt masking
+    # is a CP0 status-register sequence). Executing di as the cave's first
+    # instruction raised a CPU exception and hung every hooked build at its
+    # first dispatcher execution (the f400-500 stall, Session 20). The mask is
+    # removed; the clobber window it targeted is re-opened and needs a valid
+    # cop0 mask or a restructured guard, not a fake di/ei.
     # reload the clock: $v0 is dead by cave entry (the delay slot clobbered it)
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
     emit(_LW(T9, T8, CLOCK & 0xFFFF))
@@ -185,7 +184,6 @@ def assemble_cave(
     if st_check:
         # which path ran, per entry: the amplified store's own value
         emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 8)))
-    emit(EI)
     emit(_NOP)  # delay slot of the resume jump
     emit(_J(0x02), tgt=RESUME)
     # skip: the retail store, verbatim
@@ -195,7 +193,6 @@ def assemble_cave(
     if st_check:
         # the skip path's own value: always clock+1 when it runs
         emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 12)))
-    emit(EI)
     emit(_NOP)  # delay slot of the resume jump
     emit(_J(0x02), tgt=RESUME)
 

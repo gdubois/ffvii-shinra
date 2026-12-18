@@ -7,7 +7,8 @@ local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
 local function off(a) return a - 0x80000000 end
 local function r32(a)
   local o = off(a)
-  return mem[o] | (mem[o+1] << 8) | (mem[o+2] << 16) | (mem[o+3] << 24)
+  -- read bytes as Lua numbers: cdata int32 << /* overflows and sign-extends in %X when the top byte >= 0x80.
+  return tonumber(mem[o]) + tonumber(mem[o+1]) * 256 + tonumber(mem[o+2]) * 65536 + tonumber(mem[o+3]) * 16777216
 end
 local done = false
 L.on_frame(function(f)

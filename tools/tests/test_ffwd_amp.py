@@ -130,7 +130,6 @@ class _Machine:
         self.clock_writes: list[int] = []
         self.pc = ffwd_amp.CAVE
         self.steps = 0
-        self.masked = False
         self.irq_clobbers = irq_clobbers
 
     def _load(self, addr: int) -> int:
@@ -154,16 +153,13 @@ class _Machine:
         elif op == 0x25:  # lhu
             self.regs[rt] = self._load(self.regs[rs] + _sign(imm)) & 0xFFFF
             self.pc = nxt
-            if self.irq_clobbers and not self.masked:
+            if self.irq_clobbers:
                 # model the VBlank handler landing mid-window and leaving
-                # $t8 holding a pointer-ish value (qa_ampst2 guard probe)
+                # $t8 holding a pointer-ish value (qa_ampst2 guard probe).
+                # There is no mask any more: the Session-17 di/ei words were
+                # invalid MIPS and were removed (Session 20), so whenever this
+                # flag is set the clobber always lands.
                 self.regs[rt] = 0x8008FFFE
-        elif word == ffwd_amp.DI:
-            self.masked = True
-            self.pc = nxt
-        elif word == ffwd_amp.EI:
-            self.masked = False
-            self.pc = nxt
         elif op == 0x2B:  # sw
             addr = self.regs[rs] + _sign(imm)
             self.mem[addr] = self.regs[rt]
@@ -252,31 +248,25 @@ def test_outside_an_episode_the_retail_store_runs() -> None:
         assert set(m.mem) == m.init_keys
 
 
+@pytest.mark.xfail(
+    reason="Session 20: the VBlank clobber defeats the guard in-episode. The "
+    "Session-17 di/ei mask (0x4440003F/0x4440001F) was not valid MIPS and was "
+    "removed (it hung every hooked build at its first dispatcher execution). "
+    "A valid cop0 interrupt mask or a restructured guard is needed; qa_ampst2 "
+    "observed the clobber on hardware.",
+    strict=True,
+)
 def test_interrupt_clobber_cannot_defeat_the_guard() -> None:
-    """The per-frame VBlank entry lands at a hardware-fixed phase inside the
-    guard window and its handler leaves $t8 clobbered (qa_ampst2 probe: the
-    post-subtract word read 8008FFFE while st was 0002). With interrupts
-    masked across the body the lhu result reaches the branch either way."""
+    """Open problem (qa_ampst2 probe): the per-frame VBlank entry lands in the
+    guard window and leaves $t8 clobbered (post-subtract word read 8008FFFE
+    while st was 0002), so the in-episode guard takes the skip path. Without a
+    valid interrupt mask the lhu result does NOT reach the branch intact."""
     m = _Machine(ffwd_amp.STATE_EPISODE, irq_clobbers=True)
     assert m.run()
     assert m._load(ffwd_amp.CLOCK) == CLOCK0 + ffwd_amp.AMPLIFY
     m2 = _Machine(0, irq_clobbers=True)  # outside an episode: still +1
     assert m2.run()
     assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
-
-
-def test_mask_covers_the_guard_window() -> None:
-    """di must precede the state lhu and both ei must follow the branch, so
-    no interrupt can enter between the load and the tested value."""
-    code = ffwd_amp.assemble_cave()
-    words = [int.from_bytes(code[i : i + 4], "little") for i in range(0, len(code), 4)]
-    lhu = (0x25 << 26) | (ffwd_amp.T8 << 21) | (ffwd_amp.T8 << 16) | (ffwd_amp.STATE_WORD & 0xFFFF)
-    i_di = words.index(ffwd_amp.DI)
-    i_lhu = words.index(lhu)
-    i_bne = next(i for i, w in enumerate(words) if w >> 26 == 0x05)
-    i_eis = [i for i, w in enumerate(words) if w == ffwd_amp.EI]
-    assert i_di < i_lhu < i_bne
-    assert len(i_eis) == 2 and all(i > i_bne for i in i_eis)
 
 
 def test_counter_counts_cave_entries() -> None:
