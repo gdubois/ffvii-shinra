@@ -2,7 +2,18 @@
 # Timings are frames at 59.82 VPS; dsroute.py converts to milliseconds.
 # Checkpoints come from dsroute.py --shots, not the game.
 6 return        # skip the opening credits (the only way out; they roll for minutes)
-120 -          # fade to the title menu
+54 -            # a press only skips if it lands mid-roll: tap on a cadence
+6 return
+54 -
+6 return
+54 -
+6 return
+54 -
+6 return
+54 -
+6 return
+54 -
+120 -           # fade to the title menu
 6 up           # hand: Continue -> New Game
 120 -
 6 circle       # start New Game

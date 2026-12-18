@@ -60,11 +60,34 @@ def find_hwnd(name="duckstation"):
     user32.EnumWindows(cb, None)
     if not found:
         raise SystemExit("duckstation window not found")
+    # Z-order first entry can be a secondary dialog (updater); pad taps posted to
+    # it are silently lost, so prefer the window whose title names the disc.
+    for hwnd in found:
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 256)
+        if "Final Fantasy" in buf.value:
+            return hwnd
     return found[0]
 
 
-def foreground(hwnd):
+def foreground(hwnd) -> bool:
+    """Raise *hwnd* and return whether it actually became foreground.
+
+    The pad is read via RawInput, which follows the focused window, so taps only
+    land on the focused one. Windows refuses a foreground steal from a background
+    process (QA jobs run backgrounded); the AttachThreadInput dance is the
+    standard workaround and succeeds from any thread that can see the desktop.
+    """
     user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+    if user32.GetForegroundWindow() == ctypes.c_void_p(hwnd).value:
+        return True
+    fg = user32.GetForegroundWindow()
+    tid_fg = user32.GetWindowThreadProcessId(ctypes.c_void_p(fg), None)
+    tid_me = ctypes.windll.kernel32.GetCurrentThreadId()
+    user32.AttachThreadInput(tid_me, tid_fg, True)
+    user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+    user32.AttachThreadInput(tid_me, tid_fg, False)
+    return user32.GetForegroundWindow() == ctypes.c_void_p(hwnd).value
 
 
 def offscreen(hwnd):
@@ -74,16 +97,7 @@ def offscreen(hwnd):
     user32.ShowWindow(ctypes.c_void_p(hwnd), 5)  # SW_RESTORE
     user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, -32000, -32000, 0, 0,
                         0x0001 | 0x0002 | 0x0010)  # NOSIZE|NOMOVE|NOZORDER off
-    foreground(hwnd)
-    # Windows refuses a foreground steal from a background process; the AttachThreadInput
-    # dance is the standard workaround and is enough for our own QA window.
-    fg = user32.GetForegroundWindow()
-    if fg != hwnd:
-        tid_fg = user32.GetWindowThreadProcessId(ctypes.c_void_p(fg), None)
-        tid_me = user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), None)
-        user32.AttachThreadInput(tid_me, tid_fg, True)
-        user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
-        user32.AttachThreadInput(tid_me, tid_fg, False)
+    foreground(hwnd)  # includes the AttachThreadInput steal for background callers
     time.sleep(0.15)
     return user32.GetForegroundWindow() == hwnd
 

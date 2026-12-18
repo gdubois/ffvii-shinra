@@ -627,3 +627,16 @@ EXE-side ENT-counter build is unnecessary. The scratchpad/IRAM census is harness
 outside every resident image and census the harness can reach; remaining doors: DuckStation-side
 watchpoint RE on `0x80051568` in-episode, or PCSX-Redux save-state-format RE for a scratchpad
 census. Full evidence: findings Session 15.
+**Session 17 (2026-12-18) kills the dispatcher-phase guard class; the phase question replaces the
+word question.** The force knob (`--ffwd-amp-force`, guard bypassed) hangs the game at boot at
+0.2% CPU with the cave verified resident in the packed image: the hook executes from boot, and
+clock amplification is only safe inside the episode window. The ship shape, cave proven resident,
+still runs slope +1 through the 502-frame episode while VBlank reads 0002: the beat-state word is
+cleared before the dispatcher store phase and set after it per frame, so no guard at
+0x8003D854 can see the episode flag. The EP-word guard (`--ffwd-amp-ep`) hangs at boot the same
+way (EP holds 2 pre-episode). No static writer or pointer table exists for either word (exhaustive
+immediate census + data scan across EXE and all Disc 1 module trees). Remaining doors: a hook at
+a post-set phase (VBlank handler entry or late main-loop site, register-safe cave), a BATTLE.X
+episode-pacing-constant RE (behavior-changing lever, no window constraint), or the DuckStation
+playtest door. Session 16's interpreter trace stands: the dispatcher store is the per-frame
+in-episode writer; it is simply the wrong phase for a guard. Full evidence: findings Session 17.

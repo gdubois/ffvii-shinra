@@ -2568,3 +2568,97 @@ never-shelve ruling; remaining doors: DuckStation-side watchpoint RE on `0x80051
 (the ship target; manual or debugger automation), PCSX-Redux state-format RE for a scratchpad
 census, or new RE findings. No shipped-code change this session: diagnostics, routes and docs
 only.
+
+## Session 16 (2026-12-18): the episode is 502 frames, the clock race shortens it by a fixed 68, and the old "4000-frame cinematic" was a misread
+
+**1. Episode-end semantics corrected.** The command-menu word `0x800F3896` reads `FFFF` while
+closed and `1` while open; the beat-state `0x80095DD4` and episode-mode `0x8009C560` words never
+reset after an episode ends (both hold `0002` forever in-episode and after). Sessions 14/15 read
+their held `st=2 ep=2` as "cinematic in progress" and measured a 4000-frame window; the real
+opening-battle Braver episode is 502 frames end-to-end from the confirm (control arm, three
+reproductions, `work/qa_clockj0`, `qa_clockv2900`, `qa_clockv4400`). Every session-14/15 negative
+result taken inside that window is still valid (the words were silent because nothing paces them),
+but the window itself was wrong and the shots at +1500/+2500 show the command menu, not a
+cutscene.
+
+**2. The clock race is real, reproducible, and magnitude-saturated.** `tools/qa/probe_clock.lua`
+(fork of probe_limcin; the chord replaced by a raw per-frame add to `0x80051568`, episode end
+detected on the menu word): control +502 frames; K=50 and K=200 both +434 (three reproductions
+each, `work/qa_clockj0/_50/_200`, `qa_clockv5700`, `qa_clockv7500`). The jump ends the episode
+exactly 68 frames early at any magnitude - the signature of a fixed delta budget (~70 counts)
+consumed at +1/frame by a post-episode transition wait, not of a rate-paced pacer. The cinematic
+body itself is frame-paced: cin_100/cin_300 shots are byte-identical across arms. This matches the
+Dec-17 CLOCKAMP data-poke on the longer episode class (f~4800 -> f~4424 at K=2, saturating at K=6,
+`qa_clkamp_ctrl/_k2/_k6`): the lever works; the body does not care.
+
+**3. Script-VM inertness extends to every slot.** `WZ=1` zeros the cursor+counter pair of all
+three script-VM slots (`0x8015184C`, stride 4) every frame inside the episode window: +502,
+byte-identical to control (`work/qa_clockwz`). Session 15's slot-0 result generalizes.
+
+**4. DuckStation pad injection is dead for automation; Qt hotkeys are not.** RawInput pad keys
+never reached the DuckStation window from any context tested (o2 background job and foreground
+bash, PostMessage and global SendInput, with/without foreground steal - `work/bgprobe*.png` show
+the cursor unmoved while an F10 screenshot of the same press cycle renders fine), while the F10
+hotkey fires in every context. The title menu was reached once by RETURN taps during the credit
+roll and then frozen on Continue for every later injection attempt. The DuckStation door for
+feature #2 stays a user-playtest door, not an automation door.
+
+**5. Interpreter watchpoint trace: the dispatcher store is the per-frame in-episode writer.**
+The store census was empty because JIT cannot hold watchpoints inside an episode (handoff), and
+the interpreter's clean 1590-frame opening-battle trace stopped just short of the episode.
+`tools/qa/probe_clktrace.lua` (read+write breakpoints on `0x80051568`, writes per hit, reads
+aggregated per frame; first two attempts burned their hit caps on a battle-start busy-wait
+reader of ~2000 hits/frame at f17000) runs the interpreter over the window under `--debugger`
+in 144 s per run (`work/qa_clktrace3/_4`): **every write hit is pc `0x8003D854`** - the boot-exe
+dispatcher store edit 8 hooks - 2600 hits, one per frame, in-episode included (f18800+). Session
+10's "dispatcher store never executes during an episode" was poke-based evidence and is void per
+the handoff rule; the v1 site is resident and per-frame during episodes, and the v2 gate site
+(0x800A1158, ~100 beat-driven calls around setup, zero in-cinematic per session 14) cannot host
+a per-frame race. Readers are the dispatcher loop itself (`0x8003D82C`, `0x8003D85C`,
+`0x8003D09C`, plus `0x8003CF20/CF88/CFE8/D034` around battle setup) - no episode-resident
+consumer outside the EXE dispatcher showed up.
+
+## Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook is resident
+
+**1. The force knob hangs at boot, and that hang is the proof the hook is resident.** The force
+shape (`--ffwd-amp-force`: ship cave bytes plus one `J` over the guard to the amplify label,
+target verified in the packed image at CAVE+0x24) amplifies the cutscene clock +4 from frame 1:
+the game idles at 0.2% CPU with an empty probe log - an early-game wait on the clock that +4
+steps never satisfies. Two readings fall out of the single run: the hook and the cave are
+resident and executing from boot (otherwise no +4 and no hang), and clock amplification is only
+ever safe inside the episode window, so the force shape can never double as a ship-shape
+discriminator.
+
+**2. Ship-shape slope +1 with a proven-resident cave means the guard reads st != 2 at the store
+phase.** The VBlank boundary probe reads 0002 every frame in-episode (and after, Session 16),
+while the amplified path never runs (slope +1, 502-frame episode). With the cave executing, the
+only consistent reading is that the beat-state word `0x80095DD4` is cleared before the dispatcher
+store phase and set after it within each frame - the set site runs late in the main loop. Session
+16's "never resets after an episode" is a boundary-phase observation and cannot see the
+pre-clear window. No guard placed at the dispatcher (`0x8003D854`) can ever see the episode
+flag; the guard-word choice is irrelevant at this phase.
+
+**3. The EP-word guard hangs at boot too: EP is not episode-gated pre-episode.** `--ffwd-amp-ep`
+(guard reads `0x8009C560`) idles the same way as the force shape: the episode-mode word already
+holds 2 before any episode, so amplification fires outside the safe window. EP is unusable as a
+guard word at any phase.
+
+**4. Neither word has a static writer.** Exhaustive immediate census (sw/lw/addiu with imm
+0x5DD4/0xC560, lui 0x8009/0x800A decompositions, page-carry forms) across the EXE and every
+Disc 1 module tree: zero hits; a pointer-table scan for the two addresses as data words: zero
+hits. Both words are written through runtime-formed pointers. Locating the set/clear sites needs
+a dynamic trace the harness cannot take in-episode (handoff: hardware watchpoints and JIT are
+mutually exclusive; the interpreter crawls on episode/restored states).
+
+**5. Fixes shipped with this session.** A guard-word knob (`state_word` parameter on
+`assemble_cave`/`patch_exe`, QA flag `--ffwd-amp-ep`) plus a real address bug the knob exposed:
+load offsets >= 0x8000 sign-extend, so the lui must carry the extra page (0x8009C560 is
+lui 0x800A + lhu -0x3AA0, not lui 0x8009 + lhu 0xC560). The mini-MIPS test caught it
+(`test_guard_reads_the_configured_state_word`).
+
+**6. Doors left open (never-shelve ruling).** (a) Hook at a post-set phase - VBlank handler
+entry or a late main-loop site - with a register-safe cave (push/pop t8/t9 around the body,
+restore before resume); (b) RE the episode body's pacing constant in BATTLE.X: a
+behavior-changing lever with no window constraint, but a different QA contract than clock
+amplification; (c) the DuckStation user-playtest door for window confirmation (Session 16 #4:
+pad injection is dead there, F10 hotkeys are not).

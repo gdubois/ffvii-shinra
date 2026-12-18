@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Protocol
 
-PC_REG_INDEX = 34  # r0..r31, lo, hi, pc (org.gnu.gdb.mips.cpu in DuckStation)
+PC_REG_INDEX = 37  # legacy 'g' order: r0..r31, lo, hi, ?, ?, pc (regnum 37 in DS target.xml)
 SNAP_REGS = ("r2", "r3", "r4", "r5", "r6", "r7", "r28", "r29", "r30", "r31")
 REG_NAMES = tuple(f"r{i}" for i in range(32)) + ("lo", "hi", "pc")
 DUMP_AROUND = 256
@@ -38,6 +38,13 @@ DUMP_AROUND = 256
 def checksum(payload: bytes) -> str:
     """The two hex digits the protocol appends after ``#``."""
     return "%02x" % (sum(payload) & 0xFF)
+
+
+def bswap32(value: int | None) -> int:
+    """DuckStation dumps registers big-endian over the wire; the CPU is LE."""
+    if value is None:
+        return 0
+    return int.from_bytes(value.to_bytes(4, "little"), "big")
 
 
 def encode(payload: bytes) -> bytes:
@@ -52,8 +59,13 @@ def parse_stop(packet: str) -> int | None:
     return int(head, 16) if head else None
 
 
-def parse_regs(hex_words: str) -> list[int]:
-    return [int(hex_words[i : i + 8], 16) for i in range(0, len(hex_words), 8)]
+def parse_regs(hex_words: str) -> list[int | None]:
+    """Legacy ``g`` words; DuckStation marks unpopulated slots ``xxxxxxxx``."""
+    out: list[int | None] = []
+    for i in range(0, len(hex_words), 8):
+        word = hex_words[i : i + 8]
+        out.append(None if word.startswith("x") else int(word, 16))
+    return out
 
 
 def parse_mem(hex_bytes: str) -> bytes:
@@ -164,7 +176,7 @@ def disarm_write(rsp: RSP, addr: int, length: int = 4) -> None:
     rsp.command(b"z2%08x,%02x" % (addr, length))
 
 
-def read_regs(rsp: RSP) -> list[int]:
+def read_regs(rsp: RSP) -> list[int | None]:
     pkt = rsp.command(b"g")
     if pkt is None:
         raise ConnectionError("no register reply")
@@ -222,10 +234,10 @@ def hit_loop(
             continue
         seq += 1
         regs = read_regs(rsp)
-        pc = regs[PC_REG_INDEX]
+        pc = bswap32(regs[PC_REG_INDEX])
         pcs.append(pc)
         snap = " ".join(
-            f"{n}={regs[REG_NAMES.index(n)]:08X}" for n in SNAP_REGS
+            f"{n}={bswap32(regs[REG_NAMES.index(n)]):08X}" for n in SNAP_REGS
         )
         now = time.monotonic() - start
         log.write(

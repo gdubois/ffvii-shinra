@@ -47,12 +47,15 @@ def test_parse_stop_signals() -> None:
     assert dsgdb.parse_stop("T") is None
 
 
-def test_parse_regs_pc_at_word_34() -> None:
-    words = ["00000000"] * 34 + ["8001155C", "00000000", "00000000"]
+def test_parse_regs_pc_at_word_37_byteswapped() -> None:
+    # DuckStation's legacy 'g' puts pc at wire word 37, dumped big-endian:
+    # 0x8001155C arrives as 5c150180. Slots DS never populates are 'xxxxxxxx'.
+    words = ["00000000"] * 37 + ["5c150180", "xxxxxxxx"]
     regs = dsgdb.parse_regs("".join(words))
-    assert len(regs) == 37
-    assert regs[dsgdb.PC_REG_INDEX] == 0x8001155C
-    assert dsgdb.REG_NAMES[34] == "pc"
+    assert len(regs) == 39
+    assert dsgdb.bswap32(regs[dsgdb.PC_REG_INDEX]) == 0x8001155C
+    assert regs[38] is None
+    assert dsgdb.bswap32(None) == 0
 
 
 def test_parse_mem() -> None:

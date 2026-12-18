@@ -25,6 +25,15 @@ SHOT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "DuckStation", "sc
 # the Continue label at x .36-.40, y .49-.53; the New Game row is one band up).
 MENU_HAND = {"new": (0.34, 0.42, 0.41, 0.49), "continue": (0.34, 0.48, 0.41, 0.55)}
 SLOT_PANEL = (0.15, 0.25, 0.85, 0.45)  # frame-relative band across the slot panels
+# Battle command menu, gauge full (a LIMIT row present): the hand sprite left of
+# each row. Bands measured on the 2026-12-18 shots ...-03-17-19/-57: hand
+# clusters at .752-.788 (Limit) and .808-.844 (Magic), row pitch .056. Only
+# meaningful with the LIMIT row showing; without it the rows are Attack/Magic/Item.
+BATTLE_HAND = {
+    "limit": (0.17, 0.745, 0.24, 0.795),
+    "magic": (0.17, 0.80, 0.24, 0.85),
+    "item": (0.17, 0.855, 0.24, 0.905),
+}
 
 
 def newest_shot(directory=SHOT_DIR):
@@ -84,6 +93,20 @@ def hand(path, box=None):
     return best if scores[best] > 30 else None
 
 
+def battle_hand(path, box=None):
+    """Which battle command row the hand points at: 'limit', 'magic', 'item' or None."""
+    box = box or frame_box(path)
+    if box is None:
+        return None
+    scores = {}
+    for name, rel in BATTLE_HAND.items():
+        rgb = _crop_rgb(path, box, rel)
+        scores[name] = sum(1 for (r, g, b) in rgb.getdata()
+                           if r > 150 and g > 150 and b > 150)
+    best = max(scores, key=scores.get)
+    return best if scores[best] > 30 else None
+
+
 def scene(path, box=None):
     """Coarse scene class: 'slot' (blue panels), 'dark' (fade/black), 'other'."""
     box = box or frame_box(path)
@@ -109,6 +132,8 @@ def main(argv):
     path = argv[2] if len(argv) > 2 else newest_shot()
     if what == "hand":
         print(hand(path))
+    elif what == "bhand":
+        print(battle_hand(path))
     elif what == "scene":
         print(scene(path))
     else:

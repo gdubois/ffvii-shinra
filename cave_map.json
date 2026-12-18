@@ -16,8 +16,8 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 616,
-        "start": "0x8004b9a0"
+        "size": 128,
+        "start": "0x8004a700"
       }
     ],
     "span": [
@@ -42,8 +42,8 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 616,
-        "start": "0x8004b9a0"
+        "size": 128,
+        "start": "0x8004a700"
       }
     ],
     "span": [
@@ -68,8 +68,8 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 616,
-        "start": "0x8004b9a0"
+        "size": 128,
+        "start": "0x8004a700"
       }
     ],
     "span": [

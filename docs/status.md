@@ -171,6 +171,18 @@ and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<fi
   history same-title entry). The clock lever itself stays proven by direct poke (`qa_clkamp_*`);
   the item stays open under the never-shelve ruling, and **the solution must cover summons, not
   only limits** (user, 2026-12-15). Handoff section 8.
+  **Session 17 (2026-12-18), the dispatcher-phase guard class is dead:** the ship-shape slope is
+  +1 per frame even though the force knob (guard bypassed, cave verified resident in the packed
+  image) proves the cave executes from boot - so at the dispatcher store phase the guard reads
+  `st != 2` while the VBlank boundary reads 0002 every frame: the beat-state word is cleared
+  before the dispatcher and set after it, per frame, and no guard placed at 0x8003D854 can ever
+  see the episode flag. The EP-word guard (0x8009C560) hangs at boot the same way (EP is already
+  2 pre-episode, so amplification fires outside the safe window), and an exhaustive immediate
+  census plus a pointer-table scan across the EXE and every Disc 1 module tree finds no static
+  writer for either word - they are written through runtime-formed pointers. Remaining doors:
+  a hook at a post-set phase (VBlank handler entry or a late main-loop site, register-safe
+  cave), a BATTLE.X episode-pacing-constant RE (behavior-changing lever, no window constraint,
+  different QA contract), or the DuckStation user-playtest door. Findings Session 17.
   (3) Wrong chord: **fixed in code - L1+R1 is the native hold-to-escape chord in battle**
   (the playtest's "leaves battle" is that native binding, not a hook artifact) and Triangle is the
   in-battle character switch; the hook now reads **L2+R2** (`tools/ffwd_skip.py` `RAW_CHORD

@@ -26,8 +26,8 @@ CHUNK_S = 5.0  # waits are chunked so --shot-every checkpoints stay on schedule
 
 PAD_KEYS = {
     "up": "W", "down": "S", "left": "A", "right": "D",
-    "circle": "L", "cross": "X", "square": "Z", "triangle": "C",
-    "l1": "Q", "r1": "E", "l2": "1", "r2": "2", "select": "V", "start": "RETURN",
+    "circle": "L", "cross": "K", "square": "Z", "triangle": "C",
+    "l1": "Q", "r1": "E", "l2": "1", "r2": "3", "select": "BACK", "start": "RETURN",
 }
 
 

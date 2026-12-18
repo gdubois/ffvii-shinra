@@ -94,6 +94,7 @@ section in order; a new entry adds its own line there.
 - [ffwd hook Session 14 (2026-12-17): counters prove the gate hook inert in the cinematic; the clock-race lever dies on every resident site](#ffwd-hook-session-14-2026-12-17-counters-prove-the-gate-hook-inert-in-the-cinematic-the-clock-race-lever-dies-on-every-resident-site)
 - [ffwd hook Session 15 (2026-12-17): script-VM pump inert, st-poke silent - every named resident lever closed by evidence](#ffwd-hook-session-15-2026-12-17-script-vm-pump-inert-st-poke-silent---every-named-resident-lever-closed-by-evidence)
 - [DuckStation QA harness (2026-12-18): state-resume episode path, the movie crawl, and the hook A/B move to the cold boot](#duckstation-qa-harness-2026-12-18-state-resume-episode-path-the-movie-crawl-and-the-hook-ab-move-to-the-cold-boot)
+- [ffwd Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook resident](#ffwd-session-17-2026-12-18-the-dispatcher-phase-guard-is-blind-by-phase-the-ep-word-leaks-from-boot-the-force-knob-proves-the-hook-resident)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2833,3 +2834,24 @@ a second battle at all, so the hook A/B moved to the cold boot: the --ffwd-skip 
 battle loads BATTLE.X from the hooked disc (hook live), and `work/ds_hookcold.py` drives
 credits skip, menu, route, poke, recipe, then the chord-hold slopes, a mid-episode save +
 restore life check and the chord-released slope in one unattended run.
+
+## ffwd Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook resident
+
+Three one-run discriminators closed the guard-word question and opened the phase question. The
+force shape (cave verified resident in the packed image, guard bypassed with one `J`) amplifies
+the clock +4 from frame 1 and idles the game at 0.2% CPU: an early-game clock wait +4 steps never
+satisfies. The hang is the proof the hook and cave execute from boot - and the proof that clock
+amplification is only ever safe inside the episode window. The ship shape, with the cave proven
+resident, still runs slope +1 through the 502-frame episode while the VBlank boundary reads 0002
+every frame: the beat-state word is cleared before the dispatcher store phase and set after it
+per frame, so no guard at 0x8003D854 can see the episode flag. The EP-word guard hangs at boot
+the same way (EP holds 2 pre-episode). An exhaustive immediate census and a pointer-table scan
+across the EXE and every Disc 1 module tree find no static writer for either word - runtime-formed
+pointers only, and the in-episode dynamic trace the harness needs is the known mutual exclusion
+(watchpoints vs JIT). Shipped with the session: a guard-word knob (`state_word`, QA flag
+`--ffwd-amp-ep`) and the page-carry address bug it exposed (offsets >= 0x8000 sign-extend in the
+load; the lui carries the extra page), caught by the mini-MIPS test. Doors left open: a
+post-set-phase hook (VBlank handler entry or late main-loop site, register-safe cave), a
+BATTLE.X pacing-constant RE (behavior-changing lever, no window constraint), or the DuckStation
+playtest door. Evidence: `docs/ffwd-re-findings.md` Session 17; QA runs `work/qa_force_ep`,
+`work/qa_epguard_ep` (both idle-hang, empty probe logs).

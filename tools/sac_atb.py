@@ -45,7 +45,11 @@ MEMBERDIR = (
     sys.argv[sys.argv.index("--members") + 1] if "--members" in sys.argv else None
 )
 FFWD_AMP = "--ffwd-amp" in sys.argv
+FFWD_AMP_COUNT = FFWD_AMP and "--ffwd-amp-count" in sys.argv
 FFWD_SKIP = "--ffwd-skip" in sys.argv
+FFWD_AMP_ST = "--ffwd-amp-st" in sys.argv  # QA knob: cave logs its own guard view
+FFWD_AMP_FORCE = FFWD_AMP and "--ffwd-amp-force" in sys.argv # QA: guard bypassed
+FFWD_AMP_EP = FFWD_AMP and "--ffwd-amp-ep" in sys.argv # QA: guard reads the EP word
 # QA control shape: write the cave span but leave the site retail (never executed).
 FFWD_CAVE_ONLY = "--ffwd-skip-cave-only" in sys.argv
 FFWD_SKIP_NOPAD = "--ffwd-skip-nopad" in sys.argv
@@ -241,7 +245,13 @@ if __name__ == "__main__":
                 [(ffwd_amp.__name__, ffwd_amp.CAVE, ffwd_amp.CAVE_LEN)],
                 base=ffwd_amp.TEXT - ffwd_amp.HEADER,
             )
-            exe_out = ffwd_amp.patch_exe(exe_out)
+            exe_out = ffwd_amp.patch_exe(
+                exe_out,
+                counters=FFWD_AMP_COUNT,
+                st_check=FFWD_AMP_ST,
+                force=FFWD_AMP_FORCE,
+                state_word=ffwd_amp.EP_WORD if FFWD_AMP_EP else ffwd_amp.STATE_WORD,
+            )
         write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
             os.makedirs(os.path.join(overlay, "INIT"), exist_ok=True)
@@ -263,6 +273,7 @@ if __name__ == "__main__":
             + (" + R07 kernel wording" if MEMBERDIR else "")
             + ("" if CAP == 9999 else f" + damage cap {CAP}")
             + (" + ffwd-amp scratch" if FFWD_AMP else "")
+            + (" + ffwd-amp count" if FFWD_AMP_COUNT else "")
             + (" + ffwd-skip test" if FFWD_SKIP else "")
             + (" + ffwd-skip cave-only" if FFWD_CAVE_ONLY else "")
             + f")[Disc {disc}]"

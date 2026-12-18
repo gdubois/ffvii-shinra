@@ -1,13 +1,15 @@
-"""Tests for tools/ffwd_amp.py (the L2+R2 hold-to-accelerate hook, edit 8 v27).
+"""Tests for tools/ffwd_amp.py (the episode-accelerate hook, edit 8 v29).
 
 The hook replaces the dispatcher's cutscene clock store (`sw $v0, 0x1568($at)`
 at 0x8003D854) with a jump into a cave that stores clock+AMPLIFY while the
-chord is held inside an episode and replays the retail +1 store otherwise. A
-small MIPS interpreter runs the assembled cave against a fake decoded pad
-halfword and beat-machine state word: chord held in an episode (amplified
-store), chord released / partial chord / pre-init pad / outside an episode
-(one retail store), each asserting the clock word and that the cave touches
-nothing else - no stack, no registers beyond its $t8/$t9 scratch, no SIO0.
+beat machine is in an episode (state word 0x80095DD4 == 2) and replays the
+retail +1 store otherwise. A small MIPS interpreter runs the assembled cave
+against a fake beat-machine state word: in an episode (amplified store),
+outside an episode (one retail store), each asserting the clock word and that
+the cave touches nothing else - no stack, no registers beyond its $t8/$t9
+scratch, no SIO0. The v29 chord gate is gone: the game never polls the pad
+into a readable word mid-episode (work/qa_amp_limcin), so there is no pad
+input for these tests to fake.
 
 The patch tests use a synthetic base with the retail store and delay slot
 written in. Edit 6's boot-time SIO0 bit-bang bricked the game's pad init, so
@@ -102,19 +104,25 @@ def test_cave_never_touches_sio0() -> None:
         assert (word >> 16) & 0xFFFF != 0x1F80, hex(word)
 
 
-# --- mini MIPS interpreter: runs the cave against a fake pad and state -----
+# --- mini MIPS interpreter: runs the cave against a fake state -------------
 
 
 class _Machine:
     """Sparse word memory and the opcodes the cave uses."""
 
-    def __init__(self, pad: int, state: int = ffwd_amp.STATE_EPISODE) -> None:
+    def __init__(
+        self,
+        state: int = ffwd_amp.STATE_EPISODE,
+        counters: bool = False,
+        irq_clobbers: bool = False,
+        force: bool = False,
+        state_word: int = ffwd_amp.STATE_WORD,
+    ) -> None:
         self.mem = {
             ffwd_amp.CLOCK: CLOCK0,
-            ffwd_amp.STATE_WORD: state,
-            ffwd_amp.PAD_WORD: pad,
+            state_word: state,
         }
-        code = ffwd_amp.assemble_cave()
+        code = ffwd_amp.assemble_cave(counters, force=force, state_word=state_word)
         for i in range(0, len(code), 4):
             self.mem[ffwd_amp.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
         self.init_keys = set(self.mem)
@@ -122,6 +130,8 @@ class _Machine:
         self.clock_writes: list[int] = []
         self.pc = ffwd_amp.CAVE
         self.steps = 0
+        self.masked = False
+        self.irq_clobbers = irq_clobbers
 
     def _load(self, addr: int) -> int:
         return self.mem.get(addr, 0)
@@ -144,6 +154,16 @@ class _Machine:
         elif op == 0x25:  # lhu
             self.regs[rt] = self._load(self.regs[rs] + _sign(imm)) & 0xFFFF
             self.pc = nxt
+            if self.irq_clobbers and not self.masked:
+                # model the VBlank handler landing mid-window and leaving
+                # $t8 holding a pointer-ish value (qa_ampst2 guard probe)
+                self.regs[rt] = 0x8008FFFE
+        elif word == ffwd_amp.DI:
+            self.masked = True
+            self.pc = nxt
+        elif word == ffwd_amp.EI:
+            self.masked = False
+            self.pc = nxt
         elif op == 0x2B:  # sw
             addr = self.regs[rs] + _sign(imm)
             self.mem[addr] = self.regs[rt]
@@ -152,9 +172,6 @@ class _Machine:
             self.pc = nxt
         elif op == 0x09:  # addiu
             self.regs[rt] = (self.regs[rs] + _sign(imm)) & 0xFFFFFFFF
-            self.pc = nxt
-        elif op == 0x0C:  # andi
-            self.regs[rt] = self.regs[rs] & imm
             self.pc = nxt
         elif op == 0x05:  # bne
             self.pc = nxt + (_sign(imm) << 2) if self.regs[rs] != 0 else nxt
@@ -171,8 +188,13 @@ class _Machine:
         return self.pc == ffwd_amp.RESUME
 
 
-def _run_cave(pad: int, state: int = ffwd_amp.STATE_EPISODE) -> tuple[_Machine, int]:
-    m = _Machine(pad, state)
+def _run_cave(
+    state: int = ffwd_amp.STATE_EPISODE,
+    counters: bool = False,
+    force: bool = False,
+    state_word: int = ffwd_amp.STATE_WORD,
+) -> tuple[_Machine, int]:
+    m = _Machine(state, counters, force=force, state_word=state_word)
     assert m.run(), f"cave did not reach the resume point ({m.steps} steps)"
     return m, m._load(ffwd_amp.CLOCK)
 
@@ -180,8 +202,8 @@ def _run_cave(pad: int, state: int = ffwd_amp.STATE_EPISODE) -> tuple[_Machine, 
 # --- cave behaviour ----------------------------------------------------------
 
 
-def test_chord_held_amplifies_the_clock_once() -> None:
-    m, clock = _run_cave(ffwd_amp.DECODED_CHORD)
+def test_episode_amplifies_the_clock_once() -> None:
+    m, clock = _run_cave()
     assert clock == CLOCK0 + ffwd_amp.AMPLIFY
     assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY]
     for reg, sent in _SCRATCH + _PRESERVED:
@@ -192,28 +214,77 @@ def test_chord_held_amplifies_the_clock_once() -> None:
     assert set(m.mem) == m.init_keys  # no stack or scratch writes anywhere
 
 
-def test_chord_released_runs_the_retail_store_once() -> None:
-    m, clock = _run_cave(0x0000 & ~ffwd_amp.DECODED_CHORD)
-    assert clock == CLOCK0 + 1
-    assert m.clock_writes == [CLOCK0 + 1]
-    assert m.regs[ffwd_amp.SP] == SP0
-    assert set(m.mem) == m.init_keys
+def test_force_bypasses_the_guard() -> None:
+    """The force knob jumps over the branch: the amplified path runs on every
+    entry, episode or not (QA discriminator for guard-misread vs dead cave)."""
+    for state in (0, 2, 4):
+        m, clock = _run_cave(state, force=True)
+        assert clock == CLOCK0 + ffwd_amp.AMPLIFY, state
+        assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY], state
 
 
-def test_partial_chord_is_released() -> None:
-    """L2 without R2 (bit 0 only) must not accelerate."""
-    _, clock = _run_cave(0x0001)
-    assert clock == CLOCK0 + 1
-
-
-def test_pre_init_pad_word_is_released() -> None:
-    """Before the game decodes the pad the halfword reads zero: released."""
-    _, clock = _run_cave(0x0000)
-    assert clock == CLOCK0 + 1
+def test_guard_reads_the_configured_state_word() -> None:
+    """The guard word is a knob (QA discriminator): with the EP word configured,
+    the beat-state word is irrelevant and the EP word decides the path."""
+    m, clock = _run_cave(0, state_word=ffwd_amp.EP_WORD)
+    assert clock == CLOCK0 + 1  # EP word silent: skip path
+    m, clock = _run_cave(ffwd_amp.STATE_EPISODE, state_word=ffwd_amp.EP_WORD)
+    assert clock == CLOCK0 + ffwd_amp.AMPLIFY
+    assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY]
+    # the beat-state word is irrelevant to the guard once EP is configured
+    m2 = _Machine(0, state_word=ffwd_amp.EP_WORD)
+    m2.mem[ffwd_amp.STATE_WORD] = ffwd_amp.STATE_EPISODE
+    assert m2.run()
+    assert m2.clock_writes == [CLOCK0 + 1]
+    m3 = _Machine(ffwd_amp.STATE_EPISODE, state_word=ffwd_amp.EP_WORD)
+    m3.mem[ffwd_amp.EP_WORD] = 0
+    assert m3.run()
+    assert m3.clock_writes == [CLOCK0 + 1]
 
 
 def test_outside_an_episode_the_retail_store_runs() -> None:
-    """The chord must not touch the clock while no episode paces it."""
+    """The clock must not be amplified while no episode paces it."""
     for state in (0, 1, 3, 4):
-        _, clock = _run_cave(ffwd_amp.DECODED_CHORD, state)
+        m, clock = _run_cave(state)
         assert clock == CLOCK0 + 1, state
+        assert m.clock_writes == [CLOCK0 + 1], state
+        assert m.regs[ffwd_amp.SP] == SP0
+        assert set(m.mem) == m.init_keys
+
+
+def test_interrupt_clobber_cannot_defeat_the_guard() -> None:
+    """The per-frame VBlank entry lands at a hardware-fixed phase inside the
+    guard window and its handler leaves $t8 clobbered (qa_ampst2 probe: the
+    post-subtract word read 8008FFFE while st was 0002). With interrupts
+    masked across the body the lhu result reaches the branch either way."""
+    m = _Machine(ffwd_amp.STATE_EPISODE, irq_clobbers=True)
+    assert m.run()
+    assert m._load(ffwd_amp.CLOCK) == CLOCK0 + ffwd_amp.AMPLIFY
+    m2 = _Machine(0, irq_clobbers=True)  # outside an episode: still +1
+    assert m2.run()
+    assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
+
+
+def test_mask_covers_the_guard_window() -> None:
+    """di must precede the state lhu and both ei must follow the branch, so
+    no interrupt can enter between the load and the tested value."""
+    code = ffwd_amp.assemble_cave()
+    words = [int.from_bytes(code[i : i + 4], "little") for i in range(0, len(code), 4)]
+    lhu = (0x25 << 26) | (ffwd_amp.T8 << 21) | (ffwd_amp.T8 << 16) | (ffwd_amp.STATE_WORD & 0xFFFF)
+    i_di = words.index(ffwd_amp.DI)
+    i_lhu = words.index(lhu)
+    i_bne = next(i for i, w in enumerate(words) if w >> 26 == 0x05)
+    i_eis = [i for i, w in enumerate(words) if w == ffwd_amp.EI]
+    assert i_di < i_lhu < i_bne
+    assert len(i_eis) == 2 and all(i > i_bne for i in i_eis)
+
+
+def test_counter_counts_cave_entries() -> None:
+    """Diagnostic build: ENT counts cave entries, in and outside an episode."""
+    m, clock = _run_cave(counters=True)
+    assert clock == CLOCK0 + ffwd_amp.AMPLIFY
+    assert m.mem[ffwd_amp.CNT_ENT] == 1
+    m2 = _Machine(0, counters=True)  # outside the episode: still an entry
+    assert m2.run()
+    assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
+    assert m2.mem[ffwd_amp.CNT_ENT] == 1
