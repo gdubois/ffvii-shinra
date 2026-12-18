@@ -93,6 +93,7 @@ section in order; a new entry adds its own line there.
 - [ffwd hook Session 13 (2026-12-17): per-build capture voids session 6's restore-hang; the hook is safe again but the chord never met a real cinematic; the saved zones are encounter-less](#ffwd-hook-session-13-2026-12-17-per-build-capture-voids-session-6s-restore-hang-the-hook-is-safe-again-but-the-chord-never-met-a-real-cinematic-the-saved-zones-are-encounter-less)
 - [ffwd hook Session 14 (2026-12-17): counters prove the gate hook inert in the cinematic; the clock-race lever dies on every resident site](#ffwd-hook-session-14-2026-12-17-counters-prove-the-gate-hook-inert-in-the-cinematic-the-clock-race-lever-dies-on-every-resident-site)
 - [ffwd hook Session 15 (2026-12-17): script-VM pump inert, st-poke silent - every named resident lever closed by evidence](#ffwd-hook-session-15-2026-12-17-script-vm-pump-inert-st-poke-silent---every-named-resident-lever-closed-by-evidence)
+- [DuckStation QA harness (2026-12-18): state-resume episode path, the movie crawl, and the hook A/B move to the cold boot](#duckstation-qa-harness-2026-12-18-state-resume-episode-path-the-movie-crawl-and-the-hook-ab-move-to-the-cold-boot)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2789,3 +2790,46 @@ outside every image and census the harness can reach. Feature #2 stays open unde
 never-shelve ruling; remaining doors: DuckStation-side watchpoint RE on `0x80051568` in-episode,
 PCSX-Redux state-format RE for a scratchpad census, or new RE findings. No shipped-code change:
 diagnostics, routes and docs only.
+## DuckStation QA harness (2026-12-18): state-resume episode path, the movie crawl, and the hook A/B move to the cold boot
+
+The DuckStation half of the QA harness became usable end to end and then redirected the ffwd
+hook A/B. What landed: `tools/qa/dsepisode.py` grew an `--in-battle` resume mode (the
+limit-available save state drops straight into a running battle with the command menu up:
+no credits skip, no title menu, no route walk; the recipe's down cadence starts from a
+forced menu-top walk because the state's hand position is unknown) and its episode watch
+phase moved from `dsgdb.hit_loop` to a new `sample_clock` poller - a gdb write watchpoint on
+the cutscene clock word never stops under DuckStation's dynarec (a 40 s armed window logged
+zero hits while the clock advanced at full rate, measured twice), so the episode window is
+measured by polling the word at 2 Hz. The same day found pad injection flaky per session (a
+0x0 pad word for the session's whole life while Qt hotkeys still fire, three sessions, one of
+them aborting with a misleading "title menu never came up"), so `dsepisode.pad_alive` gates
+every run on a pad-word probe, and the prologue became a nominal step table (`prologue()`)
+that the skip/confirm functions take as their first pass with probe-and-retry fallback.
+`tools/qa/dsrestore.py` remains the frozen-vs-live verdict tool for restores.
+
+The cold-boot cost on DS was measured and is emulator-side, not patch-side: the opening movie
+presents at 14.95 fps on retail and on the patched builds alike (~15 minutes boot-to-battle),
+the credits phase runs at 29.9 fps on retail and on the translated base, and the title menu
+presents 59.88 fps on retail but 0.00 (frozen, no glow animation) on the translated base
+(v1.0.5+CTB image) and on r07 - the static menu is translation-base-level, not a recent edit.
+The 14.95 fps battle presentation on the patched build still has no retail battle baseline
+(retail battle is unreachable on DS without the crawl). Save states restore in seconds and
+the limit-available capture lands in the battle menu on the patched build, which made
+state-resume the DS episode-QA entry point (`save_states/limit available.sav`).
+
+Three DS traps recorded the same day (docs/skill-gotchas.md): save states carry loaded code
+(so a hook QA capture must come from the hooked build; a restored un-hooked capture runs the
+un-hooked code and the gate hook is invisible), the ffwd chord binds to keyboard "1"/"3"
+(`[InputProfile]`), and the save-slot hotkeys (F1 load / F2 save / F3-F4 select) mean any
+dsepisode or dsrestore run must select slot 2 first - slot 1 is the user's playtest save.
+Two further observations from the session: a DS session whose first pad tap lands ~10 s after
+launch read a dead pad for its whole life (a 60 s settle before the first tap showed a live
+pad word in field and battle), and winning the state-resumed battle freezes the post-battle
+screens on DS in two independent sessions (the gained-gil screen ignores input; in the
+other, the field reads a dead pad while the loop still presents at 29.9 fps). With session
+13's finding that the saved zones are encounter-less, the state-resume battle cannot produce
+a second battle at all, so the hook A/B moved to the cold boot: the --ffwd-skip test image
+(`work/qa_ffwd_ds`, gate_caves + patch_engine assertions green) boots, the scripted opening
+battle loads BATTLE.X from the hooked disc (hook live), and `work/ds_hookcold.py` drives
+credits skip, menu, route, poke, recipe, then the chord-hold slopes, a mid-episode save +
+restore life check and the chord-released slope in one unattended run.

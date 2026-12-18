@@ -1,0 +1,22 @@
+# DuckStation wall-clock route: cold boot -> opening battle menu (Disc 1).
+# Timings are frames at 59.82 VPS; dsroute.py converts to milliseconds.
+# Checkpoints come from dsroute.py --shots, not the game.
+6 return        # skip the opening credits (the only way out; they roll for minutes)
+120 -          # fade to the title menu
+6 up           # hand: Continue -> New Game
+120 -
+6 circle       # start New Game
+600 -          # fade into the opening movie
+14400 -        # opening movie plays (~4 min, not skippable)
+1200 -
+6 circle       # dialogue/field advance
+60 -
+6 circle
+60 -
+6 circle
+60 -
+6 circle
+600 -
+6 up           # battle menu: open
+300 -
+6 circle       # confirm (first entry)

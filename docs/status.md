@@ -1,4 +1,32 @@
-# status - ffvii-shinra (current, 2026-12-17)
+# status - ffvii-shinra (current, 2026-12-18)
+
+**DuckStation QA harness (2026-12-18): state-resume path works, pad injection is flaky per
+session, and the chord A/B has no reachable target on DS.**
+DS boot-to-battle is a ~15-minute movie crawl on retail AND patched builds (opening movie presents
+at 14.95 fps on both; credits phase 29.9 fps on retail and on the translated base), so cold-boot
+QA on DS is impractical - but DS save states restore in seconds: `save_states/limit available.sav`
+(Dec 15 limit QA capture, mid-battle with LIMIT ready) loads straight into the patched build and
+lands in the battle menu, which is the DS episode-QA entry point (`tools/qa/dsepisode.py
+--in-battle` resumes from it without the credits/menu/route phases; its episode watch is a
+`sample_clock` poll because a gdb write watchpoint on the clock word never stops under DS's
+dynarec). Pad injection, by contrast, is NOT reliable: it is flaky per session, not per tap -
+three sessions read a 0x0 pad word for their whole life (Qt hotkeys F1-F4 still fire, so saves
+and loads work while every pad tap is void), one of them aborting with a misleading "title menu
+never came up". `dsepisode.pad_alive` now gates every run: hold Up, read the pad word, fail fast
+after three probes instead of tapping into the void. Two further DS facts shape the QA plan:
+winning the state-resumed battle freezes the post-battle screens (two sessions: the gained-gil
+screen ignores input; in the other the field reads a dead pad), and with session 13's finding
+that the saved zones are encounter-less the state route can never reach a second battle; and the
+opening battle never arms the beat machine (st stays 0), so the hook's gate is closed there by
+design - a DS chord A/B needs a beat-armed battle (Junon class), which no unattended route
+reaches yet. Two standing observations remain, both narrowed but not explained: (1) the menu
+screen presents 0.00 fps (frozen, no glow animation) on the translated base (v1.0.5+CTB image)
+and on r07, vs 59.88 fps on retail - the static menu is therefore translation-base-level, not a
+recent edit; (2) battle presents 14.95 fps on the patched build with no retail battle baseline
+(retail battle is unreachable on DS without the movie crawl). Together these are the likely
+shape of the user's "the game is very slow on DuckStation" report. The open door is unchanged:
+a DuckStation playtest of the hooktest3 build (cave moved to 0x8005238C) holding L2+R2 through
+a limit or summon episode in a beat-armed battle - with a pad-alive gate first.
 
 **v1.6.3 (2026-12-16): the hook-free rebuild is the published record.** The 2026-12-15 rebuild
 (both sets, hook-free on the v1.6.2 stack) was playtested - cold-boot Wait confirmed, issue 1

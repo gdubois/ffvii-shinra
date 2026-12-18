@@ -6,11 +6,17 @@ accepted the same SendInput burst), while PostMessageW of the same keys does. Ke
 therefore posted straight to the window (no focus needed); mouse stays on SendInput
 absolute clicks, which DuckStation accepts.
 
+One config gate above all of this: with `[InputSources] RawInput = true` in settings.ini,
+DuckStation reads the keyboard via Windows raw input, which never sees posted or injected
+keys at all - only Qt hotkeys fire, so taps look dead while the emulator runs. Set
+RawInput = false so the Qt key path feeds the pad (verified 2026-12-17; docs/skill-gotchas.md).
+
     python dsinput.py fg
     python dsinput.py press RETURN 3 150     # vk name, count, hold ms
     python dsinput.py hold RETURN 3000       # one press held for ms
     python dsinput.py tap UP 100             # single press, hold ms
     python dsinput.py click 832 333          # screen-coordinate left click
+    python dsinput.py min                    # minimize the window (keys still land)
 """
 import ctypes
 import sys
@@ -59,6 +65,16 @@ def find_hwnd(name="duckstation"):
 
 def foreground(hwnd):
     user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+
+
+def offscreen(hwnd):
+    """Visible but parked at -32000,-32000 and made foreground: Qt still dispatches
+    key events to the active window, so pad taps land, and the desktop never shows it.
+    A minimized window takes Qt hotkeys (F10) but NOT pad keys (verified 2026-12-17)."""
+    user32.ShowWindow(ctypes.c_void_p(hwnd), 5)  # SW_RESTORE
+    user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, -32000, -32000, 0, 0,
+                        0x0001 | 0x0002 | 0x0010)  # NOSIZE|NOMOVE|NOZORDER off
+    foreground(hwnd)
     # Windows refuses a foreground steal from a background process; the AttachThreadInput
     # dance is the standard workaround and is enough for our own QA window.
     fg = user32.GetForegroundWindow()
@@ -144,6 +160,20 @@ def main(argv):
         return
     if mode == "click":
         click(float(argv[2]), float(argv[3]))
+        return
+    if mode == "off":
+        # park off-screen but keep focus: RawInput keyboard events follow the
+        # focused window, so the pad needs focus while the desktop stays clean
+        hwnd = find_hwnd()
+        if not user32.SetWindowPos(ctypes.c_void_p(hwnd), None, -32000, -32000, 0, 0,
+                                   0x01 | 0x04 | 0x40):
+            raise SystemExit("SetWindowPos failed")
+        return
+    if mode == "min":
+        # minimize keeps the window alive for PostMessage keys while taking it
+        # off the desktop; PauseOnFocusLoss=false keeps emulation running
+        hwnd = find_hwnd()
+        user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0112, 0xF027, 0)
         return
     vk = VK[argv[2].upper()]
     if mode == "press":

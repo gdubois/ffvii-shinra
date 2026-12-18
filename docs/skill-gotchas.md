@@ -560,3 +560,42 @@ mid-episode and log frame-exact: a held poke plus zero reaction (words and scree
 neither a per-frame writer nor a per-frame reacting reader exists. This closed the
 beat-machine counter-build door for free (findings Session 15) - prefer it over building a
 resident-side counter diagnostic.
+
+## DuckStation-Qt: `[InputSources] RawInput = true` makes injected keys dead to the pad (2026-12-17)
+With RawInput on, DuckStation reads the keyboard through Windows raw input, which never sees
+PostMessageW or SendInput keys - only Qt hotkeys (F10 screenshot etc.) still fire, so the
+emulator looks alive while every pad press is ignored (a full evening of "dead keyboard"
+probes: menu hand frozen, slot screen inert, SendInput inert). Set `RawInput = false` in
+`settings.ini` (line under `[InputSources]`; the file is CRLF - plain `s/true/false/` sed
+misses it) and DuckStation's Qt key path feeds the pad instead: PostMessageW taps then drive
+the game, minimized or not, no focus needed. Verified end-to-end: credits skip (start),
+menu up + circle, New Game into the opening movie (`work/qa_dsroute`).
+
+## DuckStation save states carry loaded code: hook QA states must come from the hooked build (2026-12-18)
+A DS save state is the full main RAM, including the EXE and every loaded module
+(BATTLE.X among them): restoring a state captured from build X onto a build Y runs
+X's code, not Y's. A hook baked into Y's disc is therefore invisible after any
+restore of an un-hooked capture - the ffwd hook A/B on DS has to reach a battle
+loaded fresh from the hooked disc (win the state's battle, walk into the next
+encounter) before the gate hook is live, and a mid-episode capture for the
+restore-safety half of the door must come from the hooked build itself.
+
+## DuckStation ffwd chord keys and save-slot hotkeys (2026-12-18)
+The L2+R2 chord binds to keyboard "1" and "3" (`[InputProfile]` in settings.ini:
+`L2 = Keyboard/1`, `R2 = Keyboard/3`); inject with paired `dsinput._send(vk, True/
+False)` posts (press/hold are single-key). Save-state hotkeys: F1 load, F2 save,
+F3/F4 slot select - F2 writes the *selected* slot, so pick slot 2 before any
+dsepisode/dsrestore run (the user's playtest save lives in slot 1) and verify by
+savestates-dir mtimes.
+
+## DuckStation: winning a state-resumed battle freezes the post-battle screens (2026-12-18)
+Two independent DS sessions that loaded the limit-available state and then won that battle
+ended in a dead post-battle flow: one session's field read a 0x0 pad word with the loop still
+presenting at 29.9 fps (START dead, walk dead), the other sat on the "Gained Gil" victory
+screen ignoring every injected tap for minutes. A cold-booted battle's post-battle flow is
+not implicated; treat any QA that must continue past a state-resumed battle's victory as
+broken on DS and reach the next battle by another route (session 13: the saved zones are
+encounter-less anyway). Related but unproven as causal: a DS session whose first pad tap
+lands ~10 s after launch read a dead pad for its whole life, and a cold run whose first START
+tap landed ~6 s in never reached the title menu at all ("title menu never came up; abort");
+a 60 s settle before the first tap showed a live pad word in field and battle.
