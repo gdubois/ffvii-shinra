@@ -6,8 +6,13 @@ clobbered `tools/duckstation/`); readiness is now pid-owned so a stale instance 
 the probe again. FFWD (2026-12-19, Session 25): the Session-24 termination verdict is VOID - it
 read `0x80095DD4`, a word that never resets; on the menu-word detector (`tools/qa/probe_epend.lua`,
 window on `0x800F3896`) the control episode is 466 frames and clock amplification shortens it
-(+4 -> 358, +2 -> 408): a working partial lever. Open: an episode-scoped guard predicate (the
-`st==2` window spans the whole battle) and the frame-body speedup shape; handoff plan refreshed.**
+(+4 -> 358, +2 -> 408): a working partial lever. Session 26: the word census
+(`tools/qa/probe_epscope.lua`) found no episode-scoped RAM word - `st==2 && ep==2` tracks
+beat-machine-armed-or-playing, the menu high byte shifts per run, menu low-half FFFF includes
+6-frame tap flashes - and episode frame offsets shift per run, so arms must run back to back.
+Pivot: an episode flag inside the cave hook (set on the first >=30-frame FFFF span). Open:
+episode-gated lever (in-hook predicate), frame-body speedup shape, summon coverage; handoff plan
+refreshed.**
 **DuckStation QA harness (2026-12-18): the MCP control plane makes cold boot-to-battle a 150-second
 operation; state-resume remains the episode-QA entry. The PCSX-Redux f421 stall class is closed
 (Session 22): the only stalling images were stale pre-di/ei-fix builds (`qa_ampship` Dec 18 04:54,

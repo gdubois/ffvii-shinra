@@ -2943,3 +2943,33 @@ owning the GDB port LISTENING row (the port-only probe let the 2026-12-18 "cold"
 days-old fork process; `AutoUpdaterDialog = false` in the shared settings.ini stops the popup).
 True cold boot-to-battle on the fork tree: 154.4 s wall (menu 16.5 s, confirm 19.5 s, battle at
 route cycle 3; `work/smoke_ds2/`).
+
+## Session 26 (2026-12-19): the word census finds no episode-scoped RAM word; episode frames shift per run
+**1. The census tool exists: `tools/qa/probe_epscope.lua`.** Per-frame log of clk, beat-state,
+episode-mode, command-menu, mode, ent, amp and pad words, plus a bar poke at the first battle
+frame and a shot hook (`--shot-every` + `EP_SHOT_LO`/`EP_SHOT_HI` env; shot names carry `.png`
+so the driver's `.psx` and emu.py's `*.psx` -> png conversion line up). Two episode classes were
+censused: the Braver limit episode (boot + `tools/routes/limcin_wcamp.txt`, window on menu
+low-half FFFF, 466 frames) and the overlay-up limit episode (`work/qa_states/d3_junon.state`
+resume + `tools/routes/route_ffwd_clock.txt`, recovered from `work/qa_ffwd_clock/_run.lua`,
+window on menu `0x0036FFFF`, 329 frames - the overlay byte rides in the menu word's high half).
+**2. Visual proof of the episode body.** 76 shots across the Braver window assembled to
+`work/epsc2_lim/episode.mp4` (cv2 `mp4v`; the host has no ffmpeg/ffprobe, so `read` on video is
+blocked) and a contact sheet `work/epsc2_lim/sheet.png`: fire magic -> slash sweep -> menu
+overlay. The episode the words describe is the cinematic the eye sees.
+**3. Negative result: no clean episode-scoped word among the censored set.** `st==2 && ep==2`
+is contiguous 17994-20000 in the Braver run (episode end AND post-episode idle) and
+2457-3875 in the Junon run (pre-episode battle idle AND episode): the conjunction tracks
+"beat machine armed-or-playing", not the cinematic. The menu high byte is not a class
+discriminator either (Braver windows read 0x00, 0x14, 0x6A across runs; the overlay class reads
+0x36 only because its overlay stays up under the cinematic). Menu low-half FFFF alone
+false-positives on 6-frame tap flashes. `mode==2` was exclusive inside one 655-frame window but
+probe_limcin's whole history reads it as a battle-era gate; the readings contradict across runs.
+**4. Episode frame offsets are NOT stable across runs.** The Braver episode sat at f17871 in one
+run and f17373-18027 in another; the Junon route produced no encounter at all inside 7000 frames
+in one run and a full episode in another, from the same state file. Any predicate or gate must be
+derived per-run from words, never from fixed frame offsets, and A/B comparisons must re-run
+control and lever arms back to back.
+**5. Parse trap that bit this session:** the log's `f` field is decimal while every word field is
+hex; a census script that hex-parses `f` yields silent nonsense windows (caught only because the
+resulting spans were absurd). Sanity-check spans against a known window before trusting a census.

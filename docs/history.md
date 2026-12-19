@@ -100,6 +100,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 23 (2026-12-19): the guard-window clobber was the MIPS I load delay slot; the model fix lands and the emulator confirms slope +4](#ffwd-session-23-2026-12-19-the-guard-window-clobber-was-the-mips-i-load-delay-slot-the-model-fix-lands-and-the-emulator-confirms-slope-4)
 - [ffwd Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both write mechanisms](#ffwd-session-24-2026-12-19-amplification-is-dead-end-to-end-steps-2-and-4-hang-episode-termination-through-both-write-mechanisms)
 - [ffwd Session 25 (2026-12-19): termination verdict retracted, amp shortens the episode, DS updater clobber fixed by pid-owned readiness](#ffwd-session-25-2026-12-19-termination-verdict-retracted-amp-shortens-the-episode-ds-updater-clobber-fixed-by-pid-owned-readiness)
+- [ffwd Session 26 (2026-12-19): word census finds no episode-scoped RAM word; episode frames shift per run](#ffwd-session-26-2026-12-19-word-census-finds-no-episode-scoped-ram-word-episode-frames-shift-per-run)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2938,3 +2939,26 @@ stale instance fooled the port-only probe and the 2026-12-18 smoke drove a days-
 fork tree: 154.4 s (menu 16.5 s, confirm 19.5 s, battle at route cycle 3). Checks: pytest
 `tools/tests/test_dslaunch.py` 16 passed (new stale-holder and port-owner cases), ruff and mypy
 clean over tools+psxkit.
+
+## ffwd Session 26 (2026-12-19): word census finds no episode-scoped RAM word; episode frames shift per run
+
+The guard-predicate hunt got a census tool instead of another guess: `tools/qa/probe_epscope.lua`
+logs clk / beat-state / episode-mode / command-menu / mode / ent / amp / pad every frame, pokes the
+party bars at the first battle frame, and (with `--shot-every` plus `EP_SHOT_LO`/`EP_SHOT_HI`)
+grabs frames inside a window for off-run video. Both episode classes were censused: the Braver
+limit episode (boot + limcin_wcamp route; menu low-half FFFF window, 466 frames) and the
+overlay-up limit episode (d3_junon state resume + the recovered `route_ffwd_clock.txt`; menu
+`0x0036FFFF`, 329 frames - the overlay byte rides in the menu word's high half). The Braver
+episode was also seen: 76 shots became `work/epsc2_lim/episode.mp4` (cv2 mp4v; the host has no
+ffmpeg/ffprobe so `read` on video is blocked) and a contact sheet showing fire -> slash -> menu
+overlay.
+
+The negative result is the session: `st==2 && ep==2` is contiguous 17994-20000 in the Braver run
+(episode end plus post-episode idle) and 2457-3875 in the Junon run (pre-episode battle idle plus
+episode) - the conjunction tracks beat-machine-armed-or-playing, not the cinematic. The menu high
+byte is not a class discriminator (Braver windows read 0x00/0x14/0x6A across runs). Menu
+low-half FFFF alone false-positives on 6-frame tap flashes. And episode frame offsets shift per
+run (Braver episode at f17871 in one run, f17373-18027 in another; the Junon route produced no
+encounter at all inside 7000 frames in one run from the same state file), so windows must be
+derived per-run from words and A/B arms run back to back. Next pivot: move the predicate into the
+cave hook (flag on first >=30-frame FFFF span, amp only while set) - plan at the handoff bottom.

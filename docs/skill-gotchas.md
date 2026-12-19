@@ -647,3 +647,16 @@ satisfiable by a STALE instance holding the GDB port: the 2026-12-18 "cold" smok
 a days-old fork process. Readiness now = the spawned pid owning the port's LISTENING row
 (`dslaunch.port_owner`); a held port fails loudly instead. Windows shell: `ls`/glob patterns with
 `[Disc 1]` brackets fail ("invalid filename") - use `find -name "*Disc 1*.cue"`.
+
+## FF7 run non-determinism and video ingestion (2026-12-19)
+
+- Encounter and episode frame offsets shift per run, from the same state file and route (the Junon
+  four-circle route produced no encounter at all inside 7000 frames in one run and a full episode
+  in another). Derive measurement windows per-run from probe words; run A/B arms back to back in
+  one session; never trust a fixed frame offset across runs.
+- Probe logs print the frame counter in decimal and every word in hex: a census script that
+  hex-parses the frame field yields silently absurd windows (this session's first pass spanned
+  "17373-18027" as 270 frames). Sanity-check any span against a window you already know.
+- This host has no ffmpeg/ffprobe: `read` on a video file is blocked. Assemble mp4 with
+  `cv2.VideoWriter` (fourcc `mp4v`) for artifacts; for model viewing build a contact-sheet grid
+  (cv2/PIL) and read that image instead.

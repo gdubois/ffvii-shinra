@@ -18,8 +18,10 @@
 > matrix read `0x80095DD4`, a word that never resets (Session 16 item 1); the episode end is the
 > command-menu word `0x800F3896`. With the right detector, amplification SHORTENS the episode
 > (+4: 358 frames vs 466 control; +2: 408), so "amplification is dead" is void - it is merely
-> partial, and the `st==2` guard window spans the whole battle. A fresh session picks up at
-> `## Next-session plan (2026-12-19, after Session 25)` at the very bottom; the plan after
+> partial, and the `st==2` guard window spans the whole battle. Session 26 then censused the
+> episode words and found no episode-scoped RAM word, and showed episode frame offsets shift
+> per run. A fresh session picks up at
+> `## Next-session plan (2026-12-19, after Session 26)` at the very bottom; the plan after
 > Sessions 23-24 keeps its pivot list but not its premise.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
@@ -791,3 +793,29 @@ Then, in order:
    paces the frame body.
 4. **Summon coverage** per the never-shelve ruling (2026-12-14).
 5. Record results as findings Session 26+ and refresh the state line at the top of this file.
+
+## Next-session plan (2026-12-19, after Session 26)
+
+Read findings Sessions 25 and 26 first. Session 26 closed the "observe a RAM word" route for the
+guard: inside the censored set there is no episode-scoped word (`st==2 && ep==2` tracks
+beat-machine-armed-or-playing, the menu high byte shifts per run, menu low-half FFFF includes
+6-frame tap flashes), and episode frame offsets shift per run - every A/B must run control and
+lever arms back to back and derive its windows from words, never from fixed offsets.
+
+Then, in order:
+
+1. **Move the predicate into the hook, not into a word.** The cave hook already runs at the
+   store phase; have it read the menu word itself: set a resident flag on the first FFFF span of
+   >= 30 frames, clear it at span end, and allow amplification only while the flag is set. The
+   6-frame tap flashes cannot set it; the overlay-up class (menu `0x0036FFFF`) sets it as-is.
+   Validate on BOTH classes with the `tools/qa/probe_epscope.lua` census (per-run windows), then
+   run the amp A/B back to back in one session.
+2. **If in-hook state does not fit the cave budget:** the director-helper snapshot family
+   (`0x800119E4` / `0x80011AEC` / `0x80011BB4` / `0x800112E8`) is the second candidate; census it
+   before building.
+3. **Episode-gated frame-body speedup** (unchanged from the Session-24 plan): N frame bodies per
+   real VBlank preserves unit-step semantics and gives true wall-clock speedup; cheap
+   2x-slow-emulation test first.
+4. **Consumer-side census** only if (3) fails.
+5. **Summon coverage** per the never-shelve ruling (2026-12-14).
+6. Record results as findings Session 27+ and refresh the state line at the top of this file.
