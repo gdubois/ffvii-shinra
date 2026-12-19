@@ -2845,3 +2845,65 @@ st-check gv word is the clobbered register, not the tested state - the phase vie
 5. Handoff next-session item 1 is closed in both halves: post-fix ship shapes flow (`qa_ampfix`,
    `qa_ship_now`) and every stalling image on disk is identified pre-fix and deleted. The VBlank
    clobber (item 2) remains the feature's real blocker; its session records as Session 23+.
+
+## Session 23 (2026-12-19): the guard-window "clobber" is the MIPS I load delay slot; the model fix lands and the emulator confirms slope +4
+**1. The gv word re-diagnosis closes the Session 20/21 "VBlank handler clobbers $t8" reading.**
+The cave guard's `addiu` rode the `lhu $t8`'s delay slot: on MIPS I - and in PCSX-Redux, which
+models it - the instruction in a load's delay slot reads the OLD register, so the guard tested the
+$t8 its own preceding `lui` had left (base 0x80090000). Minus 2 that is exactly `0x8008FFFE`,
+Session 20/21's "handler value": the guard failed on every frame and the slope stayed +1. The
+first in-episode frame's `gv=FFFFFFFE` is the pre-episode frame's healthy store of 0-2; every frame
+after reads `gv=00000000` (the store of 2-2). The Session 21 clobber was never a handler landing
+mid-window;
+the fix is a nop in the delay slot so the addiu sees the loaded state word (hardware and
+PCSX-Redux agree).
+**2. The interpreter model now matches hardware.** `tools/tests/test_ffwd_amp.py`: a pending load
+applies at the NEXT instruction's execution; the delay-slot instruction reads the old value; a
+modeled handler clobber lands after writeback and cancels the pending result (kept as a defence
+test for the v30 mask shape, re-labelled Session 24). Regression
+`test_load_delay_slot_nop_keeps_the_guard_honest` pins that under a delay-slot-modeling machine the
+shipped shape (nop under the lhu) still amplifies in every knob shape; the full amp suite passes.
+**3. Emulator confirmation on the st-view build.** `work/qa_amp_st2` (knobs `--ffwd-amp --ffwd-amp-st
+--ffwd-amp-nomask`) with `tools/qa/probe_ampdiag.lua`: per-frame clk/st/ent/gv inside the episode
+window reads slope +4 (0x44A4 -> 0x44A8 per frame), `gv=00000000`, `ent=00000000` for the whole
+window: guard healthy, cave resident, amplified store lands. Session 21's `ent=2/0x42` garbage
+closes with the same root cause: the counter's `addiu` rode a load's delay slot and read the stale
+register.
+**4. But the episode does not terminate under amplification.** The +4 run (`work/st2_long`) held
+`st=0002` at f21500 - 3507 episode frames against the ~502-frame slope-+1 episode of Session 16 -
+with clk still climbing +4 (0x7B6C at f21500). Amplification executes; episode end never comes.
+That is Session 24.
+
+## Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both the in-patch store and a lua poke
+**The matrix.** Six runs, two steps, two write mechanisms, one hang each; the slope-+1 control
+ends the episode at ~502 frames (Session 16):
+
+| run | build | mechanism | net step | episode frames | outcome |
+|---|---|---|---|---|---|
+| `st2_diag`/`st2_long` | `qa_amp_st2` | in-patch store | +4 | 3507 | st stays 2, no end (f21500) |
+| `st3_diag` | `qa_amp_st3` (AMPLIFY=2 probe) | in-patch store | +2 | 3007 | st stays 2, no end (f21000) |
+| `poke3`, `poke1b` | `hookfree22` | lua poke `probe_pokeamp` K=3 | +4 | 3006+ | no EPISODE END (f21000) |
+| `poke2` | `hookfree22` | lua poke K=1 | +2 | 3006 | no EPISODE END (f21000) |
+
+**Reading.** Any step >= 2 prevents episode termination, whether the extra counts land mid-frame
+from the cave store or at the frame boundary from a lua poke: the harness's write timing is not
+the variable. The cinematic's pacing/event logic therefore consumes the clock word
+`0x80051568` with a unit-step assumption - equality thresholds or slot-index arithmetic - and
+skipping intermediate values skips the event or end trigger, hanging the episode forever. The
+"clock amplification" lever as designed is empirically dead on this word; the AMPLIFY knob stays
+in the build tree at 4 with this finding noted, unused by any ship shape.
+**Lever pivot candidates (next session, cheapest first).**
+1. **Episode-gated frame-body speedup.** During the episode window, run the game's frame body N
+   times per real VBlank (patch the main-loop vsync wait so the dispatcher re-enters without an
+   IRQ): every clock value is still visited, every event still fires, wall-clock is N x. RE
+   target: the boot-exe main-loop vsync-wait site; gate on the same state word.
+2. **Consumer-side RE.** Census every reader/comparison of `0x80051568` across EXE + BROM.X +
+   BATTLE.X; find the equality/slot gates; patch comparisons to range form. High risk, many sites.
+3. **Emulator-side speedhack** during the episode (not in-patch): contradicts the in-game-chord
+   ruling unless the chord maps to something else; last resort.
+**Harness notes from this session.** Probe `L.log` output lands in `<out>/log.txt`, not the
+emulator stdout log; lua globals reach probes via `--var NAME=VALUE`, not the host environment;
+PCSX-Redux's Lua is 5.1 (no `//` integer division). The limcin route reached the episode in every
+session today - the interim "pad dead" reading was a grep-target error plus one truncated log
+(`work/poke1/log.txt` holds 3007 P lines). The f400 cave reappearance during the exe-load phase
+stays open and benign: the guard is healthy and the hook inert pre-episode.

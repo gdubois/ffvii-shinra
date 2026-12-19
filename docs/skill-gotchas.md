@@ -621,3 +621,16 @@ nothing - re-read the hand and re-tap), and a stray Continue confirm lands on th
 screen (scene 'slot'; Start backs out). With `set_speed` 4/6 the cold sequence is menu 12.4 s +
 confirm 15.3 s + route-cycle battle ~87 s = 150 s total (`tools/qa/dsmcp.py`); the ~15-minute
 boot-to-battle figure is the speed-1 shape.
+
+## PCSX-Redux probes and MIPS cave traps (2026-12-19)
+Probe `L.log(...)` output lands in `<out>/log.txt`, not the emulator stdout log - grep the run
+dir, never the `.log` you redirected. Lua globals reach probes via `--var NAME=VALUE`; the host
+environment is invisible to them. PCSX-Redux's Lua is 5.1: no `//` integer division (use
+`math.floor`). MIPS I load delay slot bites cave code and its models alike: the instruction after a
+load reads the OLD register, so a delay-slot `addiu` on a just-loaded scratch sees whatever the
+load's producer left in it - the ffwd guard's `lui` base 0x80090000, minus 2 = the 0x8008FFFE
+Session 20/21 misread as a VBlank handler clobber; any interpreter
+model must apply a pending load at the next instruction's execution. FFWD lesson: amplifying the
+cutscene clock (`0x80051568`) by any step >= 2 hangs episode termination - the cinematic consumes
+the clock with unit-step assumptions - through both in-patch stores and lua pokes; do not rebuild
+an AMPLIFY>1 shape (findings Session 24).

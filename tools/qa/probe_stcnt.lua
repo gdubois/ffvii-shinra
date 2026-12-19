@@ -2,7 +2,7 @@
 -- per frame during the episode window. The frame-boundary probes read the
 -- beat state as 0002 in-episode while the hooked build's guard took the skip
 -- path; this word is what the guard's own lhu saw at store time.
-local CNT = 0x8004A77C
+local CNT = 0x8004A780
 local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
 local function off(a) return tonumber(a) - 0x80000000 end
 local function r32(a)

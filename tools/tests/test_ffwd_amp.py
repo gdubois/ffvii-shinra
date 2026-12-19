@@ -1,4 +1,4 @@
-"""Tests for tools/ffwd_amp.py (the episode-accelerate hook, edit 8 v29).
+"""Tests for tools/ffwd_amp.py (the episode-accelerate hook, edit 8 v30).
 
 The hook replaces the dispatcher's cutscene clock store (`sw $v0, 0x1568($at)`
 at 0x8003D854) with a jump into a cave that stores clock+AMPLIFY while the
@@ -115,7 +115,16 @@ def test_cave_never_touches_sio0() -> None:
 
 
 class _Machine:
-    """Sparse word memory and the opcodes the cave uses."""
+    """Sparse word memory and the opcodes the cave uses.
+
+    Models the MIPS I load delay slot (Session 24): the instruction riding
+    directly after a load reads the OLD register value, and the load result
+    becomes visible after that slot instruction - unless the slot instruction
+    writes the same register, whose writeback is later on hardware and wins.
+    PCSX-Redux and real PS1 hardware agree on this; an immediate-write model
+    hides guard bugs (the cave's lhu/addiu pair tested the lui base on
+    hardware while every test passed).
+    """
 
     def __init__(
         self,
@@ -125,13 +134,20 @@ class _Machine:
         force: bool = False,
         state_word: int = ffwd_amp.STATE_WORD,
         census: bool = False,
+        mask: bool = True,
+        st_check: bool = False,
     ) -> None:
         self.mem = {
             ffwd_amp.CLOCK: CLOCK0,
             state_word: state,
         }
         code = ffwd_amp.assemble_cave(
-            counters, force=force, state_word=state_word, census=census
+            counters,
+            force=force,
+            state_word=state_word,
+            census=census,
+            mask=mask,
+            st_check=st_check,
         )
         for i in range(0, len(code), 4):
             self.mem[ffwd_amp.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
@@ -141,6 +157,8 @@ class _Machine:
         self.pc = ffwd_amp.CAVE
         self.steps = 0
         self.irq_clobbers = irq_clobbers
+        self.cop0_status = 0
+        self._pend: tuple[int, int] | None = None
 
     def _load(self, addr: int) -> int:
         return self.mem.get(addr, 0)
@@ -153,23 +171,30 @@ class _Machine:
         imm = word & 0xFFFF
         nxt = self.pc + 4
         self.steps += 1
+        pend, self._pend = self._pend, None
+        wrote: int | None = None
         if op == 0x0F:  # lui: the immediate is unsigned
             self.regs[rt] = imm << 16
+            wrote = rt
             self.pc = nxt
         elif op == 0x23:  # lw
             addr = self.regs[rs] + _sign(imm)
-            self.regs[rt] = self._load(addr)
+            self._pend = (rt, self._load(addr))
             self.pc = nxt
         elif op == 0x25:  # lhu
-            self.regs[rt] = self._load(self.regs[rs] + _sign(imm)) & 0xFFFF
+            self._pend = (rt, self._load(self.regs[rs] + _sign(imm)) & 0xFFFF)
             self.pc = nxt
-            if self.irq_clobbers:
+            if self.irq_clobbers and not (self.cop0_status & ffwd_amp.IM0_BIT):
                 # model the VBlank handler landing mid-window and leaving
-                # $t8 holding a pointer-ish value (qa_ampst2 guard probe).
-                # There is no mask any more: the Session-17 di/ei words were
-                # invalid MIPS and were removed (Session 20), so whenever this
-                # flag is set the clobber always lands.
+                # $t8 holding a pointer-ish value. With IRQ0 masked the entry
+                # defers past the tail's restore, so the clobber only lands
+                # on the unmasked shape. (The value Session 21 attributed to
+                # this handler was re-diagnosed in Session 24 as the load
+                # delay slot; the model stays as a handler-clobber defence
+                # test for the v30 mask.) The handler lands after the load's
+                # writeback, so it also cancels the pending load result.
                 self.regs[rt] = 0x8008FFFE
+                self._pend = None
         elif op == 0x2B:  # sw
             addr = self.regs[rs] + _sign(imm)
             self.mem[addr] = self.regs[rt]
@@ -178,6 +203,20 @@ class _Machine:
             self.pc = nxt
         elif op == 0x09:  # addiu
             self.regs[rt] = (self.regs[rs] + _sign(imm)) & 0xFFFFFFFF
+            wrote = rt
+            self.pc = nxt
+        elif op == 0x0D:  # ori: the immediate is unsigned
+            self.regs[rt] = self.regs[rs] | imm
+            wrote = rt
+            self.pc = nxt
+        elif op == 0x10:  # cop0: the mask sequence only moves $12
+            if word & 0x3F == 0:  # mfc0
+                self.regs[rt] = self.cop0_status
+                wrote = rt
+            elif word & 0x3F == 4:  # mtc0
+                self.cop0_status = self.regs[rt]
+            else:
+                raise AssertionError(f"unimplemented cop0 op at {self.pc:08x}")
             self.pc = nxt
         elif op == 0x05:  # bne
             self.pc = nxt + (_sign(imm) << 2) if self.regs[rs] != 0 else nxt
@@ -187,6 +226,11 @@ class _Machine:
             self.pc = nxt
         else:
             raise AssertionError(f"unimplemented opcode {word:08x} at {self.pc:08x}")
+        if pend is not None and wrote != pend[0]:
+            # the slot instruction did not write the loaded register: the
+            # load result is visible from here on. A slot instruction that
+            # writes it wins (later writeback on hardware).
+            self.regs[pend[0]] = pend[1]
 
     def run(self, limit: int = 100) -> bool:
         while self.pc != ffwd_amp.RESUME and self.steps < limit:
@@ -200,8 +244,20 @@ def _run_cave(
     force: bool = False,
     state_word: int = ffwd_amp.STATE_WORD,
     census: bool = False,
+    irq_clobbers: bool = False,
+    mask: bool = True,
+    st_check: bool = False,
 ) -> tuple[_Machine, int]:
-    m = _Machine(state, counters, force=force, state_word=state_word, census=census)
+    m = _Machine(
+        state,
+        counters,
+        irq_clobbers=irq_clobbers,
+        force=force,
+        state_word=state_word,
+        census=census,
+        mask=mask,
+        st_check=st_check,
+    )
     assert m.run(), f"cave did not reach the resume point ({m.steps} steps)"
     return m, m._load(ffwd_amp.CLOCK)
 
@@ -218,7 +274,19 @@ def test_episode_amplifies_the_clock_once() -> None:
             continue
         assert m.regs[reg] == sent, hex(reg)
     assert m.regs[ffwd_amp.SP] == SP0
-    assert set(m.mem) == m.init_keys  # no stack or scratch writes anywhere
+    # the only write outside the clock is the mask's saved $12 word
+    assert set(m.mem) == m.init_keys | {ffwd_amp.MASK_SAVE}
+
+
+def test_load_delay_slot_nop_keeps_the_guard_honest() -> None:
+    """Session 24: the instruction after a load reads the OLD register on
+    MIPS I (hardware and PCSX-Redux agree). Without the nop under the lhu,
+    the guard's addiu tested the lui base, the bne skipped on every frame
+    and the episode never accelerated - every test passed anyway because
+    the machine now models the delay slot."""
+    for kwargs in ({}, {"mask": False}, {"force": True}, {"st_check": True, "mask": False}):
+        _, clock = _run_cave(**kwargs)
+        assert clock == CLOCK0 + ffwd_amp.AMPLIFY, kwargs
 
 
 def test_force_bypasses_the_guard() -> None:
@@ -256,28 +324,51 @@ def test_outside_an_episode_the_retail_store_runs() -> None:
         assert clock == CLOCK0 + 1, state
         assert m.clock_writes == [CLOCK0 + 1], state
         assert m.regs[ffwd_amp.SP] == SP0
-        assert set(m.mem) == m.init_keys
+        assert set(m.mem) == m.init_keys | {ffwd_amp.MASK_SAVE}
 
 
-@pytest.mark.xfail(
-    reason="Session 20: the VBlank clobber defeats the guard in-episode. The "
-    "Session-17 di/ei mask (0x4440003F/0x4440001F) was not valid MIPS and was "
-    "removed (it hung every hooked build at its first dispatcher execution). "
-    "A valid cop0 interrupt mask or a restructured guard is needed; qa_ampst2 "
-    "observed the clobber on hardware.",
-    strict=True,
-)
 def test_interrupt_clobber_cannot_defeat_the_guard() -> None:
-    """Open problem (qa_ampst2 probe): the per-frame VBlank entry lands in the
-    guard window and leaves $t8 clobbered (post-subtract word read 8008FFFE
-    while st was 0002), so the in-episode guard takes the skip path. Without a
-    valid interrupt mask the lhu result does NOT reach the branch intact."""
+    """The v30 mask covers the guard window: with IRQ0 masked the VBlank
+    clobber defers past the tail's exact $12 restore, so the in-episode
+    guard reads the true state and amplifies (qa_ampst2 used to observe the
+    clobber defeating an unmasked guard). The saved word comes back exactly,
+    and the unmasked A/B shape reproduces the pre-fix defect."""
     m = _Machine(ffwd_amp.STATE_EPISODE, irq_clobbers=True)
     assert m.run()
     assert m._load(ffwd_amp.CLOCK) == CLOCK0 + ffwd_amp.AMPLIFY
+    assert m.cop0_status == 0
     m2 = _Machine(0, irq_clobbers=True)  # outside an episode: still +1
     assert m2.run()
     assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
+    assert m2.cop0_status == 0
+    _, clock = _run_cave(ffwd_amp.STATE_EPISODE, irq_clobbers=True, mask=False)
+    assert clock == CLOCK0 + 1  # unmasked: the clobber lands, guard loses
+
+
+def test_st_check_stores_the_tested_value_in_the_guard_slot() -> None:
+    """The st_check word is the value the branch actually tested, stored in
+    the guard slot (Session 21's gv word, in the claim slack past the body):
+    in-episode 0, outside -2. The knob is unmasked-only."""
+    m, clock = _run_cave(ffwd_amp.STATE_EPISODE, st_check=True, mask=False)
+    assert clock == CLOCK0 + ffwd_amp.AMPLIFY
+    assert m.mem[ffwd_amp.CNT_ENT + 8] == 0
+    m2, clock2 = _run_cave(0, st_check=True, mask=False)
+    assert clock2 == CLOCK0 + 1
+    assert m2.mem[ffwd_amp.CNT_ENT + 8] == -2 & 0xFFFFFFFF
+
+
+def test_diagnostic_knob_combinations_are_rejected() -> None:
+    """Masked body + counters exceeds the claim; st_check + counters share
+    the same slack words; st_check + mask does not fit. Build-time rejections."""
+    for kwargs in (
+        {"counters": True, "mask": True},
+        {"st_check": True, "counters": True},
+        {"st_check": True, "mask": True},
+    ):
+        with pytest.raises(ValueError):
+            ffwd_amp.assemble_cave(**kwargs)
+    assert len(ffwd_amp.assemble_cave(st_check=True, mask=False)) <= ffwd_amp.CAVE_LEN
+    assert len(ffwd_amp.assemble_cave(counters=True, mask=False)) <= ffwd_amp.CAVE_LEN
 
 
 def test_census_stores_entry_and_exit_values() -> None:
@@ -286,8 +377,9 @@ def test_census_stores_entry_and_exit_values() -> None:
     VBlank handler clobbers it while the cave body runs (Session 21)."""
     for irq in (False, True):
         # the clobber model hits $t8 only: the census words stay true either
-        # way; with the clobber the guard itself loses (the open Session-21
-        # defect), so the clock tells the two cases apart.
+        # way; the census build deliberately drops the mask, so with the
+        # clobber the guard itself loses and the clock tells the two cases
+        # apart.
         m = _Machine(ffwd_amp.STATE_EPISODE, census=True, irq_clobbers=irq)
         assert m.run()
         assert m._load(ffwd_amp.CLOCK) == (
@@ -311,11 +403,12 @@ def test_census_build_fits_the_claim_and_is_diagnostic_only() -> None:
 
 
 def test_counter_counts_cave_entries() -> None:
-    """Diagnostic build: ENT counts cave entries, in and outside an episode."""
-    m, clock = _run_cave(counters=True)
+    """Diagnostic build: ENT counts cave entries, in and outside an episode.
+    Unmasked: counters+mask does not fit the claim (build-time rejection)."""
+    m, clock = _run_cave(counters=True, mask=False)
     assert clock == CLOCK0 + ffwd_amp.AMPLIFY
     assert m.mem[ffwd_amp.CNT_ENT] == 1
-    m2 = _Machine(0, counters=True)  # outside the episode: still an entry
+    m2 = _Machine(0, counters=True, mask=False)  # outside: still an entry
     assert m2.run()
     assert m2._load(ffwd_amp.CLOCK) == CLOCK0 + 1
     assert m2.mem[ffwd_amp.CNT_ENT] == 1

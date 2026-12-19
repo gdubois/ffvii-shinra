@@ -20,6 +20,17 @@ every frame (the inert slope). An opt-in gate needs a word that reacts to
 input mid-episode; none exists, so acceleration is unconditional inside the
 episode, which is what the feature ask is: limits and summons run fast.
 
+v30 (2026-12-18) masks IRQ0 around the cave body: the Session-21 census shows
+a phase-locked VBlank entry lands in the guard window (lhu..bne) on every
+frame and leaves $t8 holding 0x8008FFFE, so the in-episode guard read a
+clobbered word and took the skip path (the inert slope on the ship-shape
+build). The entry now saves $12 to one claim-slack word (CAVE+136), masks
+IRQ0, and the common tail restores the saved word exactly before resuming at
+the store's delay slot. Entry is the main-loop dispatcher, so no handler is
+in flight when the mask lands. The census build deliberately drops the mask
+(its point is to observe mid-window clobbers); counters+mask does not fit the
+128-byte claim and is rejected at build time.
+
 v27 (2026-12-17) moves the cave off 0x8004B9A0 and fixes the cave contract:
 
 * The old span is runtime-LIVE. A poison A/B (0xDEADBEEF over the claim, site
@@ -59,7 +70,10 @@ runtime-dead space.
 * Poison A/B over the claim in the limit-cinematic scene (0xDEADBEEF by data
   poke on a hook-free build, probe_limcin recipe) is the runtime arbiter; the
   result is recorded in docs/ffwd-re-findings.md before this hook ships.
-* The 22-word cave body is 88 bytes; the claim keeps 40 bytes of slack.
+* The cave body is 31 words (124 bytes) with the v30 mask; the claim keeps
+  4 bytes of slack. The diagnostic words past the body live in the gap:
+  st_check at +128, the mask's saved $12 at +136, census at +136..+156
+  (census and mask are mutually exclusive shapes).
 """
 TEXT = 0x80010000  # PS-X EXE text load address
 HEADER = 0x800  # exe header size; text starts at file offset 0x800
@@ -74,10 +88,11 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# 17-word cave body is 68 bytes; the claim keeps 60 slack.
+# 31-word masked ship body is 124 bytes; the claim keeps 4 slack.
 CAVE = 0x8004A700
 CAVE_LEN = 128
-AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated)
+AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
+# Session 24: amplification itself is dead end-to-end - see findings)
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
@@ -85,11 +100,18 @@ _LW = lambda rt, rs, imm: ((0x23 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFF
 _LHU = lambda rt, rs, imm: ((0x25 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_ORI = lambda rt, rs, imm: ((0x0D << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_MFC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11))
+_MTC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11) | 0x04)
 _BNE = lambda rs: ((0x05 << 26) | (rs << 21))  # imm16 set by the resolver
 _J = lambda op: (op << 26)  # target set by the resolver
 _NOP = 0
 
 T8, T9 = 24, 25 # amplifier scratch: caller-saved, dead across the site
+K0 = 28 # the mask sequence's scratch: caller-saved, dead across the site
+CP0_STATUS = 12  # $12: interrupt-enable bitmask; PSX VBlank = IRQ0 = bit 8
+IM0_BIT = 0x0100
+MASK_SAVE = CAVE + 136  # one word of claim slack holding the pre-cave $12
 AT = 1 # $at holds 0x80050000 at cave entry (set by the dispatcher, dead after)
 V0, V1, A0, A1 = 2, 3, 4, 5 # census candidates: the cave only reads these
 # census words (diagnostic knob, Session 21): entry/exit snapshots of the
@@ -130,6 +152,7 @@ def assemble_cave(
     force: bool = False,
     state_word: int = STATE_WORD,
     census: bool = False,
+    mask: bool = True,
 ) -> bytes:
     """The amplifier's body, hand-encoded (no assembler in this repo).
 
@@ -146,6 +169,23 @@ def assemble_cave(
     """
     if census and (counters or st_check):
         raise ValueError("census is a diagnostic-only knob: no counters/st_check with it")
+    if counters and mask:
+        # the masked body is 140 bytes: the count word at +120 would land
+        # inside it. Diagnostic shapes only, so the pair is rejected instead
+        # of growing the claim.
+        raise ValueError("counters+mask does not fit the 128-byte claim")
+    if st_check and counters:
+        # both diagnostic words live in the same claim slack past the body
+        raise ValueError("st_check and counters share the claim slack words")
+    if st_check and mask:
+        # the masked body plus the guard-slot store is 34 words: over the
+        # claim. The knob's diagnostic value is on the unmasked shape, where
+        # the clobber window is open anyway.
+        raise ValueError("st_check needs mask=False: the store does not fit")
+    if census:
+        # the census window is deliberately unmasked: its whole point is to
+        # observe what the VBlank handler does to registers mid-window.
+        mask = False
     ins: list = []  # [word, target-label-or-None]
     labels = {}
 
@@ -159,6 +199,7 @@ def assemble_cave(
         # below reuses both, so the counter must finish before it)
         emit(_LUI(T9, 0x8005))
         emit(_LW(T8, T9, _cnt_imm(CNT_ENT)))
+        emit(_NOP)  # load delay slot: the addiu must not ride the lw
         emit(_ADDIU(T8, T8, 1))
         emit(_SW(T8, T9, _cnt_imm(CNT_ENT)))
 
@@ -168,15 +209,27 @@ def assemble_cave(
         emit(_SW(V1, AT, _cnt_imm(CENSUS_ENT_V1)))
         emit(_SW(A0, AT, _cnt_imm(CENSUS_ENT_A0)))
 
-    # No interrupt mask here. Session 17 wrapped the guard in a di/ei pair
-    # (0x4440003F/0x4440001F) to stop a VBlank clobbering $t8 in the
-    # lhu..bne window, but those words are NOT valid MIPS - capstone decodes
-    # both as UNDECODABLE (the R3000A has no di/ei opcode; interrupt masking
-    # is a CP0 status-register sequence). Executing di as the cave's first
-    # instruction raised a CPU exception and hung every hooked build at its
-    # first dispatcher execution (the f400-500 stall, Session 20). The mask is
-    # removed; the clobber window it targeted is re-opened and needs a valid
-    # cop0 mask or a restructured guard, not a fake di/ei.
+    # Interrupt mask at cave entry (v30, Session 23): kept from the shipped
+    # shape after Session 24 re-diagnosed its rationale - the "$t8 lost to a
+    # phase-locked VBlank entry" clobber theory (Session 21) was the MIPS I
+    # load delay slot, fixed by the nop below the lhu, not by the mask. The
+    # mask still defers a VBlank landing mid-window (lui..lhu base clobber),
+    # so it stays: $12 is saved to one claim-slack word, IRQ0 masked, and the
+    # saved word restored at the common tail. Entry is at the main-loop
+    # dispatcher, so no handler can be in flight when the mask lands - the
+    # deferral is deterministic. The Session-17 di/ei pair
+    # (0x4440003F/0x4440001F) was NOT valid MIPS and hung every hooked build
+    # at its first dispatcher execution (Session 20); this is the real CP0
+    # sequence that replaced it.
+    if mask:
+        emit(_MFC0(K0, CP0_STATUS))
+        emit(_NOP)
+        emit(_SW(K0, AT, _cnt_imm(MASK_SAVE)))
+        emit(_NOP)
+        emit(_ORI(K0, K0, IM0_BIT))
+        emit(_NOP)
+        emit(_MTC0(K0, CP0_STATUS))
+        emit(_NOP)
     # reload the clock: $v0 is dead by cave entry (the delay slot clobbered it)
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
     emit(_LW(T9, T8, CLOCK & 0xFFFF))
@@ -187,19 +240,25 @@ def assemble_cave(
     st_lo = state_word & 0xFFFF
     emit(_LUI(T8, st_hi & 0xFFFF))
     emit(_LHU(T8, T8, st_lo & 0xFFFF))
+    # MIPS I load delay slot: the instruction after a load reads the OLD
+    # register value (Session 24, hardware + PCSX-Redux agree): an addiu
+    # riding the lhu here tested the lui's base and the guard failed on
+    # every frame. The nop makes the load result visible to the addiu.
+    emit(_NOP)
     emit(_ADDIU(T8, T8, -STATE_EPISODE))
     if force:
         # QA knob: the guard is bypassed with a jump, so the amplified path runs
         # on every entry: a per-frame slope still at +1 then means the cave's
         # store never lands (or is overwritten), not a guard misread.
         emit(_J(0x02), tgt="amp")
+        emit(_NOP)  # the jump's delay slot: the branch below may not ride it
     if st_check:
-        # QA knob: the value the bne actually tests, per entry (the lhu
-        # result after the -2). The frame-boundary probes read 0002
-        # in-episode while the guard took the skip path; a nonzero word here
-        # means the tested value was clobbered between lhu and branch
-        # (interrupt entry into the window).
-        emit(_SW(T8, AT, CNT_ENT + 4 - 0x80050000))
+        # QA knob: store the value the bne is about to test, in the claim
+        # slack past the body (+128). The masked shape rejects this knob:
+        # the mask closes the clobber window by construction, and the store
+        # would not fit (34 words). On the unmasked shape the probe
+        # compares this word against the state halfword per frame.
+        emit(_SW(T8, AT, _cnt_imm(CNT_ENT + 8 - 0x80050000)))
         emit(_NOP)
     emit(_BNE(T8), tgt="skip")
     emit(_NOP)
@@ -207,35 +266,39 @@ def assemble_cave(
     emit(_ADDIU(T9, T9, AMPLIFY), label="amp")
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
     emit(_SW(T9, T8, CLOCK & 0xFFFF))
-    if st_check:
-        # which path ran, per entry: the amplified store's own value
-        emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 8)))
-    if not census:
-        emit(_NOP)  # delay slot of the resume jump
-        emit(_J(0x02), tgt=RESUME)
-    if census:
-        # exit snapshot, common to both paths (the amplified path falls
-        # through here): a register whose exit word differs from its entry
-        # word (or from its known entry value, $at/$v0) was clobbered while
-        # the cave body ran. No store rides a jump delay slot: the
-        # interpreter and hardware would disagree on it.
-        emit(_SW(AT, AT, _cnt_imm(CENSUS_EXIT_AT)), label="tail")
-        emit(_SW(V0, AT, _cnt_imm(CENSUS_EXIT_V0)))
-        emit(_SW(V1, AT, _cnt_imm(CENSUS_EXIT_V1)))
-        emit(_SW(A0, AT, _cnt_imm(CENSUS_EXIT_A0)))
-        emit(_J(0x02), tgt=RESUME)
+    emit(_NOP)  # the clock store's delay slot: a branch may not ride it
+    emit(_J(0x02), tgt="tail")
     # skip: the retail store, verbatim
     emit(_ADDIU(T9, T9, 1), label="skip")
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
     emit(_SW(T9, T8, CLOCK & 0xFFFF))
-    if st_check:
-        # the skip path's own value: always clock+1 when it runs
-        emit(_SW(T9, AT, _cnt_imm(CNT_ENT + 12)))
-    if not census:
-        emit(_NOP)  # delay slot of the resume jump
-    # census: this jump's delay slot is the file-zero claim slack (a nop on
-    # hardware), so the nop is omitted to keep the body at 22 words.
-    emit(_J(0x02), tgt="tail" if census else RESUME)
+    emit(_NOP)  # the clock store's delay slot: a branch may not ride it
+    emit(_J(0x02), tgt="tail")
+    # common tail, entered by both paths: the census snapshot, then the exact
+    # $12 restore, then resume at the store's delay slot. The resume jump's
+    # delay slot is the nop below.
+    anchor: str | None = "tail"
+    if census:
+        # a register whose exit word differs from its entry word (or from
+        # its known entry value, $at/$v0) was clobbered while the cave body
+        # ran. No store rides a jump delay slot: the interpreter and hardware
+        # would disagree on it.
+        emit(_SW(AT, AT, _cnt_imm(CENSUS_EXIT_AT)), label=anchor)
+        emit(_SW(V0, AT, _cnt_imm(CENSUS_EXIT_V0)))
+        emit(_SW(V1, AT, _cnt_imm(CENSUS_EXIT_V1)))
+        emit(_SW(A0, AT, _cnt_imm(CENSUS_EXIT_A0)))
+        anchor = None
+    if mask:
+        emit(_LW(K0, AT, _cnt_imm(MASK_SAVE)), label=anchor)
+        emit(_NOP)
+        emit(_MTC0(K0, CP0_STATUS))
+        emit(_NOP)
+        anchor = None
+    if anchor:
+        emit(_NOP, label=anchor)
+        anchor = None
+    emit(_NOP)
+    emit(_J(0x02), tgt=RESUME)
 
     out = bytearray()
     for i, (word, tgt) in enumerate(ins):
@@ -263,6 +326,7 @@ def patch_exe(
     force: bool = False,
     state_word: int = STATE_WORD,
     census: bool = False,
+    mask: bool = True,
 ) -> bytes:
     """SAC exe -> the shipped exe, including the amplifier hook."""
     off = file_offset(SITE)
@@ -277,7 +341,7 @@ def patch_exe(
     c0 = file_offset(CAVE)
     if any(exe[c0 : c0 + CAVE_LEN]):
         raise ValueError("cave region is not zero padding")
-    code = assemble_cave(counters, st_check, force, state_word, census)
+    code = assemble_cave(counters, st_check, force, state_word, census, mask)
     if len(code) > CAVE_LEN:
         raise ValueError(f"cave code {len(code)} does not fit in {CAVE_LEN}")
     out = bytearray(exe)

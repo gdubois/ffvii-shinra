@@ -13,5 +13,10 @@ L.on_frame(function(f)
   for vec = 0x80, 0x180, 0x10 do
     L.log(string.format("IVT %04X -> %08X", vec, r32(0x80000000 + vec)))
   end
+  -- the IRQ0 vector's first words are the handler prologue (or a trampoline
+  -- to it): dump enough to decode the jump and the save sequence
+  for w = 0, 15 do
+    L.log(string.format("IRQ0 %08X -> %08X", 0x80000080 + w * 4, r32(0x80000080 + w * 4)))
+  end
   -- run out the frames
 end)

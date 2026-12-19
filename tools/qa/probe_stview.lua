@@ -1,4 +1,4 @@
--- probe_stview.lua - log the st_check cave's guard-view word (0x8004A77C)
+-- probe_stview.lua - log the st_check cave's guard-view word (0x8004A780)
 -- every 50 frames so battle / episode / post-episode tested values can be
 -- compared. Read-only; main RAM only.
 local ffi = require("ffi")
@@ -11,5 +11,5 @@ local function r32(a)
 end
 L.on_frame(function(f)
   if f < 1000 or f % 50 ~= 0 then return end
-  L.log(string.format("GV f%d gv=%08X st=%04X", f, r32(0x8004A77C), r32(0x80095DD4) & 0xFFFF))
+  L.log(string.format("GV f%d gv=%08X st=%04X", f, r32(0x8004A780), r32(0x80095DD4) & 0xFFFF))
 end)

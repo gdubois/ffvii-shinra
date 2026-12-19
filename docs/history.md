@@ -97,6 +97,8 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 17 (2026-12-18): the dispatcher-phase guard is blind by phase; the EP word leaks from boot; the force knob proves the hook resident](#ffwd-session-17-2026-12-18-the-dispatcher-phase-guard-is-blind-by-phase-the-ep-word-leaks-from-boot-the-force-knob-proves-the-hook-resident)
 - [DuckStation MCP control plane: cold boot-to-battle in 150 s (2026-12-18)](#duckstation-mcp-control-plane-cold-boot-to-battle-in-150-s-2026-12-18)
 - [ffwd Session 22 (2026-12-18): the f421 stall class is stale pre-fix images; the current toolchain flows every shape](#ffwd-session-22-2026-12-18-the-f421-stall-class-is-stale-pre-fix-images-the-current-toolchain-flows-every-shape)
+- [ffwd Session 23 (2026-12-19): the guard-window clobber was the MIPS I load delay slot; the model fix lands and the emulator confirms slope +4](#ffwd-session-23-2026-12-19-the-guard-window-clobber-was-the-mips-i-load-delay-slot-the-model-fix-lands-and-the-emulator-confirms-slope-4)
+- [ffwd Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both write mechanisms](#ffwd-session-24-2026-12-19-amplification-is-dead-end-to-end-steps-2-and-4-hang-episode-termination-through-both-write-mechanisms)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2892,3 +2894,28 @@ first dispatcher execution because both predate the di/ei fix (`87c243e`). Ship 
 shapes rebuilt with current tools (`qa_ship_now`, `qa_stview_now`): 900 frames in 2.7 s / 3.2 s.
 Stale dirs and their run dirs deleted. No live stall in the current toolchain; the item-3
 st-view re-run uses `qa_stview_now`. Findings Session 22.
+
+## ffwd Session 23 (2026-12-19): the guard-window clobber was the MIPS I load delay slot; the model fix lands and the emulator confirms slope +4
+
+The Session 20/21 "VBlank handler clobbers `$t8` mid-window" reading was wrong: the cave guard's
+`lhu $t8` is followed by an `addiu` that reads $t8 before the load's writeback (MIPS I delay slot,
+modelled by hardware and PCSX-Redux alike), so the guard tested its own `lui` base (0x80090000)
+minus 2 = `0x8008FFFE`; a nop in the delay slot fixes it. The
+interpreter in `tools/tests/test_ffwd_amp.py` now applies a pending load at the next instruction's
+execution, with the `test_load_delay_slot_nop_keeps_the_guard_honest` regression; the st-view
+build (`work/qa_amp_st2`) then emulator-verifies slope +4 in-episode with `gv=00000000`
+(`probe_ampdiag`). Same root cause closes
+Session 21's `ent=2/0x42` counter garbage. But the amplified episode never terminated: `st2_long`
+held `st=0002` at f21500 (3507 episode frames vs ~502 at slope +1). Findings Session 23.
+
+## ffwd Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both write mechanisms
+
+Six-run matrix (`st2_diag`, `st2_long`, `st3_diag`, `poke3`, `poke1b`, `poke2`): net clock steps
++2 and +4 hang episode termination (3000+ episode frames, no end) through both the in-patch cave
+store and a frame-boundary lua poke (`tools/qa/probe_pokeamp.lua`), so write timing is not the
+variable - the cinematic consumes `0x80051568` with unit-step assumptions and skipping values
+skips the end trigger. The clock-amplification lever is closed; the handoff gains a
+Session-25 plan pivoting to an episode-gated frame-body speedup (N frame bodies per real VBlank,
+unit-step semantics preserved), then a consumer-side RE census, then an emulator-side speedhack
+last resort needing a user ruling. Harness notes: probe `L.log` lands in `<out>/log.txt`; lua
+globals via `--var`; Lua 5.1 has no `//`. Findings Session 24.

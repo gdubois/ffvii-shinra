@@ -10,6 +10,10 @@
 
 > **2026-12-18: a fresh session picks up at `## Next-session plan (2026-12-18)` at the bottom of
 > this file (after findings Session 22); read it before §3.**
+> **2026-12-19: Sessions 23-24 landed after that plan: the guard "clobber" was the MIPS I load
+> delay slot (model fixed, emulator-verified slope +4), and clock amplification is dead
+> end-to-end (steps 2 and 4 hang episode termination through both write mechanisms). A fresh
+> session picks up at `## Next-session plan (2026-12-19)` at the very bottom; read it before §3.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -713,5 +717,39 @@ proving the clobber deterministic and phase-locked. Then, in order:
    Do NOT re-walk §3 dead ends; poke evidence is void on dynarec.
 6. Record results as findings Session 23+ and refresh the state line at the top of this file
    (Sessions 21-22 already recorded).
+   The never-shelve ruling (2026-12-14) stands and coverage must include summons, not only
+   limits.
+
+## Next-session plan (2026-12-19, after findings Sessions 23-24)
+
+Read findings §Session 23-24 first. Closed since the last plan: the Session-20/21 "VBlank
+clobber" was the MIPS I load delay slot (model fixed in `tools/tests/test_ffwd_amp.py`,
+`test_load_delay_slot` regression; st-view build emulator-verifies slope +4 with `gv=0`), and the
+clock-amplification lever is dead end-to-end: net steps +2 and +4 hang episode termination
+(3000+ episode frames vs the ~502-frame slope-+1 episode) through BOTH the in-patch cave store and
+a frame-boundary lua poke (`tools/qa/probe_pokeamp.lua`), so write timing is not the variable -
+the cinematic consumes `0x80051568` with unit-step assumptions (equality/slot gating). Do NOT
+rebuild an AMPLIFY>1 ship shape; it cannot terminate.
+
+Then, in order:
+
+1. **Lever pivot decision, cheapest evidence first: episode-gated frame-body speedup.** The one
+   mechanism that preserves unit-step semantics (every clock value visited, every event fires) and
+   still gives wall-clock speedup: during the episode window, run the game's frame body N times per
+   real VBlank. RE target: the boot-exe main-loop vsync wait (the site that blocks until the VBlank
+   IRQ flag), gated on the same state word `0x80095DD4 == 2`. Evidence to collect before building:
+   static locate of the wait loop in the EXE (IRQ-poll or CP0-compare shape), and a lua poke test
+   of the hypothesis "extra frame bodies per vsync accelerate the cinematic without skipping
+   events" - simulate by poking the frame-body entry counter? Not directly pokable; instead verify
+   on the slope-+1 build that the episode end is frame-count-driven, not vsync-driven (a run with
+   vsync throttled 2x should stretch the episode ~2x in frames if vsync-keyed; Session 16's 502
+   frames suggests frame-keyed: confirm cheaply with a slow-emulation run before building).
+2. **If (1) fails: consumer-side RE census.** Static scan of EXE + BROM.X + BATTLE.X for every
+   read of `0x80051568` (lui 0x8005 + lw/lhu 0x1568 pair census, as Session 18's writer census);
+   classify each consumer equality vs range vs delta; the end-trigger consumer is the one to
+   patch. This is the high-risk door; only enter with (1) closed.
+3. **Last resort: emulator-side speedhack during the episode.** Not in-patch; contradicts the
+   in-game-chord ruling unless the chord is remapped; needs an explicit user ruling.
+4. Record results as findings Session 25+ and refresh the state line at the top of this file.
    The never-shelve ruling (2026-12-14) stands and coverage must include summons, not only
    limits.
