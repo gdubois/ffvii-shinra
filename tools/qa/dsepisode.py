@@ -376,6 +376,13 @@ def run(
                 tap("F10")
                 rsp.close()
                 return []
+            # a cold-boot battle may land with the menu still closed; open_menu
+            # returns at once when it is already up, so gate on it either way
+            if open_menu(rsp, 20.0) is None:
+                log.write("command menu never opened in battle; abort\n")
+                tap("F10")
+                rsp.close()
+                return []
             # the state's hand position is unknown: walk to the menu top
             # (no wrap) so the recipe's down cadence lands on LIMIT anywhere
             for _ in range(4):
@@ -429,6 +436,16 @@ def run(
         menu_recipe(opened, log)
         confirmed = time.monotonic()
         tap("F10")
+        # episode end = the command menu reopens (the Session 25/26 detector:
+        # the menu word reads 1 while open, FFFF-low while the episode plays).
+        # Skip the confirm flash before polling, then log the length in frames
+        # so control and lever arms compare on one number per run.
+        time.sleep(0.5)
+        ep_end = wait_for(rsp, MENU, 1, seconds, log)
+        if ep_end is None:
+            log.write("episode never ended inside the watch window\n")
+        else:
+            log.write(f"episode end frames={round((ep_end - confirmed) * FPS)}\n")
         pcs = sample_clock(rsp, seconds, log)
         log.write(f"watch done t={time.monotonic():.1f} samples={len(pcs)}\n")
         sleep_for(confirmed + save_frames / FPS)

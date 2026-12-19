@@ -93,6 +93,18 @@ CAVE = 0x8004A700
 CAVE_LEN = 128
 AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
 # Session 24: amplification itself is dead end-to-end - see findings)
+# Session 27 plan item 1: the episode predicate moves into the hook. The cave
+# keeps its own span counter of consecutive command-menu-closed frames (the
+# menu word's low half reads FFFF while the menu is hidden; the overlay-up
+# class rides 0x0036FFFF and still reads FFFF low). Amplification arms only
+# once the span reaches SPAN_THRESHOLD, so a 6-frame tap flash never arms and
+# the span resets the moment the menu (or overlay) returns.
+MENU_WORD = 0x800F3896  # command-menu word: low half FFFF == menu hidden
+MENU_CLOSED = 0xFFFF
+SPAN_THRESHOLD = 30  # consecutive closed frames to arm (tap flashes are ~6)
+# Span word lives in the claim slack past the 128-byte body: the same
+# boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
+SPAN_WORD = CAVE + 128
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
@@ -101,6 +113,10 @@ _LHU = lambda rt, rs, imm: ((0x25 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFF
 _SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ORI = lambda rt, rs, imm: ((0x0D << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_XORI = lambda rt, rs, imm: ((0x0E << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_SLTIU = lambda rt, rs, imm: (  # sltiu is opcode 0x0B (ori is 0x0D)
+    (0x0B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF)
+)
 _MFC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11))
 _MTC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11) | 0x04)
 _BNE = lambda rs: ((0x05 << 26) | (rs << 21))  # imm16 set by the resolver
@@ -153,6 +169,7 @@ def assemble_cave(
     state_word: int = STATE_WORD,
     census: bool = False,
     mask: bool = True,
+    menu_check: bool = False,
 ) -> bytes:
     """The amplifier's body, hand-encoded (no assembler in this repo).
 
@@ -186,6 +203,15 @@ def assemble_cave(
         # the census window is deliberately unmasked: its whole point is to
         # observe what the VBlank handler does to registers mid-window.
         mask = False
+    if menu_check:
+        # the 31-word menu body is exactly the 124-byte claim: the mask's
+        # seven words plus its tail restore do not fit beside it. The clobber
+        # root cause was the load delay slot (Session 23), not the handler, so
+        # the menu shape ships unmasked and the DS census watches the clock.
+        mask = False
+    if menu_check and (counters or st_check or census):
+        # the span word occupies the +128 claim slack the diagnostics reuse.
+        raise ValueError("menu_check needs the claim slack: no counters/st_check/census")
     ins: list = []  # [word, target-label-or-None]
     labels = {}
 
@@ -230,6 +256,52 @@ def assemble_cave(
         emit(_NOP)
         emit(_MTC0(K0, CP0_STATUS))
         emit(_NOP)
+    if menu_check:
+        # Session 27 plan item 1: the episode predicate lives in the hook.
+        # Per frame: count consecutive menu-closed frames in the span word;
+        # arm (amplify) only at SPAN_THRESHOLD; reset the span whenever the
+        # menu or overlay returns. 31 words = 124 bytes, inside the 128-byte
+        # claim; the span word sits in the +128 slack. Delay-slot exact: the
+        # +1 addiu rides the armed test's branch delay slot (every path that
+        # reaches it wants +1: skip stores +1, amp falls through to +3 more),
+        # and the open reset's sw rides a +1 addiu for the retail store. The
+        # final j RESUME's delay slot is the +124 slack word: zero, i.e. nop.
+        emit(_LUI(T8, 0x8005))
+        emit(_LW(T9, T8, CLOCK & 0xFFFF))
+        emit(_NOP)
+        if force:
+            # QA discriminator: bypass the menu guard from a known clock.
+            emit(_J(0x02), tgt="amp")
+            emit(_NOP)
+        emit(_LUI(K0, (MENU_WORD >> 16) & 0xFFFF))
+        emit(_LHU(K0, K0, MENU_WORD & 0xFFFF))
+        emit(_NOP)
+        emit(_XORI(K0, K0, MENU_CLOSED))  # zero while the menu is hidden
+        emit(_BNE(K0), tgt="open")  # menu back: reset the span below
+        emit(_NOP)
+        emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)))  # $v1: the span value
+        emit(_NOP)
+        emit(_ADDIU(V1, V1, 1))
+        emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # T8 keeps the 0x8005 page
+        emit(_SLTIU(T8, V1, SPAN_THRESHOLD))  # one while still below the span
+        emit(_BNE(T8), tgt="skip")
+        emit(_ADDIU(T9, T9, 1), label="amp")  # delay slot: +1 on every path
+        emit(_ADDIU(T9, T9, AMPLIFY - 1))     # amp only: reaches +AMPLIFY total
+        emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
+        emit(_SW(T9, T8, CLOCK & 0xFFFF))
+        emit(_NOP)
+        emit(_J(0x02), tgt="tail")
+        emit(_NOP)
+        emit(_LUI(A0, 0x8005), label="open")
+        emit(_SW(ZERO, A0, _cnt_imm(SPAN_WORD)))
+        emit(_ADDIU(T9, T9, 1))  # rides the reset's sw delay slot: the retail +1
+        emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF), label="skip")
+        emit(_SW(T9, T8, CLOCK & 0xFFFF))
+        emit(_NOP)
+        emit(_J(0x02), tgt="tail")
+        emit(_NOP, label="tail")  # last jump's delay runs it twice: a nop
+        emit(_J(0x02), tgt=RESUME)
+        return _resolve(ins, labels)
     # reload the clock: $v0 is dead by cave entry (the delay slot clobbered it)
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
     emit(_LW(T9, T8, CLOCK & 0xFFFF))
@@ -299,7 +371,11 @@ def assemble_cave(
         anchor = None
     emit(_NOP)
     emit(_J(0x02), tgt=RESUME)
+    return _resolve(ins, labels)
 
+
+def _resolve(ins: list, labels: dict) -> bytes:
+    """Second pass: patch symbolic branch/jump targets into the encodings."""
     out = bytearray()
     for i, (word, tgt) in enumerate(ins):
         if tgt is not None:
@@ -327,6 +403,7 @@ def patch_exe(
     state_word: int = STATE_WORD,
     census: bool = False,
     mask: bool = True,
+    menu_check: bool = False,
 ) -> bytes:
     """SAC exe -> the shipped exe, including the amplifier hook."""
     off = file_offset(SITE)
@@ -341,7 +418,9 @@ def patch_exe(
     c0 = file_offset(CAVE)
     if any(exe[c0 : c0 + CAVE_LEN]):
         raise ValueError("cave region is not zero padding")
-    code = assemble_cave(counters, st_check, force, state_word, census, mask)
+    code = assemble_cave(
+        counters, st_check, force, state_word, census, mask, menu_check
+    )
     if len(code) > CAVE_LEN:
         raise ValueError(f"cave code {len(code)} does not fit in {CAVE_LEN}")
     out = bytearray(exe)

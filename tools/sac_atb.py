@@ -52,6 +52,7 @@ FFWD_AMP_FORCE = FFWD_AMP and "--ffwd-amp-force" in sys.argv # QA: guard bypasse
 FFWD_AMP_EP = FFWD_AMP and "--ffwd-amp-ep" in sys.argv # QA: guard reads the EP word
 FFWD_AMP_CENSUS = FFWD_AMP and "--ffwd-amp-census" in sys.argv  # QA: clobber census
 FFWD_AMP_NOMASK = FFWD_AMP and "--ffwd-amp-nomask" in sys.argv  # QA: A/B without the CP0 mask
+FFWD_AMP_MENU = FFWD_AMP and "--ffwd-amp-menu" in sys.argv  # QA: in-hook menu-span predicate
 # QA control shape: write the cave span but leave the site retail (never executed).
 FFWD_CAVE_ONLY = "--ffwd-skip-cave-only" in sys.argv
 FFWD_SKIP_NOPAD = "--ffwd-skip-nopad" in sys.argv
@@ -255,6 +256,7 @@ if __name__ == "__main__":
                 state_word=ffwd_amp.EP_WORD if FFWD_AMP_EP else ffwd_amp.STATE_WORD,
                 census=FFWD_AMP_CENSUS,
                 mask=not FFWD_AMP_NOMASK,
+                menu_check=FFWD_AMP_MENU,
             )
         write_bytes(os.path.join(overlay, exe_name), exe_out)
         if FONT:
@@ -280,6 +282,7 @@ if __name__ == "__main__":
             + (" + ffwd-amp count" if FFWD_AMP_COUNT else "")
             + (" + ffwd-amp census" if FFWD_AMP_CENSUS else "")
             + (" + ffwd-amp nomask" if FFWD_AMP_NOMASK else "")
+            + (" + ffwd-amp menu" if FFWD_AMP_MENU else "")
             + (" + ffwd-skip test" if FFWD_SKIP else "")
             + (" + ffwd-skip cave-only" if FFWD_CAVE_ONLY else "")
             + f")[Disc {disc}]"

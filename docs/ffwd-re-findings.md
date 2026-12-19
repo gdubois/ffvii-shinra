@@ -2973,3 +2973,27 @@ control and lever arms back to back.
 **5. Parse trap that bit this session:** the log's `f` field is decimal while every word field is
 hex; a census script that hex-parses `f` yields silent nonsense windows (caught only because the
 resulting spans were absurd). Sanity-check spans against a known window before trusting a census.
+
+## Session 27 (2026-12-19): the in-hook menu-span predicate is implemented and model-verified; five model bugs had been hiding shape errors
+
+The Session 26 pivot (predicate in the cave, flag on the first >=30-frame menu-closed span) is
+implemented as `--ffwd-amp-menu`: 31 words inside the 128-byte claim, span word in the +128
+slack, arm at SPAN_THRESHOLD=30 consecutive menu-closed frames (menu word low half == FFFF),
+reset on any menu-visible frame, +4 store while armed. Model-verified: arms exactly at the
+threshold frame, stays armed inside the episode, disarms on one visible-menu frame, and the
+Junon overlay class (0x0036FFFF) arms on the low half.
+
+Getting there exposed five model bugs, each now pinned by a test - the old suite passed with
+all five live, so shape errors could survive to hardware: (1) taken-branch delay slots did not
+execute, so any shape riding work into a delay slot mis-modelled; (2) `run()`'s 100-step cap
+was cumulative across cave entries, so later frames "failed" at the cap; (3) `$0` held its init
+sentinel, so the reset `sw $0` stored the sentinel into the span word; (4) slti/sltiu was
+encoded REGIMM-style (op 0x01 + rt 0x0B + dest at bits 11-15), which corrupts the immediate
+with the dest field - real encodings are opcode 0x0C (slti) / 0x0B (sltiu), I-format, dest in
+the rt field; (5) the span store used `$t8` (the 0x8005 page) as its own value, so the store
+base became the span value; `$v1` is the scratch. Checks after the last edit: test_ffwd_amp
+22 passed, full suite 279 passed, ruff + mypy clean.
+
+Not done and still the gating door: the DS A/B. Control vs menu-predicate builds, back to back,
+limit class first (episode slope +4 in-episode, +1 outside, no stall/hang regression), then
+summon class per the never-shelve ruling.

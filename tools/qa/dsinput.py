@@ -90,16 +90,26 @@ def foreground(hwnd) -> bool:
     return user32.GetForegroundWindow() == ctypes.c_void_p(hwnd).value
 
 
-def offscreen(hwnd):
-    """Visible but parked at -32000,-32000 and made foreground: Qt still dispatches
-    key events to the active window, so pad taps land, and the desktop never shows it.
-    A minimized window takes Qt hotkeys (F10) but NOT pad keys (verified 2026-12-17)."""
+def offscreen(hwnd, activate: bool = True):
+    """Park the window at -32000,-32000 so the desktop never shows it.
+
+    A minimized window takes Qt hotkeys (F10) but NOT pad keys (verified
+    2026-12-17), so parking must keep the window restored. `activate` makes it
+    foreground as well: Qt dispatches key events only to the active window, so
+    pad-tap callers need it; the resident parker passes False so parking never
+    raises DS on top of the user's windows (user ruling 2026-12-19).
+
+    Trap (2026-12-19): the SWP mask must NOT include SWP_NOMOVE (0x2) - with it
+    the x/y are ignored and the "parked" window stays on the desktop.
+    """
     user32.ShowWindow(ctypes.c_void_p(hwnd), 5)  # SW_RESTORE
     user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, -32000, -32000, 0, 0,
-                        0x0001 | 0x0002 | 0x0010)  # NOSIZE|NOMOVE|NOZORDER off
-    foreground(hwnd)  # includes the AttachThreadInput steal for background callers
-    time.sleep(0.15)
-    return user32.GetForegroundWindow() == hwnd
+                        0x0001 | 0x0004 | 0x0010)  # NOSIZE|NOZORDER|NOACTIVATE
+    if activate:
+        foreground(hwnd)  # includes the AttachThreadInput steal for background callers
+        time.sleep(0.15)
+        return user32.GetForegroundWindow() == hwnd
+    return True
 
 
 class KEYBDINPUT(ctypes.Structure):

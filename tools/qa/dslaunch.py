@@ -210,7 +210,28 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", exc)
         return 1
     print(f"dslaunch: ready pid={proc.pid} port={opts.gdb_port}")
+    park_window()
     return 0
+
+
+def park_window() -> bool:
+    """Park the GUI window off-screen right after readiness.
+
+    The user rules (2026-12-19) that DS must never sit on top of their windows.
+    Minimizing is NOT an option: a minimized window takes Qt hotkeys but not
+    pad keys (verified 2026-12-17, dsinput.offscreen). The window flashes for
+    ~1 s between GUI creation and GDB readiness; the MCP and GDB paths never
+    need it on-screen. Returns whether the park landed.
+    """
+    import dsinput
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        hwnd = dsinput.find_hwnd()
+        if hwnd and dsinput.offscreen(hwnd, activate=False):
+            return True
+        time.sleep(0.25)
+    log.warning("window never parked off-screen; it may sit on the desktop")
+    return False
 
 
 if __name__ == "__main__":

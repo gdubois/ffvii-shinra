@@ -193,6 +193,7 @@ def test_main_success_reports_pid(monkeypatch, capsys) -> None:
         return _FakePopen([])
 
     monkeypatch.setattr(dslaunch, "launch", fake_launch)
+    monkeypatch.setattr(dslaunch, "park_window", lambda: None)  # no real DS window in tests
     assert dslaunch.main(["--statefile", "slot.sav"]) == 0
     assert "4242" in capsys.readouterr().out
 

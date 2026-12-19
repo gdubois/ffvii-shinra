@@ -101,6 +101,8 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both write mechanisms](#ffwd-session-24-2026-12-19-amplification-is-dead-end-to-end-steps-2-and-4-hang-episode-termination-through-both-write-mechanisms)
 - [ffwd Session 25 (2026-12-19): termination verdict retracted, amp shortens the episode, DS updater clobber fixed by pid-owned readiness](#ffwd-session-25-2026-12-19-termination-verdict-retracted-amp-shortens-the-episode-ds-updater-clobber-fixed-by-pid-owned-readiness)
 - [ffwd Session 26 (2026-12-19): word census finds no episode-scoped RAM word; episode frames shift per run](#ffwd-session-26-2026-12-19-word-census-finds-no-episode-scoped-ram-word-episode-frames-shift-per-run)
+- [ffwd Session 27 (2026-12-19): the in-hook menu-span predicate lands; the model caught five shape bugs the suite had been hiding](#ffwd-session-27-2026-12-19-the-in-hook-menu-span-predicate-lands-the-model-caught-five-shape-bugs-the-suite-had-been-hiding)
+- [DuckStation harness (2026-12-19): pad taps were truncated by the immediate release; cold boot-to-battle in 111 s](#duckstation-harness-2026-12-19-pad-taps-were-truncated-by-the-immediate-release-cold-boot-to-battle-in-111-s)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2962,3 +2964,41 @@ run (Braver episode at f17871 in one run, f17373-18027 in another; the Junon rou
 encounter at all inside 7000 frames in one run from the same state file), so windows must be
 derived per-run from words and A/B arms run back to back. Next pivot: move the predicate into the
 cave hook (flag on first >=30-frame FFFF span, amp only while set) - plan at the handoff bottom.
+
+## ffwd Session 27 (2026-12-19): the in-hook menu-span predicate lands; the model caught five shape bugs the suite had been hiding
+
+The predicate moved into the cave hook per the Session 26 pivot: the shape counts consecutive
+menu-closed frames (menu word low half == FFFF) in a span word at CAVE+128, arms the +4
+amplifier at a 30-frame span (the ~6-frame tap flashes can never arm), and resets the span on
+any menu-visible frame. `--ffwd-amp-menu` wires the shape through `sac_atb`; the 31-word body
+fits the 128-byte claim and the final `j RESUME` rides a zero delay-slot slack word.
+
+The interpreter model got fixed wherever the shape needed it, each fix pinned by a test:
+taken-branch delay slots now execute (MIPS I); `run()`'s step cap is per cave entry instead of
+cumulative; `$0` is hardwired (writes discard, reads zero); slti/sltiu was encoded REGIMM-style
+with the dest field corrupting the immediate - the real encodings are opcodes 0x0C/0x0B
+I-format with the dest in the rt field; and the span store used the page register as its own
+value (base `$v1` scratch, page kept in `$t8`).
+
+Checks: `tools/tests/test_ffwd_amp.py` 22 passed; full suite 279 passed; ruff and mypy clean
+over tools+psxkit. Hardware proof is still the door: the DS A/B (control vs menu predicate,
+limit class first, summon class after per the never-shelve ruling) has not run yet.
+
+## DuckStation harness (2026-12-19): pad taps were truncated by the immediate release; cold boot-to-battle in 111 s
+
+The cold route had been stalling past its 240 s deadline on the ctrl discs. Probes separated the
+variables one boot at a time: the pad layer lands every press (`get_controller_state` reads Up
+true during a hold while the window sits parked offscreen), a dialogue box gates field input
+until confirmed, and a 300-frame up-hold walks Cloud. The tap-length matrix (6/12/20/40/60/120
+frame holds, pixel-diff against the idle shot) moved the walker at every length - 7496 px at 6
+frames against 1716 px of idle drift - once the release was held back for the duration. The
+2026-12-19 "release fix" in `dsmcp.press` had added the release call but sent it immediately,
+truncating every hold to ~1 frame; the game drops such taps, which is why the menu gates still
+passed (long START spam and 60-frame confirms survive a truncated hold by luck of cadence) while
+the route's 6-frame taps never bit.
+
+Fix: `press` sleeps the hold duration plus 50 ms, then releases - full-length taps with no latch.
+Verification: cold ctrl-arm run, menu 17.3 s, confirm 19.9 s, battle word on route cycle 1,
+total 110.9 s, exit 0 (the pre-fix run stalled past 240 s with zero battles). The offscreen
+park (`activate=False`, user ruling 2026-12-19) held for the whole run. The patched arm
+(`--ffwd-amp --ffwd-amp-menu`) builds to `work/qa_ab_patch` so the Session 27 A/B door can run.

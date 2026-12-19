@@ -23,6 +23,10 @@
 > per run. A fresh session picks up at
 > `## Next-session plan (2026-12-19, after Session 26)` at the very bottom; the plan after
 > Sessions 23-24 keeps its pivot list but not its premise.**
+> **2026-12-19 latest: Sessions 25-27 landed - the termination verdict was retracted (amp shortens
+> the episode), the census closed the RAM-word route, and the predicate now lives in the cave hook
+> (`--ffwd-amp-menu`, model-verified). A fresh session picks up at
+> `## Next-session plan (2026-12-19, after Session 27)` at the very bottom; read it before §3.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -819,3 +823,24 @@ Then, in order:
 4. **Consumer-side census** only if (3) fails.
 5. **Summon coverage** per the never-shelve ruling (2026-12-14).
 6. Record results as findings Session 27+ and refresh the state line at the top of this file.
+
+## Next-session plan (2026-12-19, after Session 27)
+
+Session 27 executed item 1 of the plan above: the predicate lives in the cave hook
+(`--ffwd-amp-menu`; arm the +4 amplifier on a 30-frame menu-closed span, reset on menu return)
+and the interpreter model caught five shape bugs the old suite had been hiding (findings
+Session 27). Model suite green: 22 tests; full repo check 279 passed, ruff + mypy clean.
+Hardware proof is the only open door, in order:
+
+1. **DS A/B on the limit class, back to back.** Build control (no knob) and `--ffwd-amp-menu`
+   sets from the same base with `tools/sac_atb.py`. Expect in-episode clock slope +4, +1
+   outside the episode, episode end earlier than control, and no stall/hang regression (the
+   Session 19 f400-500 stall has not reproduced since; if it returns, diagnose before
+   trusting any arm). Episode windows per-run from words, never fixed offsets (Session 26).
+2. **Summon class per the never-shelve ruling.** The summon cast is reachable from the user's
+   Disc-2 save via the dsinput keyboard-tap channel (`work/qa_sum` drivers); trace the arm
+   during the summon animation the same way.
+3. **If the predicate false-positives on hardware** (a menu-hidden phase >= 30 frames outside an
+   episode arming the amp): raise SPAN_THRESHOLD or add a second qualifier word from the
+   `tools/qa/probe_epscope.lua` census. Do NOT reopen the RAM-word route (closed Session 26).
+4. Record results as findings Session 28 and refresh the banner at the top of this file.

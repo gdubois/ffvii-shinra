@@ -660,3 +660,30 @@ a days-old fork process. Readiness now = the spawned pid owning the port's LISTE
 - This host has no ffmpeg/ffprobe: `read` on a video file is blocked. Assemble mp4 with
   `cv2.VideoWriter` (fourcc `mp4v`) for artifacts; for model viewing build a contact-sheet grid
   (cv2/PIL) and read that image instead.
+
+## DuckStation MCP pad and memory traps (2026-12-19)
+
+- The fork's `press_button` starts a hold lasting `duration_frames`; `release_button` truncates
+  it the moment it arrives. Releasing immediately after the press cuts the tap to ~1 frame and
+  the game drops it silently (measured 2026-12-19: 6-frame field taps void with an immediate
+  release, land with the release held back); never releasing latches the pad. `dsmcp.press`
+  waits the hold out, then releases; any new driver code must too.
+- Concurrent MCP requests jam the server: a second client reading while a walk loop taps returned
+  HTTP 400 and killed the loop mid-run. One client, sequential calls, per DS lifetime.
+- `export_memory_card_save` rejects relative `output_path` ("must be absolute").
+- The exported memcard file is a 128-byte prefix + 512-byte PSX header + the slot table (base 640
+  in `work/qa_sum/save01.bin`); `tools/ff7save.py` scans every offset and validates the slot
+  (character levels in range, preview gil == party gil) instead of assuming a base.
+- RAM pad-word observability is dead on a live scene: holding each button and diffing the
+  0x80062C00-0x80062D00 window (`tools/qa/padmap.py`) shows the SAME animation-counter diff for
+  every button and nothing for others - scene motion swamps the decoded word. Verify injection
+  emulator-side (`get_controller_state` during a hold), never from game RAM.
+- A stray Start press leaves the FIELD menu open; every later direction tap then moves the menu
+  cursor instead of walking, so a "walk for encounters" loop burns 190 taps indoors and in the
+  menu with zero encounters and the mode word pinned. The 2026-12-19 save point is inside the
+  Icicle Lodge: indoor maps never roll encounters at all - exit the building first. Assert the
+  scene (screenshot) before and after any input recipe, not just the word you expect to change.
+- Tap-length folklore (face buttons need ~60 frames, directions survive 6) was the truncation
+  artifact above: with the release held back for the duration, 6-frame taps move the field
+  walker (pixel diff 7496 vs 1716 idle drift) and the menu takes them. Measure tap lengths with
+  release-after-duration, never release-immediately.

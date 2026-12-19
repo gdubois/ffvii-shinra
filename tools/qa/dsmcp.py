@@ -83,7 +83,14 @@ class MCP:
             raise MCPError(f"{name}: non-JSON reply {text[:80]!r}") from exc
 
     def press(self, button: str, frames: int = 6) -> None:
+        # press_button starts a hold; releasing before the duration elapses
+        # truncates it to ~1 frame and the game drops the tap (measured
+        # 2026-12-19: 6-frame taps void with an immediate release, land with
+        # the release held back). Wait the hold out, then release so the pad
+        # never latches either.
         self.call("press_button", button=button, duration_frames=frames)
+        time.sleep(frames / 60.0 + 0.05)
+        self.call("release_button", button=button)
 
     def read_mem16(self, addr: int) -> int:
         data = self.call("read_memory", address=f"0x{addr:08X}", size=2)["data"]

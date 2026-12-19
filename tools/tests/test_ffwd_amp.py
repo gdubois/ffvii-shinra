@@ -43,8 +43,8 @@ _PRESERVED = (
     # census candidates: the cave only reads these, so they keep sentinels
     (ffwd_amp.AT, 0x80050000),  # the dispatcher's $at at cave entry
     (ffwd_amp.V0, 0x10000002),
-    (ffwd_amp.V1, 0x10000003),
-    (ffwd_amp.A0, 0x10000004),
+    (ffwd_amp.V1, 0x10000003),  # ($v1 is the menu shape's span scratch)
+    (ffwd_amp.A0, 0x10000004),  # ($a0 is the menu shape's reset scratch)
     (ffwd_amp.A1, 0x10000005),
 )
 
@@ -114,6 +114,20 @@ def test_cave_never_touches_sio0() -> None:
 # --- mini MIPS interpreter: runs the cave against a fake state -------------
 
 
+class _Regs(dict):
+    """$0 is hardwired to zero: writes to it discard, reads return 0.
+
+    The menu shape's reset stores $0; a plain dict lets $0 hold its init
+    sentinel, so the reset stores the sentinel into the span word."""
+
+    def __setitem__(self, key: int, value: int) -> None:
+        if key:
+            super().__setitem__(key, value)
+
+    def __getitem__(self, key: int) -> int:
+        return 0 if key == 0 else super().__getitem__(key)
+
+
 class _Machine:
     """Sparse word memory and the opcodes the cave uses.
 
@@ -136,11 +150,16 @@ class _Machine:
         census: bool = False,
         mask: bool = True,
         st_check: bool = False,
+        menu_check: bool = False,
+        menu: int = ffwd_amp.MENU_CLOSED,
     ) -> None:
         self.mem = {
             ffwd_amp.CLOCK: CLOCK0,
             state_word: state,
         }
+        if menu_check:
+            self.mem[ffwd_amp.MENU_WORD] = menu
+            mask = False  # the assembler rejects the masked menu shape by contract
         code = ffwd_amp.assemble_cave(
             counters,
             force=force,
@@ -148,11 +167,15 @@ class _Machine:
             census=census,
             mask=mask,
             st_check=st_check,
+            menu_check=menu_check,
         )
         for i in range(0, len(code), 4):
             self.mem[ffwd_amp.CAVE + i] = int.from_bytes(code[i : i + 4], "little")
         self.init_keys = set(self.mem)
-        self.regs = {r: s for r, s in _SCRATCH + _PRESERVED}
+        self.regs = _Regs({r: s for r, s in _SCRATCH + _PRESERVED})
+        # $k0 is scratch outside the preserved contract (the mask sequence and
+        # the menu shape both clobber it); the model still needs it resident.
+        self.regs[ffwd_amp.K0] = 0xDEAD0006
         self.clock_writes: list[int] = []
         self.pc = ffwd_amp.CAVE
         self.steps = 0
@@ -162,6 +185,15 @@ class _Machine:
 
     def _load(self, addr: int) -> int:
         return self.mem.get(addr, 0)
+
+    def _slot(self, addr: int) -> None:
+        """Run the instruction in a taken branch's delay slot: MIPS I executes
+        it whether or not the branch is taken. Shapes that ride work into a
+        delay slot (the menu shape's two +1 addius) depend on this."""
+        old = self.pc
+        self.pc = addr
+        self.step()
+        self.pc = old
 
     def step(self) -> None:
         word = self._load(self.pc)
@@ -209,6 +241,14 @@ class _Machine:
             self.regs[rt] = self.regs[rs] | imm
             wrote = rt
             self.pc = nxt
+        elif op == 0x0E:  # xori: the immediate is unsigned
+            self.regs[rt] = self.regs[rs] ^ imm
+            wrote = rt
+            self.pc = nxt
+        elif op == 0x0B:  # sltiu: I-format, dest in the rt field
+            self.regs[rt] = int((self.regs[rs] & 0xFFFFFFFF) < imm)
+            wrote = rt
+            self.pc = nxt
         elif op == 0x10:  # cop0: the mask sequence only moves $12
             if word & 0x3F == 0:  # mfc0
                 self.regs[rt] = self.cop0_status
@@ -218,9 +258,13 @@ class _Machine:
             else:
                 raise AssertionError(f"unimplemented cop0 op at {self.pc:08x}")
             self.pc = nxt
-        elif op == 0x05:  # bne
-            self.pc = nxt + (_sign(imm) << 2) if self.regs[rs] != 0 else nxt
-        elif op == 0x02:  # j
+        elif op == 0x05:  # bne: the delay slot runs whether taken or not
+            taken = self.regs[rs] != 0
+            if taken:
+                self._slot(nxt)
+            self.pc = nxt + (_sign(imm) << 2) if taken else nxt
+        elif op == 0x02:  # j: the delay slot always runs
+            self._slot(nxt)
             self.pc = (self.pc & 0xF0000000) | ((word & 0x03FFFFFF) << 2)
         elif word == 0:  # nop
             self.pc = nxt
@@ -233,9 +277,17 @@ class _Machine:
             self.regs[pend[0]] = pend[1]
 
     def run(self, limit: int = 100) -> bool:
+        self.steps = 0  # one cave entry per run: the cap is per entry
         while self.pc != ffwd_amp.RESUME and self.steps < limit:
             self.step()
         return self.pc == ffwd_amp.RESUME
+
+
+def _frames(m: _Machine, n: int) -> None:
+    """n cave entries: the hook re-enters at the site every frame."""
+    for _ in range(n):
+        m.pc = ffwd_amp.CAVE
+        assert m.run(), f"cave did not reach the resume point ({m.steps} steps)"
 
 
 def _run_cave(
@@ -247,6 +299,8 @@ def _run_cave(
     irq_clobbers: bool = False,
     mask: bool = True,
     st_check: bool = False,
+    menu_check: bool = False,
+    menu: int = ffwd_amp.MENU_CLOSED,
 ) -> tuple[_Machine, int]:
     m = _Machine(
         state,
@@ -257,6 +311,8 @@ def _run_cave(
         census=census,
         mask=mask,
         st_check=st_check,
+        menu_check=menu_check,
+        menu=menu,
     )
     assert m.run(), f"cave did not reach the resume point ({m.steps} steps)"
     return m, m._load(ffwd_amp.CLOCK)
@@ -270,8 +326,8 @@ def test_episode_amplifies_the_clock_once() -> None:
     assert clock == CLOCK0 + ffwd_amp.AMPLIFY
     assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY]
     for reg, sent in _SCRATCH + _PRESERVED:
-        if reg in (ffwd_amp.T8, ffwd_amp.T9):
-            continue
+        if reg in (ffwd_amp.T8, ffwd_amp.T9, ffwd_amp.ZERO):
+            continue  # $0 is hardwired: the model discards writes to it
         assert m.regs[reg] == sent, hex(reg)
     assert m.regs[ffwd_amp.SP] == SP0
     # the only write outside the clock is the mask's saved $12 word
@@ -296,6 +352,62 @@ def test_force_bypasses_the_guard() -> None:
         m, clock = _run_cave(state, force=True)
         assert clock == CLOCK0 + ffwd_amp.AMPLIFY, state
         assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY], state
+
+
+def test_menu_predicate_arms_only_after_the_span_reaches_threshold() -> None:
+    """Session 27 plan item 1: the hook owns the episode predicate. The menu
+    word's low half reads FFFF while the command menu is hidden; the hook
+    counts consecutive closed frames and amplifies only past the threshold,
+    so a tap flash (~6 frames) can never arm the amplifier."""
+    m = _Machine(menu_check=True)
+    # the clock word evolves: each frame stores the clock it loaded, +1
+    _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
+    assert m.clock_writes == [
+        CLOCK0 + 1 + i for i in range(ffwd_amp.SPAN_THRESHOLD - 1)
+    ]
+    _frames(m, 1)  # the threshold frame
+    assert m.clock_writes[-1] == (
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
+    )
+    _frames(m, 1)  # still inside the episode: armed every frame
+    assert m.clock_writes[-1] == (
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + 2 * ffwd_amp.AMPLIFY
+    )
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_THRESHOLD + 1
+
+
+def test_menu_span_resets_when_the_menu_returns() -> None:
+    """The span is consecutive closed frames only: one visible-menu frame
+    drops it to zero and the amplifier disarms until it climbs again."""
+    m = _Machine(menu_check=True)
+    _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001  # menu visible: reset path
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + 1  # retail +1 store
+    assert m._load(ffwd_amp.SPAN_WORD) == 0
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED  # menu hides again
+    _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + 1
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
+
+
+def test_menu_overlay_class_arms_on_the_low_half() -> None:
+    """The Junon overlay rides 0x0036FFFF in the menu word: the predicate
+    reads the low half, so the overlay-up episode class arms too."""
+    m = _Machine(menu_check=True, menu=0x0036FFFF)
+    _frames(m, ffwd_amp.SPAN_THRESHOLD)
+    assert m.clock_writes[-1] == (
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
+    )
+
+
+def test_menu_force_bypasses_the_guard() -> None:
+    """force still wins in the menu shape: the jump lands on a loaded clock,
+    menu open or not (QA discriminator for the menu predicate itself)."""
+    m = _Machine(menu_check=True, menu=0x0000, force=True)
+    assert m.run()
+    assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY]
 
 
 def test_guard_reads_the_configured_state_word() -> None:
@@ -369,6 +481,25 @@ def test_diagnostic_knob_combinations_are_rejected() -> None:
             ffwd_amp.assemble_cave(**kwargs)
     assert len(ffwd_amp.assemble_cave(st_check=True, mask=False)) <= ffwd_amp.CAVE_LEN
     assert len(ffwd_amp.assemble_cave(counters=True, mask=False)) <= ffwd_amp.CAVE_LEN
+
+
+def test_menu_knob_combinations_are_rejected() -> None:
+    """The menu body is exactly the 128-byte claim unmasked and owns the +128
+    claim slack: the mask, the counters and both census knobs do not fit."""
+    for kwargs in (
+        {"counters": True},
+        {"st_check": True},
+        {"census": True},
+    ):
+        with pytest.raises(ValueError):
+            ffwd_amp.assemble_cave(menu_check=True, **kwargs)
+    # the menu shape forces the mask off by contract: the caller's mask knob
+    # is ignored, the body still fits the claim
+    assert (
+        ffwd_amp.assemble_cave(menu_check=True, mask=True)
+        == ffwd_amp.assemble_cave(menu_check=True)
+    )
+    assert len(ffwd_amp.assemble_cave(menu_check=True)) <= ffwd_amp.CAVE_LEN
 
 
 def test_census_stores_entry_and_exit_values() -> None:

@@ -1,5 +1,36 @@
 # status - ffvii-shinra (current, 2026-12-19)
 
+**Harness fix (2026-12-19, after Session 27): pad taps were truncated by the immediate release;
+cold boot-to-battle now 111 s on the ctrl arm.** `dsmcp.press` sent `release_button` right after
+`press_button`, cutting the hold to ~1 frame; the game silently dropped every such tap (the
+"60-frame face taps" folklore was this truncation artifact: with the release held back for the
+duration, 6-frame taps move the field walker - pixel diff 7496 vs 1716 idle drift). `press` now
+waits the hold out, then releases; the offscreen park (`activate=False`) holds. Measured cold run
+on the control discs: menu 17.3 s, confirm 19.9 s, battle word on route cycle 1, total 110.9 s,
+exit 0. The patched arm (`--ffwd-amp --ffwd-amp-menu`) builds to `work/qa_ab_patch` for the A/B
+door.
+
+**ffwd (2026-12-19, Session 27): the episode predicate moved into the cave hook
+(`--ffwd-amp-menu`: arm the +4 clock amplifier on a 30-frame menu-closed span, reset on menu
+return) and is model-verified; five interpreter-model bugs fixed and pinned by tests (22 pass;
+full check 279 pass, ruff + mypy clean). Open door: the DS A/B (control vs predicate, limit
+class then summon class) - no hardware proof yet.**
+
+**Summon pivot + harness gaps (2026-12-19, later in day): the user's Disc-2 save loads into the
+Icicle Area over MCP and the party can summon: `tools/ff7save.py` (new, tested) parses the
+exported memcard and shows Cloud/Shiva, Barret/Ramuh+Kujata, Cait Sith/Ifrit+Bahamut equipped -
+summon invocation is reachable in any battle from this save. Harness state: the fork's
+`press_button` latch bug is fixed in `dsmcp.press` (release always sent); MCP reads work in field
+and battle; one-client sequential discipline is mandatory (concurrent calls jam the server with
+HTTP 400). Pad-word observability from game RAM is a measured dead end on a live scene
+(`tools/qa/padmap.py`: every button yields the same animation diff); injection is verified
+emulator-side via `get_controller_state`. Battle entry root-caused: the save point is INSIDE the
+Icicle Lodge - indoor, encounter-free - and padmap's Start press had left the field menu open, so
+every later direction tap navigated the menu cursor instead of walking (190 taps, zero encounters,
+MODE word pinned). Open: walk out of the lodge and into an encounter zone (probe running), then
+the summon-animation clock trace + ffwd lever test; the limit-path guard discriminator and the
+f400-500 stall regression (handoff next-session plan) remain untouched.**
+
 **DuckStation QA harness (2026-12-19): cold boot-to-battle re-proven at 154.4 s on the QA fork
 tree (`tools/duckstation-mcp/`, the only install `dslaunch.py` boots after the official updater
 clobbered `tools/duckstation/`); readiness is now pid-owned so a stale instance can never satisfy
