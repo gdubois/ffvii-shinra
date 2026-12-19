@@ -51,3 +51,4 @@ tools/duckstation-mcp
 tools/bios
 tools/xdelta3
 saves/
+memcard*.mcd
