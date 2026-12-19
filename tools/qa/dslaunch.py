@@ -3,8 +3,9 @@
 Fills the gap documented in psxkit/docs/duckstation-qa.md ("the drivers assume
 DuckStation is already running with the disc loaded; nothing here launches the
 emulator"): spawn the project-local DuckStation-Qt build with a disc or a save
-state, block until the GDB server port accepts a connection (a readiness
-marker, not a fixed sleep), then hand the process back. Input injection
+state, block until the GDB port is LISTENED by the process we spawned (a
+readiness marker, not a fixed sleep, and not satisfiable by a stale
+instance), then hand the process back. Input injection
 (dsinput) and state detection (dsgdb/dsscreen) attach afterwards.
 
 A save state is the fast entry: ``-statefile`` restores the capture point in
@@ -19,7 +20,6 @@ from __future__ import annotations
 import argparse
 import configparser
 import logging
-import socket
 import subprocess
 import time
 from dataclasses import dataclass
@@ -28,7 +28,10 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DS_EXE = REPO_ROOT / "tools" / "duckstation" / "duckstation-qt-x64-ReleaseLTCG.exe"
+# The QA fork (MCP server) is the canonical install. tools/duckstation/ holds
+# the official build, whose auto-updater overwrites it in place (2026-12-19);
+# never boot that one for QA.
+DS_EXE = REPO_ROOT / "tools" / "duckstation-mcp" / "duckstation-qt-x64-ReleaseLTCG.exe"
 SETTINGS_INI = Path.home() / "Documents" / "DuckStation" / "settings.ini"
 DEFAULT_GDB_PORT = 2345
 POLL_SECONDS = 0.25
@@ -85,28 +88,27 @@ def check_settings(path: Path = SETTINGS_INI) -> list[str]:
     return problems
 
 
-def wait_for_gdb(port: int, timeout: float) -> bool:
-    """Block until the GDB server port accepts a connection, or until timeout.
+def port_owner(port: int) -> int | None:
+    """PID listening on a TCP port, or None if nobody listens yet.
 
-    A bare TCP connect is the readiness marker: DuckStation opens the port only
-    once its GDB server is listening. The socket is closed immediately and no
-    RSP packet is sent, so emulation state is left to the driver.
+    A bare port check is not enough: a stale instance holds the port and a
+    fresh launch then talks to the wrong emulator (2026-12-19 smoke drove a
+    days-old process). The LISTENING row in ``netstat -ano`` names the owner.
 
     Args:
-        port: The GDB server port (settings.ini [Debug] GDBServerPort).
-        timeout: Maximum seconds to wait.
+        port: The port to look up.
 
     Returns:
-        True if the port accepted a connection within timeout, else False.
+        The owning PID, or None while no listener exists.
     """
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=1.0):
-                return True
-        except OSError:
-            time.sleep(POLL_SECONDS)
-    return False
+    out = subprocess.run(
+        ["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, check=False
+    ).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[1].endswith(f":{port}") and parts[3] == "LISTENING":
+            return int(parts[4])
+    return None
 
 
 def build_argv(opts: LaunchOptions) -> list[str]:
@@ -156,13 +158,27 @@ def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
     if problems:
         raise ValueError("settings.ini gates fail:\n  " + "\n  ".join(problems))
     proc = subprocess.Popen(build_argv(opts))
-    if not wait_for_gdb(opts.gdb_port, opts.timeout):
-        proc.terminate()
-        raise TimeoutError(
-            f"GDB server did not come up on port {opts.gdb_port} "
-            f"within {opts.timeout:.0f}s"
-        )
-    return proc
+    deadline = time.monotonic() + opts.timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise TimeoutError(
+                f"DuckStation exited early (code {proc.returncode})"
+            )
+        owner = port_owner(opts.gdb_port)
+        if owner == proc.pid:
+            return proc
+        if owner is not None:
+            proc.terminate()
+            raise TimeoutError(
+                f"port {opts.gdb_port} is held by pid {owner}, not by our "
+                f"launch {proc.pid}: stop the stale instance first"
+            )
+        time.sleep(POLL_SECONDS)
+    proc.terminate()
+    raise TimeoutError(
+        f"GDB server did not come up on port {opts.gdb_port} "
+        f"within {opts.timeout:.0f}s"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

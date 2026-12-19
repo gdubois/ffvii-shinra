@@ -1,14 +1,15 @@
 """Unit tests for the DuckStation launcher in tools/qa/dslaunch.py.
 
-The emulator is never booted here. argv assembly, the settings gates, the GDB
-readiness poll and the launch/teardown flow are exercised against fixtures and
-fakes - the places a wrong assumption would either mistime a launch or quietly
-boot the wrong configuration (e.g. RawInput still on, pad taps void).
+The emulator is never booted here. argv assembly, the settings gates, the
+port-ownership readiness poll and the launch/teardown flow are exercised
+against fixtures and fakes - the places a wrong assumption would either
+mistime a launch or quietly boot the wrong configuration (e.g. RawInput
+still on, pad taps void, a stale instance holding the GDB port).
 """
 import os
 import sys
 from pathlib import Path
-from typing import NoReturn, Self
+from typing import NoReturn
 
 import pytest
 
@@ -91,6 +92,9 @@ class _FakePopen:
     def terminate(self) -> None:
         self.terminated = True
 
+    def poll(self) -> None:
+        return None
+
 
 def _stub_env(monkeypatch, tmp_path) -> None:
     """Point DS_EXE at a real temp file and neutralize the settings gates."""
@@ -109,10 +113,27 @@ def test_launch_returns_proc_when_gdb_ready(monkeypatch, tmp_path) -> None:
         return _FakePopen(argv)
 
     monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(dslaunch, "wait_for_gdb", lambda port, timeout: True)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242)
     proc = dslaunch.launch(dslaunch.LaunchOptions(statefile=Path("slot.sav")))
     assert proc.pid == 4242
     assert captured["argv"] == [str(dslaunch.DS_EXE), "-statefile", "slot.sav"]
+
+
+def test_launch_raises_when_port_held_by_stale_instance(monkeypatch, tmp_path) -> None:
+    # A days-old instance holding the port used to satisfy the readiness probe
+    # and the smoke then drove the wrong emulator (2026-12-19).
+    _stub_env(monkeypatch, tmp_path)
+    made: dict = {}
+
+    def fake_popen(argv: list[str]) -> _FakePopen:
+        made["proc"] = _FakePopen(argv)
+        return made["proc"]
+
+    monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 999)
+    with pytest.raises(TimeoutError, match="999"):
+        dslaunch.launch(dslaunch.LaunchOptions(disc=Path("game.cue")))
+    assert made["proc"].terminated is True
 
 
 def test_launch_terminates_and_raises_on_timeout(monkeypatch, tmp_path) -> None:
@@ -124,9 +145,10 @@ def test_launch_terminates_and_raises_on_timeout(monkeypatch, tmp_path) -> None:
         return made["proc"]
 
     monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(dslaunch, "wait_for_gdb", lambda port, timeout: False)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: None)
+    monkeypatch.setattr(dslaunch, "POLL_SECONDS", 0.01)
     with pytest.raises(TimeoutError):
-        dslaunch.launch(dslaunch.LaunchOptions(disc=Path("game.cue")))
+        dslaunch.launch(dslaunch.LaunchOptions(disc=Path("game.cue"), timeout=0.05))
     assert made["proc"].terminated is True
 
 
@@ -143,29 +165,27 @@ def test_launch_raises_when_gates_fail(monkeypatch, tmp_path) -> None:
         dslaunch.launch(dslaunch.LaunchOptions(disc=Path("game.cue")))
 
 
-class _FakeSocket:
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        return None
+class _FakeRun:
+    def __init__(self, stdout: str) -> None:
+        self.stdout = stdout
 
 
-def test_wait_for_gdb_true_when_port_accepts(monkeypatch) -> None:
-    def fake_connect(addr: tuple[str, int], timeout: float) -> _FakeSocket:
-        return _FakeSocket()
+def test_port_owner_reads_listening_row(monkeypatch) -> None:
+    out = (
+        "  TCP    127.0.0.1:2345           0.0.0.0:0"
+        "              LISTENING       4242\n"
+        "  TCP    127.0.0.1:2346           0.0.0.0:0"
+        "              LISTENING       999\n"
+    )
+    monkeypatch.setattr(dslaunch.subprocess, "run", lambda *a, **k: _FakeRun(out))
+    assert dslaunch.port_owner(2345) == 4242
 
-    monkeypatch.setattr(dslaunch.socket, "create_connection", fake_connect)
-    assert dslaunch.wait_for_gdb(2345, timeout=1.0) is True
 
-
-def test_wait_for_gdb_false_on_timeout(monkeypatch) -> None:
-    def refuse(addr: tuple[str, int], timeout: float) -> NoReturn:
-        raise ConnectionRefusedError("refused")
-
-    monkeypatch.setattr(dslaunch.socket, "create_connection", refuse)
-    monkeypatch.setattr(dslaunch, "POLL_SECONDS", 0.01)
-    assert dslaunch.wait_for_gdb(2345, timeout=0.05) is False
+def test_port_owner_none_when_no_listener(monkeypatch) -> None:
+    monkeypatch.setattr(
+        dslaunch.subprocess, "run", lambda *a, **k: _FakeRun("  TCP    x:y  z:w  LISTENING  7\n")
+    )
+    assert dslaunch.port_owner(2345) is None
 
 
 def test_main_success_reports_pid(monkeypatch, capsys) -> None:

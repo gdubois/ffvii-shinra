@@ -2907,3 +2907,39 @@ PCSX-Redux's Lua is 5.1 (no `//` integer division). The limcin route reached the
 session today - the interim "pad dead" reading was a grep-target error plus one truncated log
 (`work/poke1/log.txt` holds 3007 P lines). The f400 cave reappearance during the exe-load phase
 stays open and benign: the guard is healthy and the hook inert pre-episode.
+
+## Session 25 (2026-12-19): the termination matrix watched a word that never resets; amplification does shorten the episode and the Session 24 verdict is void
+**1. Detector fix.** The episode-end signal is the command-menu word `0x800F3896` (FFFF while the
+menu is closed, ~1 while open; Session 16 item 1): the beat-state `0x80095DD4` and episode-mode
+`0x8009C560` words hold `0002` forever in-episode AND after, so every Session-24 "st stays 2, no
+end" line was reading a word that cannot end. `tools/qa/probe_epend.lua` windows the FFFF span and
+logs its length; on the limcin route the control episode is 466 frames (`work/ep_qa_plain` and
+`work/ep_hookfree22` agree exactly; Session 16's 502 was the same class on the `qa_clock` build).
+**2. Retraction + re-measurement, same route and cap (20000 frames).**
+
+| run | build | mechanism | net step | episode frames | vs control |
+|---|---|---|---|---|---|
+| `ep_qa_plain` | `work/qa_plain` (hook-free) | none | 0 | 466 | - |
+| `ep_qa_amp_st2` | `work/qa_amp_st2` | in-patch store | +4 | 358 | -108 (-23%) |
+| `ep_qa_amp_st3` | `work/qa_amp_st3` | in-patch store | +2 | 408 | -58 (-12%) |
+
+Amplification SHORTENS the episode, roughly linearly (~28 frames per step); nothing hangs. The
+Session-24 "unit-step equality/slot gate" inference is unsupported - the end trigger tolerates
+skipped clock values. Session 24's matrix rows and pivot motivation stand retracted.
+**3. The guard window is the whole battle, not the episode.** Because st never resets, the
+`st==2` guard holds from first onset to battle end: the amp store fires on every clock tick after
+onset (slope +4 observed past episode end in the Session-24 D lines). A ship shape must gate on an
+episode-scoped predicate instead. Candidates: the menu word's FFFF window (probe-observable, but
+the four-circle limit recipe notes an overlay-up episode class where it fails), or an EP-word
+transition. RE the in-game episode-active predicate before any ship guard is chosen.
+**4. Lever status.** amp = partial shortening (-23% at +4); the K-jump = fixed 68 frames early at
+any magnitude (Session 16); a true skip still needs the frame-body N-per-VBlank shape (Session 24
+pivot 1) or consumer-side RE (pivot 2). The never-shelve ruling stands; coverage must include
+summons, not only limits.
+**5. Harness (DS side, 2026-12-19).** The official auto-updater overwrote `tools/duckstation/`
+in place after a user click on its popup; the QA fork (MCP server) is canonical at
+`tools/duckstation-mcp/` and `dslaunch.py` now boots that tree, with readiness = the spawned pid
+owning the GDB port LISTENING row (the port-only probe let the 2026-12-18 "cold" smoke drive a
+days-old fork process; `AutoUpdaterDialog = false` in the shared settings.ini stops the popup).
+True cold boot-to-battle on the fork tree: 154.4 s wall (menu 16.5 s, confirm 19.5 s, battle at
+route cycle 3; `work/smoke_ds2/`).

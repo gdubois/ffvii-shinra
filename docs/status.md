@@ -1,5 +1,13 @@
-# status - ffvii-shinra (current, 2026-12-18)
+# status - ffvii-shinra (current, 2026-12-19)
 
+**DuckStation QA harness (2026-12-19): cold boot-to-battle re-proven at 154.4 s on the QA fork
+tree (`tools/duckstation-mcp/`, the only install `dslaunch.py` boots after the official updater
+clobbered `tools/duckstation/`); readiness is now pid-owned so a stale instance can never satisfy
+the probe again. FFWD (2026-12-19, Session 25): the Session-24 termination verdict is VOID - it
+read `0x80095DD4`, a word that never resets; on the menu-word detector (`tools/qa/probe_epend.lua`,
+window on `0x800F3896`) the control episode is 466 frames and clock amplification shortens it
+(+4 -> 358, +2 -> 408): a working partial lever. Open: an episode-scoped guard predicate (the
+`st==2` window spans the whole battle) and the frame-body speedup shape; handoff plan refreshed.**
 **DuckStation QA harness (2026-12-18): the MCP control plane makes cold boot-to-battle a 150-second
 operation; state-resume remains the episode-QA entry. The PCSX-Redux f421 stall class is closed
 (Session 22): the only stalling images were stale pre-di/ei-fix builds (`qa_ampship` Dec 18 04:54,

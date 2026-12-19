@@ -99,6 +99,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 22 (2026-12-18): the f421 stall class is stale pre-fix images; the current toolchain flows every shape](#ffwd-session-22-2026-12-18-the-f421-stall-class-is-stale-pre-fix-images-the-current-toolchain-flows-every-shape)
 - [ffwd Session 23 (2026-12-19): the guard-window clobber was the MIPS I load delay slot; the model fix lands and the emulator confirms slope +4](#ffwd-session-23-2026-12-19-the-guard-window-clobber-was-the-mips-i-load-delay-slot-the-model-fix-lands-and-the-emulator-confirms-slope-4)
 - [ffwd Session 24 (2026-12-19): amplification is dead end-to-end - steps 2 and 4 hang episode termination through both write mechanisms](#ffwd-session-24-2026-12-19-amplification-is-dead-end-to-end-steps-2-and-4-hang-episode-termination-through-both-write-mechanisms)
+- [ffwd Session 25 (2026-12-19): termination verdict retracted, amp shortens the episode, DS updater clobber fixed by pid-owned readiness](#ffwd-session-25-2026-12-19-termination-verdict-retracted-amp-shortens-the-episode-ds-updater-clobber-fixed-by-pid-owned-readiness)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -2919,3 +2920,21 @@ Session-25 plan pivoting to an episode-gated frame-body speedup (N frame bodies 
 unit-step semantics preserved), then a consumer-side RE census, then an emulator-side speedhack
 last resort needing a user ruling. Harness notes: probe `L.log` lands in `<out>/log.txt`; lua
 globals via `--var`; Lua 5.1 has no `//`. Findings Session 24.
+
+## ffwd Session 25 (2026-12-19): termination verdict retracted, amp shortens the episode, DS updater clobber fixed by pid-owned readiness
+The Session-24 matrix ("amplification hangs episode termination") watched `0x80095DD4`, a word
+that never resets after an episode (Session 16 item 1); its "no end" rows were reading a word
+that cannot end. New detector `tools/qa/probe_epend.lua` windows the command-menu word
+`0x800F3896` (FFFF while closed): control 466 frames on both hook-free builds; the +4 arm ends at
+358 and the +2 arm at 408 (`work/ep_*`). Amplification shortens the episode ~28 frames per step -
+a working partial lever, not a hang - and the `st==2` guard window spans the whole battle, so the
+ship shape still needs an episode-scoped predicate (handoff plan item 1). Findings Session 25;
+handoff state line and plan refreshed; the gotcha entry for Session 24 marked superseded.
+Harness: the official auto-updater overwrote `tools/duckstation/` after a user click on its popup;
+the QA fork at `tools/duckstation-mcp/` is canonical, `dslaunch.py` boots only that tree, and
+readiness is now the spawned pid owning the GDB port's LISTENING row (`port_owner`) after a
+stale instance fooled the port-only probe and the 2026-12-18 smoke drove a days-old process.
+`[Logging] AutoUpdaterDialog = false` in the shared settings.ini. True cold boot-to-battle on the
+fork tree: 154.4 s (menu 16.5 s, confirm 19.5 s, battle at route cycle 3). Checks: pytest
+`tools/tests/test_dslaunch.py` 16 passed (new stale-holder and port-owner cases), ruff and mypy
+clean over tools+psxkit.

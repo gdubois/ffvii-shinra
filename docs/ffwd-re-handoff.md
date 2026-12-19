@@ -14,6 +14,13 @@
 > delay slot (model fixed, emulator-verified slope +4), and clock amplification is dead
 > end-to-end (steps 2 and 4 hang episode termination through both write mechanisms). A fresh
 > session picks up at `## Next-session plan (2026-12-19)` at the very bottom; read it before §3.**
+> **2026-12-19 (later same day): Session 25 retracted the Session-24 termination verdict - that
+> matrix read `0x80095DD4`, a word that never resets (Session 16 item 1); the episode end is the
+> command-menu word `0x800F3896`. With the right detector, amplification SHORTENS the episode
+> (+4: 358 frames vs 466 control; +2: 408), so "amplification is dead" is void - it is merely
+> partial, and the `st==2` guard window spans the whole battle. A fresh session picks up at
+> `## Next-session plan (2026-12-19, after Session 25)` at the very bottom; the plan after
+> Sessions 23-24 keeps its pivot list but not its premise.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -722,6 +729,11 @@ proving the clobber deterministic and phase-locked. Then, in order:
 
 ## Next-session plan (2026-12-19, after findings Sessions 23-24)
 
+> Premise update: the "amplification is dead end-to-end" paragraph below was retracted by
+> Session 25 (the matrix watched a word that never resets; with the menu-word detector the
+> +4/+2 arms end at 358/408 frames vs 466 control). The pivot list below still stands, minus
+> the "do NOT rebuild an AMPLIFY>1 ship shape" line - amp works, partially.
+
 Read findings §Session 23-24 first. Closed since the last plan: the Session-20/21 "VBlank
 clobber" was the MIPS I load delay slot (model fixed in `tools/tests/test_ffwd_amp.py`,
 `test_load_delay_slot` regression; st-view build emulator-verifies slope +4 with `gv=0`), and the
@@ -753,3 +765,29 @@ Then, in order:
 4. Record results as findings Session 25+ and refresh the state line at the top of this file.
    The never-shelve ruling (2026-12-14) stands and coverage must include summons, not only
    limits.
+
+## Next-session plan (2026-12-19, after Session 25)
+
+Read findings Session 25 first. The Session-24 termination matrix is VOID (it read `0x80095DD4`,
+which never resets); with the menu-word detector (`tools/qa/probe_epend.lua`, window on
+`0x800F3896`) the control episode is 466 frames and amplification shortens it: +4 -> 358,
++2 -> 408. So amp is a working partial lever, and the open problem is no longer "does the
+episode end" but "gate the lever on the episode, not the battle".
+
+Then, in order:
+
+1. **RE an episode-scoped active predicate** - the prerequisite for every ship lever. `st==2`
+   holds for the whole battle (Session 25 item 3), so the cave guard and any amp gate must move
+   to a word that is true only while the cinematic plays. Candidates: the menu word's FFFF
+   window (fails for the overlay-up limit class, four-circle recipe notes), an EP-word
+   transition, or the director-helper snapshot words (`0x800119E4` family). Validate against
+   BOTH episode classes with an epend-style probe before building.
+2. **Episode-gated frame-body speedup** (old plan item 1, unchanged): N frame bodies per real
+   VBlank preserves unit-step semantics and gives true wall-clock speedup. Cheap first test:
+   a 2x-slow-emulation run - if the episode stretches ~2x in frames it is vsync-keyed; Session
+   16's frame-keyed reading says it will not.
+3. **Consumer-side census** (old plan item 2) only if (2) fails; its target moves from
+   equality gates (the end trigger tolerates skipped values, Session 25 item 2) to whatever
+   paces the frame body.
+4. **Summon coverage** per the never-shelve ruling (2026-12-14).
+5. Record results as findings Session 26+ and refresh the state line at the top of this file.

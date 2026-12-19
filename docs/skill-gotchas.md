@@ -633,4 +633,17 @@ Session 20/21 misread as a VBlank handler clobber; any interpreter
 model must apply a pending load at the next instruction's execution. FFWD lesson: amplifying the
 cutscene clock (`0x80051568`) by any step >= 2 hangs episode termination - the cinematic consumes
 the clock with unit-step assumptions - through both in-patch stores and lua pokes; do not rebuild
-an AMPLIFY>1 shape (findings Session 24).
+an AMPLIFY>1 shape (findings Session 24). SUPERSEDED same day by Session 25: that matrix read
+`0x80095DD4`, a word that never resets; the episode end is the command-menu word `0x800F3896`
+(FFFF window). With it, +4/+2 amplification ends the episode at 358/408 frames vs 466 control -
+amp works, partially. Detect episode end only on the menu word (`tools/qa/probe_epend.lua`).
+
+## DuckStation install traps (2026-12-19)
+The official build's auto-updater overwrites the project-local install in place: a user click on
+its popup replaced `tools/duckstation/` mid-session. The QA fork (MCP server) is canonical at
+`tools/duckstation-mcp/`; `dslaunch.py` boots that tree only, and `[Logging] AutoUpdaterDialog =
+false` in the shared `settings.ini` keeps the popup away. A port-only readiness probe is
+satisfiable by a STALE instance holding the GDB port: the 2026-12-18 "cold" smoke actually drove
+a days-old fork process. Readiness now = the spawned pid owning the port's LISTENING row
+(`dslaunch.port_owner`); a held port fails loudly instead. Windows shell: `ls`/glob patterns with
+`[Disc 1]` brackets fail ("invalid filename") - use `find -name "*Disc 1*.cue"`.
