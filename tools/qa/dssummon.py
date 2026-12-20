@@ -23,6 +23,7 @@ from pathlib import Path
 import dsepisode as ep
 import dsinput
 import dsmcp
+import dsscreen
 
 WALK_KEYS = (ep.PAD_UP, ep.PAD_DOWN, ep.PAD_LEFT, ep.PAD_RIGHT)
 
@@ -48,16 +49,37 @@ def load_save(mcp: dsmcp.MCP, log, probe: Path, seconds: float) -> bool:
         return False
     ep.tap(ep.PAD_CIRCLE)
     time.sleep(2.0)
+    # Continue opens two slot screens in a row with no fade between them:
+    # the mini panel (top-bar scene class) and the full "Please select a
+    # save file" screen, which reads 'other' (its panels are not the top
+    # bar's blue). Sequence state separates them from the field: 'other'
+    # straight after a slot tap is the full screen and needs one circle;
+    # 'other' after the load fade (dark) is the field. The cap keeps a
+    # missed fade from tapping the field forever.
     deadline = time.monotonic() + seconds
     i = 0
+    last_slot = False
+    full_taps = 0
     while time.monotonic() < deadline:
         i += 1
         shot = probe.with_name(f"load_{i}.png")
         mcp.shot(shot)
-        if ep.menu_hand(mcp, shot) is None:
-            return True
+        scene = dsscreen.scene(shot)
+        log.write(f"load scene={scene} t={time.monotonic():.1f}\n")
+        if scene == "slot":
+            ep.tap(ep.PAD_CIRCLE)
+            last_slot = True
+        elif scene == "other":
+            if last_slot and full_taps < 2:
+                ep.tap(ep.PAD_CIRCLE)
+                full_taps += 1
+            else:
+                return True
+            last_slot = True
+        else:
+            last_slot = False
         time.sleep(1.0)
-    log.write("save never left the title menu\n")
+    log.write("save never left the slot screen\n")
     return False
 
 
@@ -118,10 +140,20 @@ def run(out: Path, seconds: float, ffwd: bool) -> list[int]:
     ep.set_mcp(mcp)
     with (out / "log.txt").open("w", encoding="utf-8", buffering=1) as log:
         log.write("connected via the MCP bus\n")
+        if not ep.pad_alive(mcp, log):
+            log.write("pad dead: whole-session void injection\n")
+            return []
+        if not ep.skip_credits(mcp, log, probe, 150.0):
+            log.write("credits never skipped\n")
+            return []
         if not load_save(mcp, log, probe, 60.0):
             return []
         log.write(f"field reached t={time.monotonic():.1f}\n")
-        if not walk_to_battle(mcp, log, 240.0):
+        # the summon save spawns indoors (No.5 Reactor, preview text on the
+        # slot screen) and indoors never roll encounters, so the walk has
+        # to find the exit; the route is unknown, hence up to 600 s of
+        # four-direction cycling
+        if not walk_to_battle(mcp, log, 600.0):
             log.write("battle never started\n")
             return []
         log.write(f"battle started t={time.monotonic():.1f}\n")

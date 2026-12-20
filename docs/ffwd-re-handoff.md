@@ -11,9 +11,10 @@
 > **2026-12-20 latest: Session 28 closed the stall door as a harness artifact (the prologue
 > false-positives never launched New Game) and landed the DS A/B: the hook arm amplifies the
 > cutscene clock +4 on hardware (slope delta 492 vs control 121) and the episode ends ~14%
-> shorter. A fresh session picks up at `## Next-session plan (2026-12-20, after Session 28)` at
-> the very bottom; read it before §3. The earlier pointers (2026-12-18/19) are superseded; their
-> plans remain below as history.**
+> shorter. Session 29 opened summon coverage: the user save loads to the field on both arms,
+> but field movement input is a new wall (findings Session 29). A fresh session picks up at
+> `## Next-session plan (2026-12-20, after Session 29)` at the very bottom; read it before §3.
+> The earlier pointers (2026-12-18/19/28) are superseded; their plans remain below as history.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -848,3 +849,29 @@ Hardware proof is the only open door, in order:
 3. Do NOT re-verify the prologue flow: the gates are calibrated on `work/calib/` shots
    and pinned by tests. If a new screen class false-positives, add its measured
    band/ratio to `dsscreen` with a synthetic test, per the 2026-12-20 pattern.
+
+---
+## Next-session plan (2026-12-20, after Session 29)
+
+Context: Session 28 landed the limit-cinematic A/B (+4 amplification on hardware). The user
+pivoted coverage to SUMMONS: `saves/summon.mcr` (Bahamut + Neo Bahamut equipped) is installed as
+the DS memcard, both A/B arms load it to the field (Session 29), but field movement input does
+not move the party (findings Session 29 - MCP-only holds give pixel-identical frames; pad word
+`0x80062D78` reads 0x0000 during holds while the pad_alive probe reads 0xAA8A; menu-level taps
+land in the same session). The No.5 Reactor spawn is indoors, so no walk budget rolls an
+encounter there anyway.
+
+1. **Pad-word scan (read-only, dynarec-safe):** hold UP via `dsmcp.MCP.press("Up", 300)` and
+   sample halfwords around `0x80062D78` (e.g. `0x80062D60`-`0x80062DA0`) and the `0x800966xx`
+   band at ~30 Hz; a bit flip identifies the word the field loop actually consumes. Do NOT use
+   pokes - poke evidence is void on dynarec.
+2. **If no word flips:** hold circle in the field against `dsepisode.MENU`-class words to
+   separate "field-mode input is dead entirely" from "movement word unknown". A dead field
+   input with live menu input points at the DS pad mapping/profile for field mode, not at
+   injection.
+3. **Once movement lands:** the Reactor-5 spawn still cannot roll encounters (indoors). Either
+   ask the user for a save spawning outdoors (the slot-preview text names each save's location
+   cheaply before committing a run), or capture a field save state inside an encounter zone.
+   Then: `tools/qa/dssummon.py` cast_summon + `sample_clock` A/B exactly as the limit path runs.
+4. Record as findings Session 30 and refresh the state line at the top of this file. The
+   never-shelve ruling (2026-12-14) stands and coverage must include summons, not only limits.

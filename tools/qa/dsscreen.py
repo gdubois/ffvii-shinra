@@ -34,7 +34,21 @@ SHOT_DIR = os.path.join(
 # at y .448-.480; label text starts at x .433, outside the glove bands. The
 # 2026-12-17 bands were measured on a mislabeled shot and sat ~.05 high.
 MENU_HAND = {"new": (0.36, 0.445, 0.43, 0.485), "continue": (0.36, 0.498, 0.43, 0.537)}
-SLOT_PANEL = (0.15, 0.25, 0.85, 0.45)  # frame-relative band across the slot panels
+# Save-slot screen chrome, frame-relative: the full-width blue title bar
+# ("Please select a save slot." / "Load") re-measured on the 2026-12-20 shot
+# work/qa_summon_ctrl3/load_5.png. The old mid-frame panel band sat above the
+# small centred slot box and read the screen as dark, so the driver never
+# tapped past it. White-text pixels gate the class: a night-sky top band is
+# blue-dominant but carries no white text.
+SLOT_PANEL = (0.02, 0.03, 0.98, 0.13)
+# Everything below the slot panel is black; a blue-tinted field interior
+# (e.g. the Midgar slums) also passes the top-bar test, so the slot class
+# also requires this band to be dark.
+SLOT_BOTTOM = (0.30, 0.60, 0.70, 0.90)
+# The second slot screen ("Please select a save file", with the party
+# portrait and the File/Empty panels) fills the mid-frame with flat panel
+# blue; the field never does. Measured on work/wd_test/r.png (2026-12-20).
+SLOT_FILL = (0.05, 0.45, 0.95, 0.95)
 # Battle command menu, gauge full (a LIMIT row present): the hand sprite left of
 # each row. Bands measured on the 2026-12-18 shots ...-03-17-19/-57: hand
 # clusters at .752-.788 (Limit) and .808-.844 (Magic), row pitch .056. Only
@@ -160,14 +174,23 @@ def scene(path, box=None):
     if box is None:
         return "dark"
     rgb = _crop_rgb(path, box, SLOT_PANEL)
-    blue = dark = total = 0
+    blue = dark = total = white = 0
     for r, g, b in rgb.getdata():
         total += 1
-        if b > 60 and b - r > 40 and b - g > 40:
+        if r > 200 and g > 200 and b > 200:
+            white += 1
+        elif b > 60 and b - r > 40 and b - g > 40:
             blue += 1
         elif (r + g + b) / 3.0 < 24:
             dark += 1
-    if blue * 4 > total:
+    if blue * 4 > total and white > 10:
+        low = _crop_rgb(path, box, SLOT_BOTTOM)
+        black = sum(1 for r, g, b in low.getdata() if (r + g + b) / 3.0 < 24)
+        if black * 5 > low.size[0] * low.size[1] * 4:
+            return "slot"
+    fill = _crop_rgb(path, box, SLOT_FILL)
+    panel = sum(1 for r, g, b in fill.getdata() if b > 120 and r < 80 and g < 70)
+    if panel * 5 > fill.size[0] * fill.size[1] * 3:
         return "slot"
     if dark * 4 > total:
         return "dark"

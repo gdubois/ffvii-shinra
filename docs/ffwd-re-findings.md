@@ -3034,3 +3034,40 @@ Checks after the last edit: full suite 289 passed, ruff + mypy clean. The gates,
 and the tap alternation are pinned by tests in `tools/tests`. Remaining doors: summon-class
 coverage per the never-shelve ruling, and the ship-shape decision (scratch cave vs predicate
 build) riding on it.
+
+## Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall
+- The user's `saves/summon.mcr` is installed as the DuckStation memcard
+  (`memcards/FF7-Shinra.mcd`), which is what makes Continue live; `ff7save.parse_save`
+  confirms Cloud carries Bahamut (0x51) and Neo Bahamut (0x55) equipped. The five save
+  zips in `saves/` carry no summon materia equipped, so the .mcr stays the summon source.
+- The load path needed three fixes, each verified against real shots and unit tests:
+  (1) Continue opens TWO slot screens with no fade between them - the mini panel
+  (full-width blue top bar with white text) and the full "Please select a save file"
+  screen, whose mid-frame flat panel blue made it read 'other'. `dssummon.load_save`
+  is now a sequence state machine: slot-class taps circle; 'other' straight after a
+  slot tap is the full screen and taps circle (cap 2); 'other' after the load fade
+  (dark) is the field and ends the walk. (2) `dsscreen.scene` slot class = top bar
+  blue+white with a black bottom band, OR mid-frame panel-blue fill > 60%; the old
+  mid-frame band read both slot screens dark and a blue field interior passed the
+  top-bar test alone. (3) `dssummon.run` gates on `ep.pad_alive` and fails fast with
+  a "pad dead" marker; the run wrapper retries the whole DS session, because the
+  whole-session-dead pad class (0x0 word for a session's life) remains.
+- Both A/B arms (control disc and ffwd-amp scratch disc) now load the save and reach
+  the field. The spawn is the No.5 Reactor catwalk (slot-preview text), indoors, so
+  encounters cannot roll there at all.
+- New wall: FIELD MOVEMENT DOES NOT HAPPEN. MCP-only 8 s UP and RIGHT holds - the
+  path that lands menu taps in the same session - produce pixel-identical frames from
+  the spawn; the Qt path is identical; the pad word `0x80062D78` reads 0x0000 during
+  the holds while the pad_alive probe reads 0xAA8A. Menu-level buttons (START skips
+  credits, circle confirms slots) land through both paths in the same session, so
+  injection is not globally dead: the field-mode pad read either consumes a word
+  other than `0x80062D78`, or this save spawns script-locked. `walk_to_battle`
+  (600 s of four-direction cycling) therefore cannot reach a battle from this spawn
+  by any budget.
+- Doors, cheapest first: (a) hold UP via MCP and scan candidate halfwords around
+  `0x80062D78` and the `0x800966xx` band for the bit flip (read-only, dynarec-safe);
+  (b) if no word flips, a field circle hold against the menu word separates "input
+  dead in field" from "movement word unknown"; (c) a user save spawning outdoors, or
+  a field save state in an encounter zone. Do NOT re-walk the slot-screen/scene
+  fixes: closed with shots and tests (`tools/tests/test_dsscreen.py`,
+  `tools/tests/test_dssummon.py`).

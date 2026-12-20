@@ -104,6 +104,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 27 (2026-12-19): the in-hook menu-span predicate lands; the model caught five shape bugs the suite had been hiding](#ffwd-session-27-2026-12-19-the-in-hook-menu-span-predicate-lands-the-model-caught-five-shape-bugs-the-suite-had-been-hiding)
 - [DuckStation harness (2026-12-19): pad taps were truncated by the immediate release; cold boot-to-battle in 111 s](#duckstation-harness-2026-12-19-pad-taps-were-truncated-by-the-immediate-release-cold-boot-to-battle-in-111-s)
 - [ffwd Session 28 (2026-12-20): the hook stall was a harness false positive; the DS A/B proves +4 amplification on hardware](#ffwd-session-28-2026-12-20-the-hook-stall-was-a-harness-false-positive-the-ds-ab-proves-4-amplification-on-hardware)
+- [ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall](#ffwd-session-29-2026-12-20-summon-coverage-reaches-the-field-from-the-user-save-field-movement-input-is-the-new-wall)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3016,3 +3017,24 @@ episode frames, clock slope delta 121; hook arm 445 frames, slope delta 492 - th
 amplifier measured on hardware, episode ~14% shorter in wall frames. Doors left: summon-class
 coverage per the never-shelve ruling; ship-shape decision riding on it. Checks: full suite 289
 passed, ruff + mypy clean.
+
+## ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall
+
+Full evidence in `docs/ffwd-re-findings.md` Session 29. The user pivoted coverage to summons:
+`saves/summon.mcr` (Cloud: Bahamut + Neo Bahamut equipped, confirmed via `ff7save`) is installed
+as the DS memcard `memcards/FF7-Shinra.mcd`, making Continue live. The load path took three
+verified fixes: `dssummon.load_save` is a sequence state machine for the two consecutive slot
+screens (mini panel then full "Please select a save file", no fade between), `dsscreen.scene`
+classifies both slot screens (top-bar blue+white+black band, or mid-frame panel-blue fill > 60%)
+instead of reading them dark, and `dssummon.run` gates on `ep.pad_alive` with whole-session
+retries for the dead-pad class. Both A/B arms now load the save and reach the field - the No.5
+Reactor catwalk, indoors.
+
+New wall: field movement does not happen. MCP-only 8 s UP/RIGHT holds (the path that lands menu
+taps in the same session) give pixel-identical frames; the Qt path is identical; pad word
+`0x80062D78` reads 0x0000 during holds while the pad_alive probe reads 0xAA8A. Menu-level buttons
+land, so injection is not globally dead: the field-mode pad read consumes a different word or the
+save spawns script-locked. The Reactor spawn cannot roll encounters indoors anyway. Next doors
+(cheapest first): read-only pad-word scan during an MCP hold, field circle hold against menu
+words, then a user outdoor-spawn save or field save state. Plan: handoff "Next-session plan
+(2026-12-20, after Session 29)".

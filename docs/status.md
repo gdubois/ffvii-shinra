@@ -1,5 +1,15 @@
 # status - ffvii-shinra (current, 2026-12-20)
 
+**ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field
+movement input is the new wall.** The user's `summon.mcr` (Bahamut + Neo Bahamut equipped) is
+installed as the DS memcard, so Continue is live; `dssummon.load_save` now handles the two-slot-
+screen load sequence and `dsscreen.scene` separates both slot screens from the field (unit-tested).
+Both A/B arms load the save to the field (No.5 Reactor, indoors). But field movement does not
+happen: MCP-only 8 s direction holds give pixel-identical frames, the pad word `0x80062D78` reads
+0x0000 during holds while menu-level taps land in the same session. Next door: pad-word scan,
+then an outdoor-spawn save or field save state. Evidence: findings Session 29; plan: handoff
+"Next-session plan (after Session 29)".
+
 **ffwd Session 28 (2026-12-20): the DS A/B landed - the hook amplifies the cutscene clock +4 on
 hardware and the episode ends ~14% shorter; the "hook stall" was a harness false positive.**
 Control arm: limit episode 517 frames, clock slope delta 121. Hook arm (scratch cave + menu-span

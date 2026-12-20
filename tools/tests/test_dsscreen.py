@@ -55,3 +55,30 @@ def test_menu_sword_ratio_gate(tmp_path):
     dark.load()[100, 100] = (255, 255, 255)  # content marker, band stays black
     dark.save(dark_path)
     assert dsscreen.menu_sword(dark_path) is False
+
+def test_scene_slot_needs_blue_bar_and_white_text(tmp_path):
+    # the save-slot screen's full-width blue title bar with white text; a
+    # night-sky top band is blue-dominant but carries no white and must not
+    # read as slot (it would make the driver tap on the field)
+    slot_path = _png(tmp_path / "slot.png", size=(200, 150), fill=(0, 0, 0))
+    im = Image.open(slot_path)
+    px = im.load()
+    for y in range(48, 59):  # inside frame_box's fallback box (y>=45)
+        for x in range(4, 196):
+            px[x, y] = (10, 10, 150)
+    for x in range(20, 60):
+        px[x, 50] = (255, 255, 255)
+    im.save(slot_path)
+    assert dsscreen.scene(slot_path) == "slot"
+    night_path = _png(tmp_path / "night.png", size=(200, 150), fill=(10, 10, 80))
+    assert dsscreen.scene(night_path) != "slot"
+
+    # the second slot screen fills the mid-frame with flat panel blue
+    full_path = _png(tmp_path / "full.png", size=(200, 150), fill=(0, 0, 0))
+    fim = Image.open(full_path)
+    fpx = fim.load()
+    for y in range(70, 145):
+        for x in range(12, 190):
+            fpx[x, y] = (16, 16, 166)
+    fim.save(full_path)
+    assert dsscreen.scene(full_path) == "slot"
