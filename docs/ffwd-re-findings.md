@@ -2997,3 +2997,40 @@ base became the span value; `$v1` is the scratch. Checks after the last edit: te
 Not done and still the gating door: the DS A/B. Control vs menu-predicate builds, back to back,
 limit class first (episode slope +4 in-episode, +1 outside, no stall/hang regression), then
 summon class per the never-shelve ruling.
+
+## Session 28 (2026-12-20): the hook stall was a harness false positive; the fixed gates and hybrid taps land the DS A/B: +4 amplification on hardware
+
+The stall door closes as a harness artifact, not hook behavior. Two independent false-positive
+classes fed it: (1) the old `menu_hand` gate (static frames + hand bands) passed on the SCEA logo
+(logo glyphs land in the hand bands) and on the gray SONY panel (hand + static both pass), and
+(2) the confirm launch check (`menu_hand is None`) passed on the logo fade, so "prologue done"
+runs had never pressed New Game at all: the route replay then watched the credits roll. The
+Session-19-era "hook builds stall at f400-500" and today's scratch arm sitting in credits forever
+were both this, with the hook innocent in both.
+
+Gate redesign, every band measured on the calibrated 2026-12-20 shots (`work/calib/`): the sword
+blade is a thin bright diagonal at ~17% fill of its band while the SONY panel fills it at 83% and
+black logo frames at 0.7%, so a fill-ratio gate separates title blade from flat-bright and empty
+frames; the hand glove bands were re-measured (the 2026-12-17 bands sat ~.05 high, measured on a
+mislabeled shot); the static-frame gate keeps rejecting scrolling credits; and the launch is
+confirmed by the RAM mode word leaving the title's 0xAFAC, which a screenshot cannot do (movie and
+credits both read hand None). `menu_hand` is now static AND sword AND hand; verified: title passes,
+SONY/logo/credits/boot-logo probe all fail.
+
+Tap injection split the remaining flakiness: Qt keyboard taps registered pad-word flips yet never
+skipped the credits in a 150 s window, while MCP pad presses skipped them in calibration. `tap()`
+now alternates an MCP press and a Qt tap per call (keys with no MCP pad equivalent, TAB the speed
+hotkey, stay on Qt), so a whole-session-dead path still lands on the other; the gates retry around
+taps, so one void tap costs a retry, not a run.
+
+The A/B, same harness, same day, back to back, limit class: control arm episode 517 frames,
+cutscene-clock slope delta 121 over a 2 s window, clock total 4513; hook arm (scratch cave +
+menu-span predicate) episode 445 frames, slope delta 492, clock total 17372. The slope ratio
+4.07 is the designed +4 amplifier measured on hardware, and the episode ends ~14% shorter in wall
+frames. Both arms now flow identically through the prologue (menu ready +13 s, confirm launch,
+ff-on, battle at ff-off ~+210 s), so the comparison is episode-to-episode, not flow-to-flow.
+
+Checks after the last edit: full suite 289 passed, ruff + mypy clean. The gates, the launch check
+and the tap alternation are pinned by tests in `tools/tests`. Remaining doors: summon-class
+coverage per the never-shelve ruling, and the ship-shape decision (scratch cave vs predicate
+build) riding on it.

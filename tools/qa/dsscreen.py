@@ -17,8 +17,9 @@ critical press is followed by a probe and retried when the state did not move.
 """
 import os
 import sys
+from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 SHOT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -27,10 +28,12 @@ SHOT_DIR = os.path.join(
 )
 
 # Title menu, frame-relative: the hand sprite sits left of its entry's label.
-# Bands are (x0, y0, x1, y1) as fractions of the game frame; measured on the
-# 1223x880 interior of a 1243x946 window shot of 2026-12-17 (hand sprite beside
-# the Continue label at x .36-.40, y .49-.53; the New Game row is one band up).
-MENU_HAND = {"new": (0.34, 0.42, 0.41, 0.49), "continue": (0.34, 0.48, 0.41, 0.55)}
+# Bands are (x0, y0, x1, y1) as fractions of the game frame; re-measured on
+# the calibrated title shot work/calib/s12.png (2026-12-20): glove blob at
+# x .364-.424 on the Continue row y .501-.533, the New Game row one band up
+# at y .448-.480; label text starts at x .433, outside the glove bands. The
+# 2026-12-17 bands were measured on a mislabeled shot and sat ~.05 high.
+MENU_HAND = {"new": (0.36, 0.445, 0.43, 0.485), "continue": (0.36, 0.498, 0.43, 0.537)}
 SLOT_PANEL = (0.15, 0.25, 0.85, 0.45)  # frame-relative band across the slot panels
 # Battle command menu, gauge full (a LIMIT row present): the hand sprite left of
 # each row. Bands measured on the 2026-12-18 shots ...-03-17-19/-57: hand
@@ -102,18 +105,39 @@ def hand(path, box=None):
     return best if scores[best] > 30 else None
 
 
+def frames_differ(a: Path, b: Path, frac: float = 0.01) -> bool:
+    """True when two shots differ on more than *frac* of their pixels.
+
+    The title menu is static while credits, logo and movies scroll, so
+    stability separates the menu from bright scrolling text that lands in
+    the hand bands (measured 2026-12-20). PNG is lossless: no noise floor.
+    """
+    ia = Image.open(a).convert("RGB")
+    ib = Image.open(b).convert("RGB")
+    if ia.size != ib.size:
+        return True
+    gray = ImageChops.difference(ia, ib).convert("L")
+    changed = sum(gray.histogram()[1:])
+    return changed / (ia.size[0] * ia.size[1]) > frac
+
+
 def menu_sword(path, box=None):
     """True when the title menu's sword blade is on screen.
 
-    The boot logo's white glyphs overlap the hand bands, so the hand score
-    alone false-positives on logo frames; the blade band separates them.
+    The blade is a thin bright diagonal on black: ~17% of the band bright.
+    Flat-bright boot screens (the gray SONY panel: 83%) and empty black
+    logo frames (0.7%) fail the ratio gate, so the hand bands alone cannot
+    false-positive on them. Scrolling credits do pass the band (11%); the
+    caller's static-frame gate is what rejects those.
     """
     box = box or frame_box(path)
     if box is None:
         return False
     rgb = _crop_rgb(path, box, SWORD_BAND)
-    bright = sum(1 for (r, g, b) in rgb.getdata() if (r + g + b) / 3.0 > 90)
-    return bright > 8000
+    data = rgb.getdata()
+    bright = sum(1 for (r, g, b) in data if (r + g + b) / 3.0 > 90)
+    frac = bright / (rgb.size[0] * rgb.size[1])
+    return 0.05 < frac < 0.5
 
 
 def battle_hand(path, box=None):

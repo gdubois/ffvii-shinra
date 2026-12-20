@@ -96,12 +96,37 @@ class _FakePopen:
         return None
 
 
-def _stub_env(monkeypatch, tmp_path) -> None:
-    """Point DS_EXE at a real temp file and neutralize the settings gates."""
+def _stub_env(monkeypatch, tmp_path) -> list:
+    """Point DS_EXE at a real temp file, neutralize the gates, record subprocesses.
+
+    The returned list collects ("run", argv) / ("popen", argv) in call order.
+    """
     exe = tmp_path / "duckstation.exe"
     exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(dslaunch, "DS_EXE", exe)
     monkeypatch.setattr(dslaunch, "check_settings", lambda *a, **k: [])
+    calls: list = []
+
+    def fake_run(argv, **k):
+        calls.append(("run", argv))
+
+    monkeypatch.setattr(dslaunch.subprocess, "run", fake_run)
+    return calls
+
+
+def test_launch_kills_stale_instances_before_spawn(monkeypatch, tmp_path) -> None:
+    # Zombies make pad focus, shots and MCP reads land on different instances
+    # (2026-12-20): the kill must precede the spawn, every launch.
+    calls = _stub_env(monkeypatch, tmp_path)
+    def fake_popen(argv):
+        calls.append(("popen", argv))
+        return _FakePopen(argv)
+
+    monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242)
+    dslaunch.launch(dslaunch.LaunchOptions(statefile=Path("slot.sav")))
+    assert [kind for kind, _ in calls] == ["run", "popen"]
+    assert calls[0][1] == ["taskkill", "/IM", dslaunch.DS_EXE.name, "/F"]
 
 
 def test_launch_returns_proc_when_gdb_ready(monkeypatch, tmp_path) -> None:

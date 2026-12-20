@@ -21,6 +21,7 @@ frame offsets at 60 fps (DOWN at +100/+130/+160, confirms at +260/+400).
 from __future__ import annotations
 
 import argparse
+import itertools
 import time
 from pathlib import Path
 
@@ -33,12 +34,15 @@ import dsscreen
 # the PCSX-Redux probe's.
 PAD_UP = "W"
 PAD_DOWN = "S"
+PAD_LEFT = "A"
+PAD_RIGHT = "D"
 PAD_CIRCLE = "L"
 PAD_START = "RETURN"
 # route file key names -> the dsinput VK names dsepisode taps with
 ROUTE_KEYS = {"circle": PAD_CIRCLE, "up": PAD_UP, "down": PAD_DOWN}
 
 MODE = 0x800F7DAA  # battle mode word: 2 while a battle runs
+TITLE_MODE = 0xAFAC  # the mode word the title menu shares with the boot roll
 MENU = 0x800F3896  # command-menu state: 1 once the menu is open
 CLK = 0x80051568  # the cutscene clock word the episode advances per frame
 PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame decoded active-high
@@ -49,20 +53,16 @@ DOWN_FRAMES = (100, 130, 160)  # probe_limcin.lua: walk to the LIMIT row
 CONFIRM_FRAMES = (260, 400)  # LIMIT row, then Braver in the submenu
 HOLD_MS = 80
 
-def prologue(from_menu: bool) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """Nominal prologue step tables: (credits skips, New Game confirm).
+def prologue(from_menu: bool) -> list[tuple[int, str]]:
+    """Nominal credits-skip steps, frames at FPS cadence.
 
-    Frames at FPS cadence. The credits skip locks after the first press, so
-    cold boots carry two Starts; from the title menu there is nothing to
-    skip. The confirm walks the hand up off Continue onto New Game and
-    circle launches. The runtime functions below take these as their first
-    pass and fall back to probe-and-retry passes when a tap drops.
+    The credits skip locks after the first press, so cold boots carry two
+    Starts; from the title menu there is nothing to skip. The New Game hand
+    move and confirm are probe-verified in confirm_new_game, not a table.
     """
-    skips: list[tuple[int, str]] = []
-    if not from_menu:
-        skips = [(150, PAD_START), (120, PAD_START)]
-    conf = [(48, PAD_UP), (90, PAD_CIRCLE)]
-    return skips, conf
+    if from_menu:
+        return []
+    return [(150, PAD_START), (120, PAD_START)]
 
 
 def menu_hand(mcp: dsmcp.MCP, path: Path) -> str | None:
@@ -70,9 +70,20 @@ def menu_hand(mcp: dsmcp.MCP, path: Path) -> str | None:
 
     F10 is a window capture: black while the window is parked offscreen
     (measured 2026-12-19), so the probes go through the MCP screenshot,
-    which renders internally.
+    which renders internally. Three gates, each killing a measured
+    false-positive class (all 2026-12-20): the hand bands catch boot-logo
+    glyphs and the gray SONY panel's text, the static-frame gate kills
+    scrolling credits, and the sword blade's fill-ratio gate kills the flat
+    bright SONY panel. The title menu passes all three; nothing else does.
     """
     mcp.shot(path)
+    twin = path.with_name(path.stem + "_twin.png")
+    time.sleep(1.2)
+    mcp.shot(twin)
+    if dsscreen.frames_differ(path, twin):
+        return None
+    if not dsscreen.menu_sword(path):
+        return None
     return dsscreen.hand(path)
 
 
@@ -83,24 +94,25 @@ def confirm_new_game(mcp: dsmcp.MCP, log, path: Path) -> bool:
     launched Continue-on-no-save and then lost pad input entirely), so every
     step is probed by screenshot and retried instead of trusted.
     """
-    _, conf = prologue(False)
-    for i in range(5):
-        if i == 0:
-            for f, k in conf:
-                tap(k)
-                time.sleep(f / FPS)
-        else:
-            tap(PAD_UP)
-            time.sleep(0.8)
+    # Verify the hand before launching: tapping CIRCLE first and checking
+    # afterwards launches on the first tap and can never confirm the position
+    # (measured 2026-12-20: the check only passed when the circle tap dropped).
+    for _ in range(6):
         if menu_hand(mcp, path) == "new":
             break
+        tap(PAD_UP)
+        time.sleep(0.8)
     else:
         log.write("cursor never moved to New Game\n")
         return False
-    for i in range(5):
+    for _ in range(5):
         tap(PAD_CIRCLE)
         time.sleep(1.5)
-        if menu_hand(mcp, path) is None:
+        # The launch is confirmed by the RAM mode word leaving the title's
+        # value: a dropped circle keeps the title up and the word unchanged,
+        # while a screenshot cannot tell the post-launch movie apart from
+        # scrolling boot credits (measured 2026-12-20: both read hand None).
+        if mcp.read_mem16(MODE) != TITLE_MODE:
             return True
     log.write("menu never left on New Game\n")
     return False
@@ -125,7 +137,7 @@ def skip_credits(mcp: dsmcp.MCP, log, path: Path, seconds: float = 150.0) -> boo
     a minute-plus after launch on a cold boot, so the tap window is wide.
     """
     deadline = time.monotonic() + seconds
-    skips, _ = prologue(False)
+    skips = prologue(False)
     first = True
     while time.monotonic() < deadline:
         if first:
@@ -195,9 +207,27 @@ def log_state(mcp: dsmcp.MCP, log, tag: str) -> None:
 
 
 _HWND: int | None = None
+_MCP: dsmcp.MCP | None = None
+_ALT = itertools.count()
+# VK names (dsinput) -> MCP pad button names
+VK_TO_MCP = {"W": "Up", "S": "Down", "A": "Left", "D": "Right",
+             "L": "Circle", "RETURN": "Start"}
+
+
+def set_mcp(mcp: dsmcp.MCP) -> None:
+    global _MCP
+    _MCP = mcp
 
 
 def tap(key: str, hold_ms: int = HOLD_MS) -> None:
+    # Two injection paths, both session-flaky on their own (measured
+    # 2026-12-20: Qt taps registered pad-word flips yet never skipped the
+    # credits, while MCP pad presses skipped them in calibration): alternate
+    # per tap so a whole-session-dead path still lands on the other. The
+    # gates retry around the taps, so one void tap costs a retry, not a run.
+    if _MCP is not None and key in VK_TO_MCP and next(_ALT) % 2 == 0:
+        _MCP.press(VK_TO_MCP[key], max(2, round(hold_ms * 60 / 1000)))
+        return
     # Qt dispatches key events only to the ACTIVE window: re-assert activation
     # before every tap, or presses drop intermittently (measured 2026-12-18).
     global _HWND
@@ -361,7 +391,9 @@ def run(
     dsinput.offscreen(_HWND)
     mcp = dsmcp.MCP()
     mcp.initialize()
-    with (out / "log.txt").open("w", encoding="utf-8") as log:
+    set_mcp(mcp)
+    # Line-buffered: a killed run must still leave its timeline on disk.
+    with (out / "log.txt").open("w", encoding="utf-8", buffering=1) as log:
         log.write("connected via the MCP bus\n")
         if not pad_alive(mcp, log):
             log.write("pad injection dead; restart the DS session and rerun\n")

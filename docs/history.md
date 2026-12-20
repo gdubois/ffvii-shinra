@@ -103,6 +103,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 26 (2026-12-19): word census finds no episode-scoped RAM word; episode frames shift per run](#ffwd-session-26-2026-12-19-word-census-finds-no-episode-scoped-ram-word-episode-frames-shift-per-run)
 - [ffwd Session 27 (2026-12-19): the in-hook menu-span predicate lands; the model caught five shape bugs the suite had been hiding](#ffwd-session-27-2026-12-19-the-in-hook-menu-span-predicate-lands-the-model-caught-five-shape-bugs-the-suite-had-been-hiding)
 - [DuckStation harness (2026-12-19): pad taps were truncated by the immediate release; cold boot-to-battle in 111 s](#duckstation-harness-2026-12-19-pad-taps-were-truncated-by-the-immediate-release-cold-boot-to-battle-in-111-s)
+- [ffwd Session 28 (2026-12-20): the hook stall was a harness false positive; the DS A/B proves +4 amplification on hardware](#ffwd-session-28-2026-12-20-the-hook-stall-was-a-harness-false-positive-the-ds-ab-proves-4-amplification-on-hardware)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3002,3 +3003,16 @@ Verification: cold ctrl-arm run, menu 17.3 s, confirm 19.9 s, battle word on rou
 total 110.9 s, exit 0 (the pre-fix run stalled past 240 s with zero battles). The offscreen
 park (`activate=False`, user ruling 2026-12-19) held for the whole run. The patched arm
 (`--ffwd-amp --ffwd-amp-menu`) builds to `work/qa_ab_patch` so the Session 27 A/B door can run.
+
+## ffwd Session 28 (2026-12-20): the hook stall was a harness false positive; the DS A/B proves +4 amplification on hardware
+
+Full evidence in `docs/ffwd-re-findings.md` Session 28. Summary: the old title gate passed on the
+SCEA logo and the SONY panel and the launch check passed on the logo fade, so "stalled hook" runs
+had never launched New Game - the route replay watched credits roll while the hook sat idle. Gates
+redesigned on calibrated shots (sword fill-ratio, re-measured glove bands, static gate, RAM mode-word
+launch check); taps alternate MCP press and Qt per call after Qt taps proved session-flaky in the
+opposite direction from MCP presses. Back-to-back limit-class A/B on the same harness: control 517
+episode frames, clock slope delta 121; hook arm 445 frames, slope delta 492 - the designed +4
+amplifier measured on hardware, episode ~14% shorter in wall frames. Doors left: summon-class
+coverage per the never-shelve ruling; ship-shape decision riding on it. Checks: full suite 289
+passed, ruff + mypy clean.

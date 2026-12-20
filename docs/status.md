@@ -1,4 +1,14 @@
-# status - ffvii-shinra (current, 2026-12-19)
+# status - ffvii-shinra (current, 2026-12-20)
+
+**ffwd Session 28 (2026-12-20): the DS A/B landed - the hook amplifies the cutscene clock +4 on
+hardware and the episode ends ~14% shorter; the "hook stall" was a harness false positive.**
+Control arm: limit episode 517 frames, clock slope delta 121. Hook arm (scratch cave + menu-span
+predicate): 445 frames, slope delta 492 - ratio 4.07, the designed +4. The prologue false-positives
+(SCEA logo and SONY panel passed the old hand gate; the launch check passed on the logo fade) had
+meant every "stalled" run never launched New Game. Gates rebuilt on calibrated shots (sword
+fill-ratio, re-measured glove bands, static gate, RAM mode-word launch check) and taps now alternate
+MCP press / Qt per call. Evidence: findings Session 28. Doors: summon-class coverage per the
+never-shelve ruling; ship-shape decision riding on it.
 
 **Harness fix (2026-12-19, after Session 27): pad taps were truncated by the immediate release;
 cold boot-to-battle now 111 s on the ctrl arm.** `dsmcp.press` sent `release_button` right after

@@ -137,6 +137,18 @@ def build_argv(opts: LaunchOptions) -> list[str]:
     return argv
 
 
+def kill_stale() -> None:
+    """Kill leftover fork-DS instances before spawning a new one.
+
+    Two fork-DS processes make pad focus, screenshots and MCP reads target
+    different instances: measured 2026-12-20, zombies accumulated across
+    runs and every tap/read/shots landed on a different instance than the
+    one under test, producing phantom "stalls".
+    """
+    subprocess.run(["taskkill", "/IM", DS_EXE.name, "/F"],
+                   capture_output=True, check=False)
+
+
 def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
     """Spawn DuckStation and block until its GDB server is reachable.
 
@@ -157,6 +169,7 @@ def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
     problems = check_settings()
     if problems:
         raise ValueError("settings.ini gates fail:\n  " + "\n  ".join(problems))
+    kill_stale()
     proc = subprocess.Popen(build_argv(opts))
     deadline = time.monotonic() + opts.timeout
     while time.monotonic() < deadline:

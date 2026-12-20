@@ -4,29 +4,16 @@
 > investigation (feature #2, the L2+R2 ffwd hold; L1+R1 until the 2026-12-15 playtest ruling).** This document is the organized reference: the
 > verdict, the complete dead-end evidence map, the address/structure map, the harness constraints,
 > and the reproduction toolchain. It synthesizes; the raw chronological evidence lives in
-> `docs/ffwd-re-findings.md` (the live RE record, ~1900 lines), the phase log in `docs/history.md`,
+> `docs/ffwd-re-findings.md` (the live RE record, ~3000 lines), the phase log in `docs/history.md`,
 > and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
 > closed with hardware or static evidence.
 
-> **2026-12-18: a fresh session picks up at `## Next-session plan (2026-12-18)` at the bottom of
-> this file (after findings Session 22); read it before §3.**
-> **2026-12-19: Sessions 23-24 landed after that plan: the guard "clobber" was the MIPS I load
-> delay slot (model fixed, emulator-verified slope +4), and clock amplification is dead
-> end-to-end (steps 2 and 4 hang episode termination through both write mechanisms). A fresh
-> session picks up at `## Next-session plan (2026-12-19)` at the very bottom; read it before §3.**
-> **2026-12-19 (later same day): Session 25 retracted the Session-24 termination verdict - that
-> matrix read `0x80095DD4`, a word that never resets (Session 16 item 1); the episode end is the
-> command-menu word `0x800F3896`. With the right detector, amplification SHORTENS the episode
-> (+4: 358 frames vs 466 control; +2: 408), so "amplification is dead" is void - it is merely
-> partial, and the `st==2` guard window spans the whole battle. Session 26 then censused the
-> episode words and found no episode-scoped RAM word, and showed episode frame offsets shift
-> per run. A fresh session picks up at
-> `## Next-session plan (2026-12-19, after Session 26)` at the very bottom; the plan after
-> Sessions 23-24 keeps its pivot list but not its premise.**
-> **2026-12-19 latest: Sessions 25-27 landed - the termination verdict was retracted (amp shortens
-> the episode), the census closed the RAM-word route, and the predicate now lives in the cave hook
-> (`--ffwd-amp-menu`, model-verified). A fresh session picks up at
-> `## Next-session plan (2026-12-19, after Session 27)` at the very bottom; read it before §3.**
+> **2026-12-20 latest: Session 28 closed the stall door as a harness artifact (the prologue
+> false-positives never launched New Game) and landed the DS A/B: the hook arm amplifies the
+> cutscene clock +4 on hardware (slope delta 492 vs control 121) and the episode ends ~14%
+> shorter. A fresh session picks up at `## Next-session plan (2026-12-20, after Session 28)` at
+> the very bottom; read it before §3. The earlier pointers (2026-12-18/19) are superseded; their
+> plans remain below as history.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -844,3 +831,20 @@ Hardware proof is the only open door, in order:
    episode arming the amp): raise SPAN_THRESHOLD or add a second qualifier word from the
    `tools/qa/probe_epscope.lua` census. Do NOT reopen the RAM-word route (closed Session 26).
 4. Record results as findings Session 28 and refresh the banner at the top of this file.
+
+## Next-session plan (2026-12-20, after Session 28)
+
+1. **Summon-class coverage (never-shelve ruling).** `tools/qa/dssummon.py` drives
+   walk-to-battle, summon cast and clock trace, but its `load_save` loop treats
+   `menu_hand is None` as "left the title", which also fires on the save-slot screen
+   (static and dark: no sword blade, no glove). Gate the slot-screen departure on the
+   mode word or the slot-panel pixels before walking, then run the summon trace on
+   both arms (control vs hook) and record slope and wall frames for the summon class.
+2. **Ship-shape decision.** The scratch cave shape is the one A/B-proven today; the
+   `--ffwd-amp-menu` predicate build is the ship candidate (episode-scoped arming).
+   Re-run the A/B on the predicate build; if it matches the scratch slope (delta ~4x,
+   episode shorter), wire it into the release build behind the ffwd-skip chord and run
+   the full safety suite (mid-episode restore, user playtest) before anything ships.
+3. Do NOT re-verify the prologue flow: the gates are calibrated on `work/calib/` shots
+   and pinned by tests. If a new screen class false-positives, add its measured
+   band/ratio to `dsscreen` with a synthetic test, per the 2026-12-20 pattern.

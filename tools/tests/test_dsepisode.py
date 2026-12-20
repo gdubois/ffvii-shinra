@@ -8,6 +8,8 @@ Lua source instead of duplicating literals.
 import os
 import re
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "qa"))
 
@@ -65,17 +67,67 @@ def test_menu_offsets_match_probe_frames():
 
 def test_prologue_shape():
     # two Starts skip the credits (the skip input locks after the first);
-    # run() then waits on the menu word before the up/confirm pair, which
-    # moves the hand off Continue onto New Game and circle confirms it
-    skips_f, conf_f = dsepisode.prologue(False)
-    skips_m, conf_m = dsepisode.prologue(True)
-    assert [k for _, k in skips_f] == [dsepisode.PAD_START] * 2
-    assert skips_m == []  # from the title menu there is no credits to skip
-    assert conf_f == conf_m  # same hand move + confirm either way
-    full = [k for _, k in skips_f + conf_f]
-    assert full.count(dsepisode.PAD_CIRCLE) == 1  # New Game confirm
-    assert full.count(dsepisode.PAD_UP) == 1
-    assert dsepisode.PAD_DOWN not in full
+    # from the title menu there is no credits to skip. The New Game hand
+    # move + confirm are probe-verified in confirm_new_game, not a table.
+    assert [k for _, k in dsepisode.prologue(False)] == [dsepisode.PAD_START] * 2
+    assert dsepisode.prologue(True) == []
+
+def test_menu_hand_static_gate(monkeypatch, tmp_path):
+    # scrolling credits false-positive the hand bands and the gray SONY panel
+    # false-positives hand+static; the static and sword gates must each
+    # return None on their class and pass only the real title menu
+    monkeypatch.setattr(dsepisode, "time", _FakeTime())
+    gates = {"moves": True, "sword": True}
+    monkeypatch.setattr(dsepisode.dsscreen, "frames_differ",
+                        lambda a, b: gates["moves"])
+    monkeypatch.setattr(dsepisode.dsscreen, "menu_sword", lambda p: gates["sword"])
+    monkeypatch.setattr(dsepisode.dsscreen, "hand", lambda p: "new")
+    p = tmp_path / "probe.png"
+    bus = SimpleNamespace(shot=lambda path: None)
+    assert dsepisode.menu_hand(bus, p) is None  # scrolling: not the menu
+    gates["moves"] = False
+    gates["sword"] = False
+    assert dsepisode.menu_hand(bus, p) is None  # static but no blade: logo
+    gates["sword"] = True
+    assert dsepisode.menu_hand(bus, p) == "new"  # static + blade: the menu
+
+
+def test_tap_alternates_injection_paths(monkeypatch):
+    # both injection paths are session-flaky alone; alternating per tap means
+    # a whole-session-dead path still lands on the other
+    presses: list[tuple[str, int]] = []
+    qt: list[object] = []
+    monkeypatch.setattr(dsepisode, "_ALT", iter([0, 1, 0]))
+    monkeypatch.setattr(dsepisode, "_MCP",
+                        SimpleNamespace(press=lambda b, f: presses.append((b, f))))
+    monkeypatch.setattr(dsepisode, "_HWND", 1)
+    monkeypatch.setattr(dsepisode.dsinput, "foreground", lambda h: None)
+    monkeypatch.setattr(dsepisode.dsinput, "press", lambda vk, ms: qt.append(vk))
+    for _ in range(3):
+        dsepisode.tap(dsepisode.PAD_START)
+    frames = max(2, round(dsepisode.HOLD_MS * 60 / 1000))
+    assert presses == [("Start", frames), ("Start", frames)]
+    assert len(qt) == 1
+    # keys with no MCP pad equivalent (TAB: the speed hotkey) stay on Qt
+    monkeypatch.setattr(dsepisode, "_ALT", iter([0]))
+    dsepisode.tap("TAB")
+    assert len(qt) == 2
+
+
+def test_confirm_new_game_verifies_before_launch(monkeypatch):
+    # the hand must be verified on New Game before CIRCLE is tapped, and the
+    # launch confirmed by the RAM mode word leaving the title's value: a
+    # dropped circle retry, a landed launch reported once
+    taps: list[str] = []
+    hands = iter(["continue", "new"])
+    modes = iter([dsepisode.TITLE_MODE, 0x0000])
+    monkeypatch.setattr(dsepisode, "tap", lambda key, hold_ms=0: taps.append(key))
+    monkeypatch.setattr(dsepisode, "menu_hand", lambda mcp, path: next(hands))
+    mcp = SimpleNamespace(read_mem16=lambda addr: next(modes))
+    monkeypatch.setattr(dsepisode, "time", _FakeTime())
+    assert dsepisode.confirm_new_game(mcp, _Log(), Path("p.png"))
+    assert taps == [dsepisode.PAD_UP, dsepisode.PAD_CIRCLE, dsepisode.PAD_CIRCLE]
+
 
 class _Log:
     def __init__(self) -> None:
