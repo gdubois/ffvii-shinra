@@ -99,6 +99,18 @@ class _FakeTime:
     def sleep(self, s: float) -> None:
         self.now += s
 
+class _WordBus:
+    """Bus stand-in: yields queued pad words, then reads dead (0x0000)."""
+
+    def __init__(self, words) -> None:
+        self.words = words
+
+    def read_mem(self, addr: int, size: int) -> bytes:
+        try:
+            return next(self.words)
+        except StopIteration:
+            return b"\x00\x00"
+
 
 def test_pad_alive_gate_gives_up_for_dead_pad(monkeypatch):
     # a dead-pad session must keep retrying until the deadline and then give
@@ -106,11 +118,8 @@ def test_pad_alive_gate_gives_up_for_dead_pad(monkeypatch):
     # the first read (a merely-booting pad reads 0x0 for a while)
     monkeypatch.setattr(dsepisode, "time", _FakeTime())
     monkeypatch.setattr(dsepisode.dsinput, "_send", lambda vk, down: None)
-    monkeypatch.setattr(
-        dsepisode.dsgdb, "read_mem", lambda rsp, addr, n: b"\x00\x00"
-    )
     log = _Log()
-    assert dsepisode.pad_alive(None, log, seconds=3.0) is False
+    assert dsepisode.pad_alive(_WordBus(iter([])), log, seconds=3.0) is False
     # more than one probe: the gate must outlast a pad that is still booting
     assert sum("pad probe" in ln for ln in log.lines) >= 2
 
@@ -121,10 +130,7 @@ def test_pad_alive_gate_passes_when_word_goes_live(monkeypatch):
     monkeypatch.setattr(dsepisode, "time", _FakeTime())
     monkeypatch.setattr(dsepisode.dsinput, "_send", lambda vk, down: None)
     words = iter([b"\x00\x00", b"\x00\x00", b"\x00\x40"])
-    monkeypatch.setattr(
-        dsepisode.dsgdb, "read_mem", lambda rsp, addr, n: next(words)
-    )
-    assert dsepisode.pad_alive(None, _Log()) is True
+    assert dsepisode.pad_alive(_WordBus(words), _Log()) is True
 
 
 def test_ff_taps_only_on_state_change(monkeypatch):

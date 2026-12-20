@@ -151,11 +151,13 @@ class RSP:
                 continue
 
     def sync(self, timeout: float = 3.0) -> str | None:
-        """Interrupt anything running and return the stop reason packet."""
-        self._sock.sendall(b"\x03")
-        self._buf.clear()
-        self.send(b"?")
-        return self.recv(timeout)
+        """No-op: the fork's stub handler dies on any control packet.
+
+        Measured 2026-12-19: ``\\x03``, ``?`` and ``c`` each silence the
+        stub for the rest of the connection; only ``m`` packets are
+        answered. Interrupting syncs are gone from the DS harness.
+        """
+        return None
 
     def command(self, payload: bytes, timeout: float = 5.0) -> str | None:
         self.send(payload)
@@ -192,6 +194,18 @@ def read_mem(rsp: RSP, addr: int, size: int) -> bytes:
 
 def read_mem16(rsp: RSP, addr: int) -> int:
     return int.from_bytes(read_mem(rsp, addr, 2), "little")
+
+
+def wait_responsive(rsp: RSP, addr: int, timeout: float = 120.0) -> bool:
+    """Poll a word until the stub acks; early in boot it swallows packets."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            read_mem(rsp, addr, 4)
+            return True
+        except ConnectionError:
+            time.sleep(2.0)
+    return False
 
 
 def write_mem(rsp: RSP, addr: int, data: bytes) -> None:

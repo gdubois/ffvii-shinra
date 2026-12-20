@@ -22,20 +22,15 @@ from pathlib import Path
 
 import dsgdb
 import dsinput
-import dsscreen
+import dsmcp
 
-SHOT_DIR = Path(dsscreen.SHOT_DIR)
 CLK = 0x80051568  # the cutscene clock word the episode advances per frame
 
 
-def _shot(tag: Path) -> Path:
-    dsinput.foreground(dsinput.find_hwnd())
-    dsinput.press(dsinput.VK["F10"], 80)
-    time.sleep(1.0)
-    newest = max(SHOT_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime)
-    dst = tag.with_suffix(".png")
-    dst.write_bytes(newest.read_bytes())
-    return dst
+def _shot(mcp: dsmcp.MCP, tag: Path) -> Path:
+    # F10 is a window capture and renders black while the window is parked
+    # offscreen (measured 2026-12-19); the MCP screenshot renders internally.
+    return mcp.shot(tag)
 
 
 def _diff(a: Path, b: Path) -> float:
@@ -60,14 +55,16 @@ def main() -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     dsinput.offscreen(dsinput.find_hwnd())
     rsp = dsgdb.connect(a.port)
+    mcp = dsmcp.MCP()
     # F1 loads the selected save-state slot; dsepisode's F2 saved slot 0.
     dsinput.foreground(dsinput.find_hwnd())
     dsinput.press(dsinput.VK["F1"], 80)
+    dsinput.offscreen(dsinput.find_hwnd())
     time.sleep(3.0)
-    a0 = _shot(a.out / "f0")
+    a0 = _shot(mcp, a.out / "f0")
     c0 = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
     time.sleep(a.seconds)
-    a1 = _shot(a.out / "f1")
+    a1 = _shot(mcp, a.out / "f1")
     c1 = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
     rsp.close()
     frames = _diff(a0, a1)

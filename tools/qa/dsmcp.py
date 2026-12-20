@@ -92,12 +92,22 @@ class MCP:
         time.sleep(frames / 60.0 + 0.05)
         self.call("release_button", button=button)
 
+    def read_mem(self, addr: int, size: int) -> bytes:
+        data = self.call("read_memory", address=f"0x{addr:08X}", size=size)["data"]
+        return bytes.fromhex(data)
+
     def read_mem16(self, addr: int) -> int:
-        data = self.call("read_memory", address=f"0x{addr:08X}", size=2)["data"]
-        return int.from_bytes(bytes.fromhex(data), "little")
+        return int.from_bytes(self.read_mem(addr, 2), "little")
+
+    def write_mem(self, addr: int, data: bytes) -> None:
+        self.call("write_memory", address=f"0x{addr:08X}", data=data.hex())
+
+    def close(self) -> None:
+        """The HTTP bus is stateless; present for caller symmetry."""
 
     def shot(self, path: Path) -> Path:
-        self.call("take_screenshot", path=str(path))
+        # the MCP server rejects relative screenshot paths
+        self.call("take_screenshot", path=str(path.resolve()))
         return path
 
     def set_speed(self, speed: float) -> None:

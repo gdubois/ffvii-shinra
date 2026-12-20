@@ -24,8 +24,8 @@ import argparse
 import time
 from pathlib import Path
 
-import dsgdb
 import dsinput
+import dsmcp
 import dsscreen
 
 # DuckStation keyboard bindings (settings.ini [Pad1]): Up = W, Circle = L,
@@ -65,14 +65,18 @@ def prologue(from_menu: bool) -> tuple[list[tuple[int, str]], list[tuple[int, st
     return skips, conf
 
 
-def menu_hand() -> str | None:
-    """The title-menu entry the hand points at, via a fresh screenshot."""
-    tap("F10")
-    time.sleep(1.0)
-    return dsscreen.hand(dsscreen.newest_shot())
+def menu_hand(mcp: dsmcp.MCP, path: Path) -> str | None:
+    """The title-menu entry the hand points at, via a fresh MCP screenshot.
+
+    F10 is a window capture: black while the window is parked offscreen
+    (measured 2026-12-19), so the probes go through the MCP screenshot,
+    which renders internally.
+    """
+    mcp.shot(path)
+    return dsscreen.hand(path)
 
 
-def confirm_new_game(log) -> bool:
+def confirm_new_game(mcp: dsmcp.MCP, log, path: Path) -> bool:
     """Move the hand to New Game and launch, verifying each tap landed.
 
     Injected taps drop intermittently (measured 2026-12-18: a whole ep7 run
@@ -88,7 +92,7 @@ def confirm_new_game(log) -> bool:
         else:
             tap(PAD_UP)
             time.sleep(0.8)
-        if menu_hand() == "new":
+        if menu_hand(mcp, path) == "new":
             break
     else:
         log.write("cursor never moved to New Game\n")
@@ -96,25 +100,23 @@ def confirm_new_game(log) -> bool:
     for i in range(5):
         tap(PAD_CIRCLE)
         time.sleep(1.5)
-        if menu_hand() is None:
+        if menu_hand(mcp, path) is None:
             return True
     log.write("menu never left on New Game\n")
     return False
 
 
-def menu_on_screen() -> bool:
+def menu_on_screen(mcp: dsmcp.MCP, path: Path) -> bool:
     """True when the title menu is up: the hand glyph is only drawn there.
 
     The RAM menu word is not a reliable gate (0x800F3896 reads 0 on the menu
     despite the menu being visibly up, measured 2026-12-18), so the screenshot
     hand probe of dsscreen is the authority.
     """
-    tap("F10")
-    time.sleep(1.0)
-    return dsscreen.hand(dsscreen.newest_shot()) is not None
+    return menu_hand(mcp, path) is not None
 
 
-def skip_credits(rsp: dsgdb.RSP, log, seconds: float = 150.0) -> bool:
+def skip_credits(mcp: dsmcp.MCP, log, path: Path, seconds: float = 150.0) -> bool:
     """Tap Start every ~2.5 s until the title menu is on screen.
 
     A fixed pair of Starts at +3.5/+5.5 s misses the window entirely when the
@@ -134,9 +136,9 @@ def skip_credits(rsp: dsgdb.RSP, log, seconds: float = 150.0) -> bool:
         else:
             tap(PAD_START)
             time.sleep(1.5)
-        if menu_on_screen():
+        if menu_on_screen(mcp, path):
             return True
-    return menu_on_screen()
+    return menu_on_screen(mcp, path)
 
 
 ROUTE = Path(__file__).resolve().parent.parent / "routes" / "disc1-opening-battle.txt"
@@ -154,7 +156,7 @@ def route_steps() -> list[tuple[int, str]]:
     return steps
 
 
-def replay_route(rsp: dsgdb.RSP, log, deadline: float) -> bool:
+def replay_route(mcp: dsmcp.MCP, log, deadline: float) -> bool:
     """Cycle the opening-battle route until the battle mode word flips.
 
     The route (walk-up + circle cadence) was authored for the PCSX harness from
@@ -171,24 +173,24 @@ def replay_route(rsp: dsgdb.RSP, log, deadline: float) -> bool:
         now = time.monotonic()
         if now - tick >= 2.0:
             tick = now
-            log_state(rsp, log, "route")
-        if dsgdb.read_mem16(rsp, MODE) == 2:
+            log_state(mcp, log, "route")
+        if mcp.read_mem16(MODE) == 2:
             return True
         for ms, key in steps:
             if ms > 0:
                 time.sleep(ms / 1000.0)
             if key != "-":
                 tap(ROUTE_KEYS.get(key, key), ms if ms > 80 else HOLD_MS)
-            if dsgdb.read_mem16(rsp, MODE) == 2:
+            if mcp.read_mem16(MODE) == 2:
                 return True
     return False
 
 
-def log_state(rsp: dsgdb.RSP, log, tag: str) -> None:
+def log_state(mcp: dsmcp.MCP, log, tag: str) -> None:
     log.write(
         f"{tag} t={time.monotonic():.1f} "
-        f"mode={dsgdb.read_mem16(rsp, MODE):04X} "
-        f"menu={dsgdb.read_mem16(rsp, MENU):04X}\n"
+        f"mode={mcp.read_mem16(MODE):04X} "
+        f"menu={mcp.read_mem16(MENU):04X}\n"
     )
 
 
@@ -206,7 +208,7 @@ def tap(key: str, hold_ms: int = HOLD_MS) -> None:
 
 
 def wait_for(
-    rsp: dsgdb.RSP,
+    mcp: dsmcp.MCP,
     addr: int,
     want: int,
     seconds: float,
@@ -220,25 +222,25 @@ def wait_for(
     deadline = time.monotonic() + seconds
     ticks = 0
     while time.monotonic() < deadline:
-        if dsgdb.read_mem16(rsp, addr) == want:
+        if mcp.read_mem16(addr) == want:
             return time.monotonic()
         ticks += 1
         if log is not None and ticks % 4 == 0:
-            log_state(rsp, log, "poll")
+            log_state(mcp, log, "poll")
         time.sleep(0.25)
     return None
 
 
-def poke_bars(rsp: dsgdb.RSP) -> None:
+def poke_bars(mcp: dsmcp.MCP) -> None:
     for p in PARTY:
-        dsgdb.write_mem(rsp, p + BAR_OFF, b"\xff")
+        mcp.write_mem(p + BAR_OFF, b"\xff")
 
 
-def open_menu(rsp: dsgdb.RSP, seconds: float) -> float | None:
+def open_menu(mcp: dsmcp.MCP, seconds: float) -> float | None:
     """Mash circle until the command menu opens; return the open time."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if dsgdb.read_mem16(rsp, MENU) == 1:
+        if mcp.read_mem16(MENU) == 1:
             return time.monotonic()
         tap(PAD_CIRCLE)
         time.sleep(0.4)
@@ -258,7 +260,7 @@ def menu_recipe(opened: float, log) -> None:
         log.write(f"confirm {i + 1} t={time.monotonic():.1f}\n")
 
 
-def sample_clock(rsp: dsgdb.RSP, seconds: float, log) -> list[int]:
+def sample_clock(mcp: dsmcp.MCP, seconds: float, log) -> list[int]:
     """Poll the cutscene clock at 2 Hz and log each per-interval delta.
 
     A gdb write watchpoint on the clock word never stops under DuckStation's
@@ -267,11 +269,11 @@ def sample_clock(rsp: dsgdb.RSP, seconds: float, log) -> list[int]:
     polling the word instead of arming a watchpoint.
     """
     deltas: list[int] = []
-    prev = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
+    prev = int.from_bytes(mcp.read_mem(CLK, 4), "little")
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         time.sleep(0.5)
-        cur = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
+        cur = int.from_bytes(mcp.read_mem(CLK, 4), "little")
         deltas.append(cur - prev)
         prev = cur
     log.write(f"clock samples={len(deltas)} total={sum(deltas)}\n")
@@ -283,7 +285,7 @@ def sleep_for(target: float) -> None:
         time.sleep(0.02)
 
 
-def pad_alive(rsp: dsgdb.RSP, log, key: str = PAD_UP, seconds: float = 90.0) -> bool:
+def pad_alive(mcp: dsmcp.MCP, log, key: str = PAD_UP, seconds: float = 90.0) -> bool:
     """Hold a mapped pad key and check the game's pad word for the bit.
 
     DuckStation pad injection is flaky per session, not per tap: a session
@@ -310,7 +312,7 @@ def pad_alive(rsp: dsgdb.RSP, log, key: str = PAD_UP, seconds: float = 90.0) -> 
         time.sleep(0.4)
         dsinput._send(dsinput.VK[key], False)
         time.sleep(0.3)
-        word = int.from_bytes(dsgdb.read_mem(rsp, PAD_WORD, 2), "little")
+        word = int.from_bytes(mcp.read_mem(PAD_WORD, 2), "little")
         log.write(f"pad probe {i}: word={word:04X}\n")
         if word:
             return True
@@ -343,7 +345,6 @@ def ff(on: bool, log=None) -> None:
 
 
 def run(
-    port: int,
     out: Path,
     seconds: float,
     from_menu: bool,
@@ -354,34 +355,32 @@ def run(
     no_ff: bool = False,
 ) -> list[int]:
     out.mkdir(parents=True, exist_ok=True)
+    probe = out / "probe.png"
     global _HWND
     _HWND = dsinput.find_hwnd()
     dsinput.offscreen(_HWND)
-    rsp = dsgdb.connect(port)
+    mcp = dsmcp.MCP()
+    mcp.initialize()
     with (out / "log.txt").open("w", encoding="utf-8") as log:
-        rsp.sync()
-        log.write(f"connected addr={CLK:08X}\n")
-        if not pad_alive(rsp, log):
+        log.write("connected via the MCP bus\n")
+        if not pad_alive(mcp, log):
             log.write("pad injection dead; restart the DS session and rerun\n")
             tap("F10")
-            rsp.close()
             return []
         if in_battle:
             # a save state dropped us straight into a running battle (the
             # limit-available capture lands mid-battle with the command menu
             # up): no credits, no title menu, no route walk
             log.write("resuming in battle from a save state\n")
-            if wait_for(rsp, MODE, 2, 20.0, log) is None:
+            if wait_for(mcp, MODE, 2, 20.0, log) is None:
                 log.write("battle mode word never read 2; abort\n")
                 tap("F10")
-                rsp.close()
                 return []
             # a cold-boot battle may land with the menu still closed; open_menu
             # returns at once when it is already up, so gate on it either way
-            if open_menu(rsp, 20.0) is None:
+            if open_menu(mcp, 20.0) is None:
                 log.write("command menu never opened in battle; abort\n")
                 tap("F10")
-                rsp.close()
                 return []
             # the state's hand position is unknown: walk to the menu top
             # (no wrap) so the recipe's down cadence lands on LIMIT anywhere
@@ -391,15 +390,13 @@ def run(
         elif past_menu:
             log.write("resuming past the title menu\n")
         else:
-            if not from_menu and not skip_credits(rsp, log):
+            if not from_menu and not skip_credits(mcp, log, probe):
                 log.write("title menu never came up; abort\n")
                 tap("F10")
-                rsp.close()
                 return []
             log.write(f"menu ready t={time.monotonic():.1f}\n")
-            if not confirm_new_game(log):
+            if not confirm_new_game(mcp, log, probe):
                 tap("F10")
-                rsp.close()
                 return []
         log.write(f"prologue done t={time.monotonic():.1f}\n")
         tap("F10")
@@ -414,24 +411,22 @@ def run(
             deadline = time.monotonic() + 900.0
             if not no_ff:
                 ff(True, log)
-            if not replay_route(rsp, log, deadline):
+            if not replay_route(mcp, log, deadline):
                 ff(False, log)
                 log.write("battle never started; abort\n")
                 tap("F10")
-                rsp.close()
                 return []
             # normal speed from here: the battle recipe is frame-timed
             ff(False, log)
             log.write(f"battle started t={time.monotonic():.1f}\n")
             tap("F10")
-            menu_opened = open_menu(rsp, 60.0)
+            menu_opened = open_menu(mcp, 60.0)
             if menu_opened is None:
                 log.write("menu never opened; abort\n")
-                rsp.close()
                 return []
             opened = menu_opened
             log.write(f"menu open t={opened:.1f}\n")
-        poke_bars(rsp)
+        poke_bars(mcp)
         log.write("bars poked\n")
         menu_recipe(opened, log)
         confirmed = time.monotonic()
@@ -441,29 +436,27 @@ def run(
         # Skip the confirm flash before polling, then log the length in frames
         # so control and lever arms compare on one number per run.
         time.sleep(0.5)
-        ep_end = wait_for(rsp, MENU, 1, seconds, log)
+        ep_end = wait_for(mcp, MENU, 1, seconds, log)
         if ep_end is None:
             log.write("episode never ended inside the watch window\n")
         else:
             log.write(f"episode end frames={round((ep_end - confirmed) * FPS)}\n")
-        pcs = sample_clock(rsp, seconds, log)
+        pcs = sample_clock(mcp, seconds, log)
         log.write(f"watch done t={time.monotonic():.1f} samples={len(pcs)}\n")
         sleep_for(confirmed + save_frames / FPS)
         tap("F2")
         log.write(f"state saved t={time.monotonic():.1f}\n")
         tap("F10")
         sleep_for(confirmed + window_frames / FPS)
-        c0 = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
+        c0 = int.from_bytes(mcp.read_mem(CLK, 4), "little")
         time.sleep(2.0)
-        c1 = int.from_bytes(dsgdb.read_mem(rsp, CLK, 4), "little")
+        c1 = int.from_bytes(mcp.read_mem(CLK, 4), "little")
         log.write(f"slope c0={c0:08X} c1={c1:08X} delta={c1 - c0}\n")
-    rsp.close()
     return pcs
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--port", type=int, default=2345)
     ap.add_argument("--seconds", type=float, default=75.0)
     ap.add_argument("--save-frames", type=float, default=1500.0)
     ap.add_argument("--window-frames", type=float, default=4000.0)
@@ -492,7 +485,6 @@ def main() -> int:
     )
     a = ap.parse_args()
     run(
-        a.port,
         a.out,
         a.seconds,
         a.from_menu,

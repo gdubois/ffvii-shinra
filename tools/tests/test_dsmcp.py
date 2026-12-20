@@ -49,12 +49,26 @@ def test_frames_for_matches_route_notation():
     assert dsmcp.frames_for(4000) == 240
 
 
-def test_read_mem16_is_little_endian_halfword():
+def test_read_mem_parses_hex_response():
     mcp = mock.Mock()
     mcp.call.return_value = {"data": "0200"}
-    assert dsmcp.MCP.read_mem16(mcp, dsmcp.BATTLE_WORD) == 2
+    assert dsmcp.MCP.read_mem(mcp, dsmcp.BATTLE_WORD, 2) == b"\x02\x00"
     mcp.call.assert_called_once_with(
         "read_memory", address=f"0x{dsmcp.BATTLE_WORD:08X}", size=2)
+
+
+def test_read_mem16_is_little_endian_halfword():
+    mcp = mock.Mock()
+    mcp.read_mem.return_value = b"\x02\x00"
+    assert dsmcp.MCP.read_mem16(mcp, dsmcp.BATTLE_WORD) == 2
+    mcp.read_mem.assert_called_once_with(dsmcp.BATTLE_WORD, 2)
+
+
+def test_write_mem_sends_lowercase_hex():
+    mcp = mock.Mock()
+    dsmcp.MCP.write_mem(mcp, 0x8009C747, b"\xff")
+    mcp.call.assert_called_once_with(
+        "write_memory", address="0x8009C747", data="ff")
 
 
 def test_route_cycles_until_battle_word():

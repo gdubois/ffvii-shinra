@@ -1,9 +1,12 @@
 """dsscreen.py - read DuckStation screenshots back as game state.
 
-DuckStation saves F10 screenshots to its own folder (Documents/DuckStation/screenshots);
-the PNG is the whole window (black margins around the game frame, and the frame moves
-with the window), so every probe first locates the game frame - the bounding box of
-non-black content - and then measures inside it with frame-relative crops.
+DuckStation saves F10 screenshots next to the executable; the QA fork is
+portable, so that is tools/duckstation-mcp/screenshots (measured 2026-12-19:
+the Documents folder only holds pre-fork shots and goes stale silently).
+The PNG is the whole window (black margins around the game frame, and the
+frame moves with the window), so every probe first locates the game frame -
+the bounding box of non-black content - and then measures inside it with
+frame-relative crops.
 
     python dsscreen.py hand     # title menu: which entry the hand points at
     python dsscreen.py scene    # coarse scene class (menu/slot/dark/other)
@@ -17,7 +20,11 @@ import sys
 
 from PIL import Image
 
-SHOT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "DuckStation", "screenshots")
+SHOT_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "duckstation-mcp",
+    "screenshots",
+)
 
 # Title menu, frame-relative: the hand sprite sits left of its entry's label.
 # Bands are (x0, y0, x1, y1) as fractions of the game frame; measured on the
