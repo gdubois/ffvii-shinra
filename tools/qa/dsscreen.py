@@ -189,12 +189,61 @@ def scene(path, box=None):
         if black * 5 > low.size[0] * low.size[1] * 4:
             return "slot"
     fill = _crop_rgb(path, box, SLOT_FILL)
-    panel = sum(1 for r, g, b in fill.getdata() if b > 120 and r < 80 and g < 70)
-    if panel * 5 > fill.size[0] * fill.size[1] * 3:
+    # The full screen's panel gradient is deep blue (panel-blue fraction
+    # only 0.26), so use blue-dominance, gated on the top bar's white
+    # text: a blue field interior (spawn, 0.88) has none.
+    blue_fill = sum(1 for r, g, b in fill.getdata()
+                    if b > 60 and b - r > 40 and b - g > 40)
+    if white > 10 and blue_fill * 10 > fill.size[0] * fill.size[1] * 3:
         return "slot"
     if dark * 4 > total:
         return "dark"
     return "other"
+
+
+def slot_kind(path, box=None):
+    """'mini' (small centred slot box) or 'full' (party-portrait screen).
+
+    Both classify as scene 'slot'; the full screen fills SLOT_FILL with
+    panel blue, the mini screen leaves it black. The full screen always
+    starts on File 01 regardless of the mini selection (measured
+    2026-12-20), so a slot > 1 needs DOWN navigation on both screens.
+    """
+    box = box or frame_box(path)
+    if box is None:
+        return "mini"
+    fill = _crop_rgb(path, box, SLOT_FILL)
+    blue_fill = sum(1 for r, g, b in fill.getdata()
+                    if b > 60 and b - r > 40 and b - g > 40)
+    return "full" if blue_fill * 10 > fill.size[0] * fill.size[1] * 3 else "mini"
+
+
+# Save-slot hand position, fractions of the raw window shot (verified on
+# 2026-12-20 shots): the glove sprite bobs, so whole-frame differ fires on
+# idle animation; position is read directly instead. Mini: the selected
+# row's text is bright white, the other dim gray. Full: the glove sits at
+# the far left edge (x .01-.06), one band per File row.
+SLOT_TEXT = {"mini": [(0.44, 0.455, 0.53, 0.490), (0.44, 0.505, 0.53, 0.540)]}
+SLOT_GLOVE_BANDS = [(0.24, 0.38), (0.47, 0.62), (0.70, 0.85)]
+
+
+def glove_row(path, kind: str) -> int:
+    """1-based slot row the hand points at on a save-slot screen."""
+    im = Image.open(path).convert("L")
+    w, h = im.size
+    if kind == "mini":
+        means = []
+        for x0, y0, x1, y1 in SLOT_TEXT["mini"]:
+            crop = im.crop((int(w * x0), int(h * y0), int(w * x1), int(h * y1)))
+            px = list(crop.getdata())
+            means.append(sum(px) / len(px))
+        return 1 if means[0] > means[1] else 2
+    strip = im.crop((int(w * 0.01), 0, int(w * 0.06), h))
+    counts = [
+        sum(1 for p in list(strip.crop((0, int(h * lo), strip.width, int(h * hi))).getdata()) if p > 150)
+        for lo, hi in SLOT_GLOVE_BANDS
+    ]
+    return counts.index(max(counts)) + 1
 
 
 def main(argv):

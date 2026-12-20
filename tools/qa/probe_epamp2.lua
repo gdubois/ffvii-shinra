@@ -1,5 +1,5 @@
 -- probe_epamp2.lua: in-run A/B for the ffwd hook on a self-captured mid-episode
--- state. Chord L2+R2 (RAW_CHORD 0x0300) off for f<600, held f600..1399, off
+-- state. Chord L2 (RAW_CHORD 0x0300) off for f<600, held f600..1399, off
 -- after: the clock slope 0x80051568 within ONE run separates hook-inert from
 -- hook-amplifying without a second build. Logs the beat word 0x80095DD4, the
 -- episode-mode halfword 0x8009C560 and the decoded pad word 0x80062D78 every
@@ -20,10 +20,8 @@ local STATE, EP, CLK, PADW = 0x80095DD4, 0x8009C560, 0x80051568, 0x80062D78
 L.on_frame(function(f)
   if f == 600 then
     pad.setOverride(B.L2)
-    pad.setOverride(B.R2)
   elseif f == 1400 then
     pad.clearOverride(B.L2)
-    pad.clearOverride(B.R2)
   end
   if f <= 2000 and f % 10 == 0 then
     L.log(string.format("A f%d st=%04X ep=%04X pad=%08X clk=%08X",

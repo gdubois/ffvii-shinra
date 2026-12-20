@@ -263,8 +263,9 @@ and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<fi
   different QA contract), or the DuckStation user-playtest door. Findings Session 17.
   (3) Wrong chord: **fixed in code - L1+R1 is the native hold-to-escape chord in battle**
   (the playtest's "leaves battle" is that native binding, not a hook artifact) and Triangle is the
-  in-battle character switch; the hook now reads **L2+R2** (`tools/ffwd_skip.py` `RAW_CHORD
-  0x0300`), unassigned in both field and battle per the PS1 control table. Disc stems and the QA
+  in-battle character switch; the hook now reads **L2 alone** (`tools/ffwd_skip.py` `RAW_CHORD
+  0x0001`, simplified 2026-12-20 from L2+R2: L2 is N/A in battle and menu per the official
+  manual, while R2 toggles the target cursor). Disc stems and the QA
   recipes moved with it; rebuilt 2026-12-15 with gates green (verify_kernel 1680/1680 x3,
   verify_final ALL VERIFIED, field-text ok). The chord segment left with the hook: on
   2026-12-15 the stem lost "+ L2+R2 accel" and both sets rebuilt hook-free on the v1.6.2
@@ -325,7 +326,7 @@ and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<fi
   (`work/qa_hook4_epdump/ram_dump.bin`): the gate is a resident, per-frame, in-episode call site
   (episode-mode halfword `0x8009C560` reads 2), so the v2 hook - test build only, the shipped
   sets stay hook-free - replaces its prologue pair with `j CAVE` + nop, and the cave adds K=2 to
-  the cutscene clock `0x80051568` per gate tick while L2+R2 is held and the beat state `0x80095DD4`
+  the cutscene clock `0x80051568` per gate tick while L2 is held and the beat state `0x80095DD4`
   reads 2: the CLOCKAMP lever session 10 validated by direct poke. The census then caught two
   defects in the old selection: the cave head `0x800D152C` is live code (two `jal 0x800D1530`
   target run+4), and `gate_caves` validated spans with `endian="big"` while these file images
@@ -351,7 +352,7 @@ and it runs as the AGENTS.md boot-QA command plus `--state-in work/qa_states/<fi
   only hooktest10/16 carry the current 64-byte replay-first plan; match disc bytes to the module
   before trusting a run). Playtest set built: `work/duckqa_ffwd` (3 discs, "+ ffwd-skip test"
   stem), hook bytes verified in all three (site `j 0x800F1E78` + nop, cave == `assemble_cave()`).
-  The ship-target proof is the DuckStation playtest: limit break and summon, L2+R2 held vs not;
+  The ship-target proof is the DuckStation playtest: limit break and summon, L2 held vs not;
   the hook stays out of the ship pipeline until that verdict. Checks before these doc edits:
   pytest 221 passed (tools + psxkit), ruff clean, mypy tools clean.
 - **2026-12-17 (Session 13): per-build capture confirms the hook survives restore; the legit

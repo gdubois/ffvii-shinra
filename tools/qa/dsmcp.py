@@ -28,8 +28,11 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:2346/mcp"
 BATTLE_WORD = 0x80095DD4  # scene state word: 0002 once a battle runs (probed live)
-BUTTONS = {"circle": "Circle", "up": "Up", "down": "Down", "start": "Start",
-           "left": "Left", "right": "Right", "select": "Select"}
+# Button names are case-sensitive on the MCP server: "Up" is silently ignored
+# while "up" lands (measured 2026-12-20: a field-mode hold moved the party
+# only with the lowercase name).
+BUTTONS = {"circle": "circle", "up": "up", "down": "down", "start": "start",
+           "left": "left", "right": "right", "select": "select"}
 CREDIT_SKIP_S = 150.0
 CONFIRM_S = 20.0
 INTRO_SPEEDUP = 6
@@ -107,7 +110,12 @@ class MCP:
 
     def shot(self, path: Path) -> Path:
         # the MCP server rejects relative screenshot paths
-        self.call("take_screenshot", path=str(path.resolve()))
+        try:
+            self.call("take_screenshot", path=str(path.resolve()))
+        except OSError:
+            # a hung request still wrote the PNG (measured 2026-12-20);
+            # one retry recovers instead of killing the run
+            self.call("take_screenshot", path=str(path.resolve()))
         return path
 
     def set_speed(self, speed: float) -> None:

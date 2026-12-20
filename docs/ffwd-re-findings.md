@@ -3071,3 +3071,18 @@ build) riding on it.
   a field save state in an encounter zone. Do NOT re-walk the slot-screen/scene
   fixes: closed with shots and tests (`tools/tests/test_dsscreen.py`,
   `tools/tests/test_dssummon.py`).
+
+## Session 30 (2026-12-20): trigger simplified L2+R2 -> L2 alone
+
+User ruling: hold L2 only. Verified against the official PS1 manual
+(secure.cdn.us.playstation.com/manuals/classic/games/final-fantasy-vii-manual-en.pdf):
+L2 is N/A on the Battle screen and the Menu screen (Field: World-Map view switch
+only), while R2 on the Battle screen toggles the target cursor - so R2 alone is
+not unused in combat, and the old "L2/R2 unassigned in both field and battle"
+note (Session 17, findings:2035) overstates R2. The cave's pad check is
+`ANDI` + subtract against RAW_CHORD, so the change is one constant:
+`tools/ffwd_skip.py` RAW_CHORD 0x0003 -> 0x0001 (L2, bit 0 of the decoded pad
+halfword). L2+R2 still fires (the L2 bit is what the gate reads); R2 alone is
+retail. All QA probes that held the chord now hold L2 only; live docs
+(status, handoff, skill-gotchas) state L2. ffwd_amp (the current candidate) is
+unchanged: it has been chordless since v29.

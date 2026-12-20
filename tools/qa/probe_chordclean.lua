@@ -4,7 +4,7 @@
 -- first dispatcher execution - no --state-in (stale pre-hook code) and no RAM
 -- injection (the JIT has already cached the retail block by injection time).
 -- Recipe: qa_limitrun5 four-circle minus Start (route_ffwd_clock.txt) + gauge
--- top-up + mode=2 re-assert, per probe_ffwd_capture.lua. CHORD=1 holds L2+R2
+-- top-up + mode=2 re-assert, per probe_ffwd_capture.lua. CHORD=1 holds L2
 -- (the battle-unused skip chord) across the episode window.
 -- Vars: CHORD (0/1), CONFIRM (fourth-circle frame).
 local ffi = require("ffi")
@@ -43,11 +43,11 @@ L.on_frame(L.safe(function(f)
     L.log(string.format("EP_START f%d", f))
   elseif epstart > 0 and st ~= 2 then
     L.log(string.format("EP_END f%d (state=%04x) clk=%08x", f, st, rd(CLK)))
-    if held then pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false end
+    if held then pad.clearOverride(B.L2); held = false end
   end
   if epstart > 0 and CHORD ~= 0 and st == 2 and f - epstart <= 1100 then
     if not held then
-      pad.setOverride(B.L2); pad.setOverride(B.R2); held = true
+      pad.setOverride(B.L2); held = true
       L.log(string.format("CHORD_ON f%d padw=%04x", f, rd(PADW)))
     end
   end

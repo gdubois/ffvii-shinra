@@ -1,4 +1,4 @@
-"""Edit 8 v27 - the L2+R2 hold-to-accelerate hook, cutscene clock-store amplification.
+"""Edit 8 v27 - the hold-to-accelerate hook (chordless since v29), cutscene clock-store amplification.
 
 The dispatcher at 0x8003D828 advances the cutscene clock word 0x80051568 by one
 per frame (the store at 0x8003D854, `sw $v0, 0x1568($at)`, is the single

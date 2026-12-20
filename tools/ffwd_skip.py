@@ -1,7 +1,7 @@
-"""Edit 7 v2 - the L2+R2 hold-to-accelerate hook, on the BATTLE.X episode gate.
+"""Edit 7 v2 - the L2 hold-to-accelerate hook, on the BATTLE.X episode gate.
 
 The amplifier adds K extra counts to the cutscene clock word 0x80051568 per
-frame while L2+R2 are held during an episode (emode 0002 at the gate; the
+frame while L2 is held during an episode (emode 0002 at the gate; the
 beat-machine state reads 0 there - handler 0x800140F4 clears it pre-call). The
 mechanism was validated externally by the CLOCKAMP data-poke test
 (work/qa_clkamp_ctrl/_k2/_k6, 2026-12-17 measured): racing the clock word
@@ -66,7 +66,9 @@ CAVE_LEN = 104  # the span claimed in the cave map, bytes: code (88 with the
 # counter diagnostic) plus the ENT/AMP counter words at CAVE+96/+100
 K = 2  # extra clock counts per gate tick while the chord is held
 PAD_WORD = 0x80062D78  # port-1 button halfword, per-frame, decoded active high
-RAW_CHORD = 0x0003  # L2 (bit 0) | R2 (bit 1) in the decoded button halfword
+RAW_CHORD = 0x0001  # L2 (bit 0) in the decoded button halfword: L2 is N/A in
+# battle and menu (official manual), so a single-button hold is inert to the
+# game everywhere the episode gate can fire; R2 toggles the target cursor.
 PURE_CHECK = False  # QA knob (v8 diagnostic): True builds the pure-replay cave
 MIN_CHECK = False  # QA knob (v9 diagnostic): True builds the nop+return cave
 PAD_CHECK = True  # QA knob (v5 diagnostic): False drops the chord gate from
@@ -155,7 +157,7 @@ _PLAN_PAD = (
     (_LHU(T8, AT, 0x2D78), None),  # pad decoded halfword
     (_ANDI(T8, T8, RAW_CHORD), None),
     (_ADDIU(T8, T8, -RAW_CHORD), None),
-    (_BNE(T8, 0), "SKIP"),  # chord not fully held: retail
+    (_BNE(T8, 0), "SKIP"),  # L2 not held: retail
 )
 _PLAN_AMP = (
     (_LUI(AT, 0x8005), None),

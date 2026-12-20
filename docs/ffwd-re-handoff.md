@@ -1,7 +1,7 @@
 # ffwd skip / animation RE — handoff (fresh-session entry point)
 
 > **Read this first if you are picking up the "speed up / skip the limit-break & summon animation"
-> investigation (feature #2, the L2+R2 ffwd hold; L1+R1 until the 2026-12-15 playtest ruling).** This document is the organized reference: the
+> investigation (feature #2, the L2 ffwd hold; L1+R1 until the 2026-12-15 playtest ruling, L2+R2 until 2026-12-20).** This document is the organized reference: the
 > verdict, the complete dead-end evidence map, the address/structure map, the harness constraints,
 > and the reproduction toolchain. It synthesizes; the raw chronological evidence lives in
 > `docs/ffwd-re-findings.md` (the live RE record, ~3000 lines), the phase log in `docs/history.md`,
@@ -70,7 +70,7 @@ shelve).
 
 ## 1. The question, and the verdict
 
-**Goal.** Let the player hold L2+R2 in battle to fast-forward or skip the limit-break and summon
+**Goal.** Let the player hold L2 in battle to fast-forward or skip the limit-break and summon
 cutscene animations, with the damage numbers still shown and the battle resuming cleanly
 afterward. **Coverage requirement (user, 2026-12-15): the solution must be usable for summons,
 not only limit breaks.** Both classes are beat-driven episodes, but they are not the same scene

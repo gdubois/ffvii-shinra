@@ -73,10 +73,17 @@ def test_scene_slot_needs_blue_bar_and_white_text(tmp_path):
     night_path = _png(tmp_path / "night.png", size=(200, 150), fill=(10, 10, 80))
     assert dsscreen.scene(night_path) != "slot"
 
-    # the second slot screen fills the mid-frame with flat panel blue
+    # the second slot screen fills the mid-frame with panel blue under the
+    # same blue title bar with white text; the white gate keeps a blue
+    # field interior (no text) from reading as slot
     full_path = _png(tmp_path / "full.png", size=(200, 150), fill=(0, 0, 0))
     fim = Image.open(full_path)
     fpx = fim.load()
+    for y in range(48, 59):
+        for x in range(4, 196):
+            fpx[x, y] = (10, 10, 150)
+    for x in range(20, 60):
+        fpx[x, 50] = (255, 255, 255)
     for y in range(70, 145):
         for x in range(12, 190):
             fpx[x, y] = (16, 16, 166)

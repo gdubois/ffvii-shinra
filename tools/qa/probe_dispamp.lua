@@ -2,7 +2,7 @@
 -- Hook site 0x8003D854 = the EXE dispatcher store sw $v0,0x1568($at) (stable
 -- EXE text, present from boot): replace it with j cave; the cave replays the
 -- store recomputing the clock from memory (the j's delay slot clobbers $v0),
--- adding K=2 while L2+R2 are held and the cutscene state word reads 2.
+-- adding K=2 while L2 are held and the cutscene state word reads 2.
 -- INJECT=1 writes; INJECT=0 logs only. Poking at f2 beats the first post-
 -- restore execution of the dispatcher block, so dynarec compiles the hook in.
 local SITE = 0x8003D854

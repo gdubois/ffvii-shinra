@@ -580,10 +580,10 @@ loaded fresh from the hooked disc (win the state's battle, walk into the next
 encounter) before the gate hook is live, and a mid-episode capture for the
 restore-safety half of the door must come from the hooked build itself.
 
-## DuckStation ffwd chord keys and save-slot hotkeys (2026-12-18)
-The L2+R2 chord binds to keyboard "1" and "3" (`[InputProfile]` in settings.ini:
-`L2 = Keyboard/1`, `R2 = Keyboard/3`); inject with paired `dsinput._send(vk, True/
-False)` posts (press/hold are single-key). Save-state hotkeys: F1 load, F2 save,
+## DuckStation ffwd L2 key and save-slot hotkeys (2026-12-18; trigger simplified to L2 alone 2026-12-20)
+L2 binds to keyboard "1" (`[InputProfile]` in settings.ini: `L2 = Keyboard/1`);
+inject with `dsinput._send(vk, True/False)` posts (press/hold are single-key).
+Save-state hotkeys: F1 load, F2 save,
 F3/F4 slot select - F2 writes the *selected* slot, so pick slot 2 before any
 dsepisode/dsrestore run (the user's playtest save lives in slot 1) and verify by
 savestates-dir mtimes.

@@ -1,5 +1,5 @@
 -- probe_epamp.lua: the feature test for the ffwd hook on a restored mid-episode
--- state. Hold L2+R2 (RAW_CHORD 0x0300) from f50 to f1200 and log the episode
+-- state. Hold L2 (RAW_CHORD 0x0300) from f50 to f1200 and log the episode
 -- clock 0x80051568 every 10 frames: retail paces +1/frame (control qa_hookrest),
 -- the hook should pace faster while the chord is held. Shots prove the episode
 -- still plays instead of freezing.
@@ -17,11 +17,9 @@ local held = false
 L.on_frame(function(f)
   if f == 50 then
     pad.setOverride(B.L2)
-    pad.setOverride(B.R2)
     held = true
   elseif held and f == 1200 then
     pad.clearOverride(B.L2)
-    pad.clearOverride(B.R2)
     held = false
   end
   if f <= 1500 and f % 10 == 0 then

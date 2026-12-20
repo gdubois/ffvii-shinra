@@ -192,7 +192,7 @@ if __name__ == "__main__":
         # retail base). The shelved hook is tools/ffwd_port.py's edit 5 (a BATTLE.X
         # patch at 0x3934): its tick pump was never cleanly observed on hardware
         # (history 2026-12-10) and the build does not apply it. --ffwd-skip applies
-        # edit 7 v2 (tools/ffwd_skip.py): the L2+R2 hold-to-accelerate amplifier on
+        # edit 7 v2 (tools/ffwd_skip.py): the L2 hold-to-accelerate amplifier on
         # the BATTLE.X episode gate at 0x800A1158. --ffwd-skip-nopad drops the
         # chord gate (v5 isolation diagnostic: gate-fire vs the pad word's value
         # at gate time, work/qa_gate_v4/v5). Test-build only until the episode

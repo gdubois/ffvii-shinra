@@ -12,7 +12,7 @@ Per disc, reading only the OUTPUT image (never a cached layout):
 4. `BATTLE/BATINI.X` = the disc's SAC file with only the damage-limit immediates raised
    to 32000 (4 bytes; see tools/dmgcap.py).
 5. The boot exe `SCUS_941.63` = SAC's file with the Wait-default immediate
-   (tools/cfgwait.py): a new game's config word defaults to Wait. The L2+R2
+   (tools/cfgwait.py): a new game's config word defaults to Wait. The L2
    hold-to-accelerate hook (tools/ffwd_skip.py edit 7) is NOT in the images;
    the boot exe carries no other edit.
 

@@ -4,7 +4,7 @@
 -- cold boot reaches the battle much later. This probe pokes NOTHING and just logs the
 -- beat-machine state, menu/pause words, cutscene clock, battle mode and the decoded
 -- pad word, coarse + on change, so the battle frame, the episode window and the button
--- effects can be located before the gauge-poke trigger + L2+R2 hold are timed.
+-- effects can be located before the gauge-poke trigger + L2 hold are timed.
 local ffi = require("ffi")
 local mem = ffi.cast("uint8_t*", PCSX.getMemPtr())
 local function off(a) return a - 0x80000000 end

@@ -84,8 +84,8 @@ L.on_frame(function(f)
       phase = "chord"
     end
   elseif phase == "chord" then
-    if f == trig + 1000 then pad.setOverride(B.L2); pad.setOverride(B.R2) end
-    if f == trig + 3000 then pad.clearOverride(B.L2); pad.clearOverride(B.R2) end
+    if f == trig + 1000 then pad.setOverride(B.L2) end
+    if f == trig + 3000 then pad.clearOverride(B.L2) end
     if (f - trig) % 10 == 0 then
       L.log(string.format("C f%d st=%04X ep=%04X pad=%08X clk=%08X ent=%08X amp=%08X",
         f, r16(STATE), r16(EP), r32(PADW), r32(CLK), r32(ENT), r32(AMP)))

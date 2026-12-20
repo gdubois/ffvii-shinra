@@ -2,7 +2,7 @@
 -- A write breakpoint on the clock word logs every writer PC (first 60 in the
 -- episode window, plus a per-PC histogram at flush); an exec breakpoint at the
 -- hook cave head (0x8004B97C) counts cave entries, gate-pass included.
--- CHORD=1 holds L2+R2 across the episode window (the hook's amplify path);
+-- CHORD=1 holds L2 across the episode window (the hook's amplify path);
 -- CHORD=0 is the control arm. Needs emu.py --debugger (interpreter).
 local STATE, CLK, CAVE = 0x80095DD4, 0x80051568, 0x8004B97C
 local B = PCSX.CONSTS.PAD.BUTTON
@@ -47,10 +47,10 @@ L.on_frame(function(f)
   elseif chord and st ~= 2 then
     L.log(string.format("EP_END f%d (state=%04x)", f, st))
     window = false
-    if held then pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false end
+    if held then pad.clearOverride(B.L2); held = false end
   end
   if chord and CHORD ~= 0 and st == 2 and f - t0 <= 900 then
-    if not held then pad.setOverride(B.L2); pad.setOverride(B.R2); held = true end
+    if not held then pad.setOverride(B.L2); held = true end
   end
   if not flushed and (chord and f - t0 > 1200 or f > 7000) then flush(chord and "ep" or "timeout") end
 end)

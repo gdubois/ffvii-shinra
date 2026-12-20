@@ -1,5 +1,5 @@
--- probe_chord.lua: reactive L2+R2 chord window over a live beat-machine episode.
--- CHORD=1 (default): from the first frame with STATE==2, hold L2+R2 (pad override)
+-- probe_chord.lua: reactive L2 chord window over a live beat-machine episode.
+-- CHORD=1 (default): from the first frame with STATE==2, hold L2 (pad override)
 --   until STATE leaves 2 or 900 frames elapse. CHORD=0: control arm, no override.
 -- The driver clears pad overrides before every frame's probe callbacks, so re-asserting
 -- from on_frame keeps the chord alive across frames. Logs a line every 10 frames plus
@@ -23,16 +23,16 @@ L.on_frame(function(f)
     L.log(string.format("EP_START f%d", f))
   elseif chord and st ~= 2 then
     L.log(string.format("EP_END f%d (state=%04x)", f, st))
-    if held then pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false end
+    if held then pad.clearOverride(B.L2); held = false end
     chord = false
   end
   if chord and CHORD ~= 0 and f - t0 <= 900 then
-    if not held then pad.setOverride(B.L2); pad.setOverride(B.R2); held = true end
+    if not held then pad.setOverride(B.L2); held = true end
     if f - t0 == 900 then
       L.log(string.format("EP_HOLD_END f%d", f))
-      pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
+      pad.clearOverride(B.L2); held = false
     end
   elseif chord and held and f - t0 > 900 then
-    pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
+    pad.clearOverride(B.L2); held = false
   end
 end)

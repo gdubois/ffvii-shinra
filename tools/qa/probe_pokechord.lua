@@ -6,7 +6,7 @@
 -- and without the chord seen by the injected cave.
 local STATE, CLK, PAD = 0x80095DD4, 0x80051568, 0x80062D78
 local POKE = tonumber(os.getenv("FFWD_POKE") or "") or 0
--- POKEVAL: the poked word; 0x0303 (771) sets L2+R2 in both halfword byte
+-- POKEVAL: the poked word; 0x0303 (771) sets L2 in both halfword byte
 -- positions so the cave gate fires under either halfword read convention.
 local POKEVAL = tonumber(POKEVAL or os.getenv("FFWD_POKEVAL") or "3")
 local mem = PCSX.getMemPtr()

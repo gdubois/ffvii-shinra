@@ -35,7 +35,7 @@ LUA = """-- probe_inject.lua: patch the ffwd hook into guest RAM AFTER a save-st
 -- A state-in restore carries the capturing image's code region, so the shipped
 -- hook (patched into the disc exe) never runs in a state-restore session. Restoring
 -- first and patching RAM afterwards makes the injected bytes the live code.
--- INJECT=0 (default) logs only; INJECT=1 writes. CHORD=1 arms L2+R2 from the first
+-- INJECT=0 (default) logs only; INJECT=1 writes. CHORD=1 arms L2 from the first
 -- state==2 frame (same contract as probe_chord.lua).
 local HOOK, CAVE = {hook:#x}, {cave:#x}
 local HOOK_WORD, CAVE_CODE = "{hookword}", "{code}"
@@ -74,17 +74,17 @@ L.on_frame(function(f)
     L.log(string.format("EP_START f%d", f))
   elseif chord and st ~= 2 then
     L.log(string.format("EP_END f%d (state=%04x)", f, st))
-    if held then pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false end
+    if held then pad.clearOverride(B.L2); held = false end
     chord = false
   end
   if chord and CHORD ~= 0 and f - t0 <= 900 then
-    if not held then pad.setOverride(B.L2); pad.setOverride(B.R2); held = true end
+    if not held then pad.setOverride(B.L2); held = true end
     if f - t0 == 900 then
       L.log(string.format("EP_HOLD_END f%d", f))
-      pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
+      pad.clearOverride(B.L2); held = false
     end
   elseif chord and held and f - t0 > 900 then
-    pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
+    pad.clearOverride(B.L2); held = false
   end
   -- The state restore lands in RAM a frame or two after the first on_frame, and
   -- the hook site word only carries meaning once the member loads: pre-load it

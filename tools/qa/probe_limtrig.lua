@@ -6,7 +6,7 @@
 -- walks in direction cycles until the next encounter. The first time any party
 -- bar passes the entry gate the mash stops, the settled command menu (cursor
 -- rests on LIMIT) gets one circle to open the LIMIT submenu and a second to
--- confirm Braver, and L2+R2 is held while the episode clock 0x80051568 is
+-- confirm Braver, and L2 is held while the episode clock 0x80051568 is
 -- logged every 10 frames. Words: mode 0x800F7DAA, menu 0x800F3896, bars +0x0F
 -- of the three party structs.
 local ffi = require("ffi")
@@ -105,7 +105,6 @@ L.on_frame(function(f)
       pad.clearOverride(B.CIRCLE)
       L.log(string.format("CONF f%d menu=%04X state=%04X", f, r16(MENU), r16(0x80095DD4)))
       pad.setOverride(B.L2)
-      pad.setOverride(B.R2)
       phase = "chord"
       trig = f
     end
@@ -117,7 +116,6 @@ L.on_frame(function(f)
     if f - trig == 600 then L.shot("trig_600") end
     if f - trig >= 900 then
       pad.clearOverride(B.L2)
-      pad.clearOverride(B.R2)
       L.finish(0)
     end
   end

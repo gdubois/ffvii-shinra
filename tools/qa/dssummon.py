@@ -28,12 +28,17 @@ import dsscreen
 WALK_KEYS = (ep.PAD_UP, ep.PAD_DOWN, ep.PAD_LEFT, ep.PAD_RIGHT)
 
 
-def load_save(mcp: dsmcp.MCP, log, probe: Path, seconds: float) -> bool:
+def load_save(
+    mcp: dsmcp.MCP, log, probe: Path, seconds: float, slot: int = 1, card: int = 1
+) -> bool:
     """Take the title menu to Continue and confirm, verifying each step.
 
     The hand starts on New Game when a save exists (measured 2026-12-17),
     so one down-tap reaches Continue; the confirm is followed by a shot
     because the save panel (if any) and the field look nothing alike.
+    ``card`` picks the memory card on the mini screen (hand starts on
+    Slot 1); ``slot`` picks the File number on the full screen (hand
+    starts on File 01). The user's target save lives on card 2.
     """
     for i in range(4):
         hand = ep.menu_hand(mcp, probe)
@@ -58,8 +63,9 @@ def load_save(mcp: dsmcp.MCP, log, probe: Path, seconds: float) -> bool:
     # missed fade from tapping the field forever.
     deadline = time.monotonic() + seconds
     i = 0
-    last_slot = False
-    full_taps = 0
+    navigated = {"mini": False, "full": False}
+    circled = {"mini": False, "full": False}
+    full_circles = 0
     while time.monotonic() < deadline:
         i += 1
         shot = probe.with_name(f"load_{i}.png")
@@ -67,17 +73,52 @@ def load_save(mcp: dsmcp.MCP, log, probe: Path, seconds: float) -> bool:
         scene = dsscreen.scene(shot)
         log.write(f"load scene={scene} t={time.monotonic():.1f}\n")
         if scene == "slot":
-            ep.tap(ep.PAD_CIRCLE)
-            last_slot = True
-        elif scene == "other":
-            if last_slot and full_taps < 2:
-                ep.tap(ep.PAD_CIRCLE)
-                full_taps += 1
-            else:
-                return True
-            last_slot = True
-        else:
-            last_slot = False
+            # Two slot screens in a row with no fade between them; each
+            # starts on its first entry (Slot 1 / File 01, measured
+            # 2026-12-20), so navigate each to its target. A void DOWN
+            # leaves the hand put: re-tap until the shot visibly changes.
+            # The glove move is ~0.1% of pixels, under the 1% default
+            # floor, so the check uses 0.1% (static frames are
+            # byte-identical, so any change is a real move).
+            kind = dsscreen.slot_kind(shot)
+            target = card if kind == "mini" else slot
+            if not navigated[kind]:
+                # Walk down one row at a time, verifying the hand's row
+                # directly: the glove sprite bobs, so whole-frame differ
+                # fires on idle animation and re-taps overshoot.
+                row = dsscreen.glove_row(shot, kind)
+                # Bounded: a session whose DOWN taps never land (pad flaky
+                # per session) must fail fast, not spin on the while.
+                for _step in range(8):
+                    if row >= target:
+                        break
+                    # Slot screens drop short holds like the circles do
+                    # (circletest2, 2026-12-20): DOWN at 80 ms went void
+                    # eight times in a row while 400 ms circles landed.
+                    ep.tap(ep.PAD_DOWN, hold_ms=400)
+                    time.sleep(0.4)
+                    mcp.shot(shot)
+                    row = dsscreen.glove_row(shot, kind)
+                if row < target:
+                    log.write(f"could not reach row {target} on {kind} (at {row})\n")
+                    return False
+                navigated[kind] = True
+            if kind == "full":
+                full_circles += 1
+                if full_circles > 3:
+                    # Confirming an Empty file is ignored: landing on one
+                    # (overshoot) stalls forever, so fail fast instead.
+                    log.write("full-screen confirm ignored (Empty file?)\n")
+                    return False
+            # Slot screens drop short confirms: 6-frame MCP / 200 ms Qt
+            # circles were void while 12 frames landed (circletest2,
+            # 2026-12-20), so confirms hold 400 ms here.
+            ep.tap(ep.PAD_CIRCLE, hold_ms=400)
+            circled[kind] = True
+        elif scene == "other" and circled["full"]:
+            # 'other' right after a slot tap is the full screen fading in;
+            # 'other' after the full-screen confirm is the field.
+            return True
         time.sleep(1.0)
     log.write("save never left the slot screen\n")
     return False

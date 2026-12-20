@@ -97,8 +97,8 @@ L.on_frame(function(f)
       phase = "chord"
     end
   elseif phase == "chord" then
-    if f == trig + 1000 then pad.setOverride(B.L2); pad.setOverride(B.R2) end
-    if f == trig + 3000 then pad.clearOverride(B.L2); pad.clearOverride(B.R2) end
+    if f == trig + 1000 then pad.setOverride(B.L2) end
+    if f == trig + 3000 then pad.clearOverride(B.L2) end
     if f == 19500 then
       local ok, err = pcall(function()
         for _, base in ipairs({ { 0x1F800000, 0x1000 }, { 0x1F801000, 0x800 } }) do

@@ -1,4 +1,4 @@
-"""Tests for tools/ffwd_skip.py (edit 7 v2: the L2+R2 hold-to-accelerate
+"""Tests for tools/ffwd_skip.py (edit 7 v2: the L2 hold-to-accelerate
 amplifier on the BATTLE.X episode gate).
 
 The cave is hand-encoded MIPS with a register contract: at the gate entry
@@ -101,8 +101,10 @@ def _run_cave(pad: int, state: int, emode: int = 2) -> tuple[_Machine, int]:
     return m, m.mem[ffwd_skip.CLOCK]
 
 
-def test_cave_amplifies_the_clock_on_chord_during_an_episode():
-    _, clk = _run_cave(ffwd_skip.RAW_CHORD, 2)
+@pytest.mark.parametrize("pad", [ffwd_skip.RAW_CHORD, 0x0003])
+def test_cave_amplifies_the_clock_on_l2_during_an_episode(pad):
+    # L2 alone fires; L2+R2 also fires (the L2 bit is what the gate reads)
+    _, clk = _run_cave(pad, 2)
     assert clk == CLOCK0 + ffwd_skip.K
 
 
@@ -119,10 +121,11 @@ def test_cave_emode_read_hits_the_emode_word():
     assert m.mem[ffwd_skip.CLOCK] == CLOCK0 + ffwd_skip.K
 
 
-@pytest.mark.parametrize("pad", [0, 1, 2, 0x0300])
-def test_cave_is_retail_when_the_chord_is_not_held(pad):
-    # 0/1/2: no chord or a single trigger; 0x0300: the discarded draft's raw
-    # L8/R9 bits, which must never amplify (qa_ffwd_padmap per-button census).
+@pytest.mark.parametrize("pad", [0, 2, 0x0300])
+def test_cave_is_retail_when_l2_is_not_held(pad):
+    # 0: nothing; 2: R2 alone (toggles the target cursor, never accelerates);
+    # 0x0300: the discarded draft's raw L8/R9 bits, which must never amplify
+    # (qa_ffwd_padmap per-button census).
     _, clk = _run_cave(pad, 2)
     assert clk == CLOCK0
 
@@ -194,7 +197,7 @@ def test_cave_fits_its_claimed_span():
     assert _CAVE_OFF + ffwd_skip.CAVE_LEN <= ffwd_skip.ENGINE
 
 
-def test_nopad_variant_amplifies_without_the_chord(monkeypatch):
+def test_nopad_variant_amplifies_without_l2(monkeypatch):
     # v5 isolation diagnostic: with PAD_CHECK off the gate fires on every
     # in-episode call regardless of the pad word (the qa_gate_v5 question).
     monkeypatch.setattr(ffwd_skip, "PAD_CHECK", False)

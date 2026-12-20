@@ -105,8 +105,8 @@ def test_tap_alternates_injection_paths(monkeypatch):
     monkeypatch.setattr(dsepisode.dsinput, "press", lambda vk, ms: qt.append(vk))
     for _ in range(3):
         dsepisode.tap(dsepisode.PAD_START)
-    frames = max(2, round(dsepisode.HOLD_MS * 60 / 1000))
-    assert presses == [("Start", frames), ("Start", frames)]
+    frames = max(8, round(dsepisode.HOLD_MS * 60 / 1000))
+    assert presses == [("start", frames), ("start", frames)]
     assert len(qt) == 1
     # keys with no MCP pad equivalent (TAB: the speed hotkey) stay on Qt
     monkeypatch.setattr(dsepisode, "_ALT", iter([0]))
@@ -196,3 +196,32 @@ def test_ff_taps_only_on_state_change(monkeypatch):
     dsepisode.ff(True)  # already on: no second tap
     dsepisode.ff(False)
     assert taps == ["TAB", "TAB"]
+
+
+def test_mcp_button_names_are_lowercase():
+    # The MCP server silently ignores capitalized button names ("Up" never
+    # landed a field-mode hold; "up" did, measured 2026-12-20). Pin every
+    # name this driver can send to padmap's known-good lowercase set.
+    import padmap
+
+    assert set(dsepisode.VK_TO_MCP.values()) <= set(padmap.BUTTONS)
+    import dsmcp
+
+    assert set(dsmcp.BUTTONS.values()) <= set(padmap.BUTTONS)
+
+
+def test_tap_hold_floors(monkeypatch):
+    # Slot-screen voids measured 2026-12-20: MCP holds need >= 8 frames,
+    # Qt keydowns need >= 200 ms, or the menu pad poll misses them.
+    pressed = []
+    monkeypatch.setattr(dsepisode, "_MCP",
+                        SimpleNamespace(press=lambda b, f: pressed.append((b, f))))
+    monkeypatch.setattr(dsepisode, "_ALT", iter([0, 1, 2]))
+    dsepisode.tap(dsepisode.PAD_CIRCLE, 80)
+    assert pressed == [("circle", 8)]
+    monkeypatch.setattr(dsepisode, "_HWND", 1)
+    monkeypatch.setattr(dsepisode.dsinput, "foreground", lambda h: None)
+    monkeypatch.setattr(dsepisode.dsinput, "press",
+                        lambda vk, ms: pressed.append((vk, ms)))
+    dsepisode.tap(dsepisode.PAD_CIRCLE, 80)
+    assert pressed[-1] == (dsepisode.dsinput.VK["L"], 200)

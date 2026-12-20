@@ -1,7 +1,7 @@
 -- probe_traceclk.lua: writer census for the cutscene clock word during a live episode.
 -- Counts every writer PC (L.on_write on 0x80051568) and every execution of the hook
 -- site 0x8003D854 (L.on_exec), logging the running table every 300 frames. Needs
--- emu.py --debugger. CHORD=1 arms L2+R2 from the first state==2 frame.
+-- emu.py --debugger. CHORD=1 arms L2 from the first state==2 frame.
 local STATE, CLK = 0x80095DD4, 0x80051568
 local HOOK = 0x8003D854
 local B = PCSX.CONSTS.PAD.BUTTON
@@ -36,9 +36,9 @@ L.on_frame(function(f)
     chord = false
   end
   if chord and CHORD ~= 0 and f - t0 <= 900 then
-    if not held then pad.setOverride(B.L2); pad.setOverride(B.R2); held = true end
+    if not held then pad.setOverride(B.L2); held = true end
     if f - t0 == 900 then
-      pad.clearOverride(B.L2); pad.clearOverride(B.R2); held = false
+      pad.clearOverride(B.L2); held = false
     end
   end
 end)

@@ -210,8 +210,13 @@ _HWND: int | None = None
 _MCP: dsmcp.MCP | None = None
 _ALT = itertools.count()
 # VK names (dsinput) -> MCP pad button names
-VK_TO_MCP = {"W": "Up", "S": "Down", "A": "Left", "D": "Right",
-             "L": "Circle", "RETURN": "Start"}
+# MCP button names are case-sensitive (lowercase only, measured 2026-12-20:
+# capitalized names are silently ignored, so every MCP direction tap was void).
+VK_TO_MCP = {"W": "up", "S": "down", "A": "left", "D": "right",
+             "L": "circle", "RETURN": "start"}
+# Qt fallback uses DuckStation's default keyboard D-pad binding (arrow keys);
+# the WASD letters are unbound in the default profile.
+QT_KEYS = {"W": "UP", "S": "DOWN", "A": "LEFT", "D": "RIGHT"}
 
 
 def set_mcp(mcp: dsmcp.MCP) -> None:
@@ -226,7 +231,9 @@ def tap(key: str, hold_ms: int = HOLD_MS) -> None:
     # per tap so a whole-session-dead path still lands on the other. The
     # gates retry around the taps, so one void tap costs a retry, not a run.
     if _MCP is not None and key in VK_TO_MCP and next(_ALT) % 2 == 0:
-        _MCP.press(VK_TO_MCP[key], max(2, round(hold_ms * 60 / 1000)))
+        # Floor of 8 frames: 5-frame MCP holds were void on the slot screen
+        # while 6+ landed (measured 2026-12-20, circletest vs slotseq).
+        _MCP.press(VK_TO_MCP[key], max(8, round(hold_ms * 60 / 1000)))
         return
     # Qt dispatches key events only to the ACTIVE window: re-assert activation
     # before every tap, or presses drop intermittently (measured 2026-12-18).
@@ -234,7 +241,9 @@ def tap(key: str, hold_ms: int = HOLD_MS) -> None:
     if _HWND is None:
         _HWND = dsinput.find_hwnd()
     dsinput.foreground(_HWND)
-    dsinput.press(dsinput.VK[key], hold_ms)
+    # Floor of 200 ms: an 80 ms Qt keydown falls between menu pad polls
+    # (DOWN landed, circles never advanced the slot screen, 2026-12-20).
+    dsinput.press(dsinput.VK[QT_KEYS.get(key, key)], max(hold_ms, 200))
 
 
 def wait_for(
