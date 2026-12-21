@@ -106,6 +106,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 28 (2026-12-20): the hook stall was a harness false positive; the DS A/B proves +4 amplification on hardware](#ffwd-session-28-2026-12-20-the-hook-stall-was-a-harness-false-positive-the-ds-ab-proves-4-amplification-on-hardware)
 - [ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall](#ffwd-session-29-2026-12-20-summon-coverage-reaches-the-field-from-the-user-save-field-movement-input-is-the-new-wall)
 - [ffwd v1.6.4 release build (2026-12-21): the L2 hold-to-accelerate hook ships in both sets](#ffwd-v164-release-build-2026-12-21-the-l2-hold-to-accelerate-hook-ships-in-both-sets)
+- [ffwd Session 31 (2026-12-21): first-battle freeze was the cave clobbering $gp, not a hang](#ffwd-session-31-2026-12-21-first-battle-freeze-was-the-cave-clobbering-gp-not-a-hang)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3055,3 +3056,15 @@ AGENTS.md / README / `tools/build_setB_colorfix.sh`); `verify_kernel` 1680/1680 
 `check_release --roundtrip` 0 mismatches. `dist/` regenerated; README and
 `dist/release_notes.md` carry the v1.6.4 record. Publishing (tag + GitHub release) awaits
 the user's go-ahead.
+
+## ffwd Session 31 (2026-12-21): first-battle freeze was the cave clobbering $gp, not a hang
+
+The user reported a freeze at the first battle on a new game (non-r07 set). Reproduced:
+the patched build held MENU=0xFFFF for ~89 game-seconds before the menu opened, while a
+hook-free control opened it at the first poll; CLK advanced normally in both. Root cause
+was one constant in `tools/ffwd_amp.py`: `K0 = 28` was commented as `$k0` but register 28
+is `$gp` (callee-saved); the cave clobbered it on every dispatcher call. Fixed to 26
+(`$k0`). Both release sets rebuilt and cold-boot-verified into the first battle's menu
+at the first poll; all gates green (verify_kernel 1680/1680 x3, verify_final,
+verify_field_text, 303 tests, ruff, mypy, check_release --roundtrip 0 mismatches);
+`dist/` regenerated and doc tables refreshed. Evidence: findings Session 31.

@@ -148,7 +148,9 @@ _J = lambda op: (op << 26)  # target set by the resolver
 _NOP = 0
 
 T8, T9 = 24, 25 # amplifier scratch: caller-saved, dead across the site
-K0 = 28 # the mask sequence's scratch: caller-saved, dead across the site
+K0 = 26 # $k0: the mask sequence's scratch, caller-saved, dead across the site.
+# Register 28 is $gp, callee-saved: the old value clobbered it on every
+# dispatcher call and stalled the opening battle's menu (Session 31).
 CP0_STATUS = 12  # $12: interrupt-enable bitmask; PSX VBlank = IRQ0 = bit 8
 IM0_BIT = 0x0100
 MASK_SAVE = CAVE + 136  # one word of claim slack holding the pre-cave $12

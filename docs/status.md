@@ -1,6 +1,9 @@
 # status - ffvii-shinra (current, 2026-12-21)
 
-**ffwd feature SHIPPED in the v1.6.4 build (release-ready, awaiting publish go-ahead).** Hold
+**ffwd feature SHIPPED in the v1.6.4 build (release-ready, awaiting publish go-ahead).**
+Fixed 2026-12-21 after the user reported a first-battle freeze on new games: the cave
+clobbered `$gp` (register 28 mislabelled `$k0`); now register 26. Both sets cold-boot
+into the first battle's menu at the first poll. Hold
 **L2** during a limit break or summon cinematic and its cutscene clock runs at 4x; releasing L2
 stops instantly. The hook is a cave in the boot exe reading the decoded pad word, amplifying only
 while the battle menu is closed inside an armed episode. Proven end-to-end on DuckStation

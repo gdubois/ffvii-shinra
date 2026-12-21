@@ -3086,3 +3086,27 @@ halfword). L2+R2 still fires (the L2 bit is what the gate reads); R2 alone is
 retail. All QA probes that held the chord now hold L2 only; live docs
 (status, handoff, skill-gotchas) state L2. ffwd_amp (the current candidate) is
 unchanged: it has been chordless since v29.
+
+## Session 31 (2026-12-21): the shipped cave clobbered $gp - register 28 is not $k0
+
+**Symptom (user report):** starting a new game (non-r07 set) appeared to freeze at the
+first battle. Reproduced on DuckStation with `work/qa_freeze_repro.py`: the patched build
+held MENU=0xFFFF for ~89 game-seconds (CLK 0x3685 -> 0x4b39) before the command menu
+opened; the hook-free control showed MENU=0x0001 at the first poll after battle start.
+CLK advanced at the same rate in both - a stall, not a hang.
+
+**Root cause:** `tools/ffwd_amp.py` defined `K0 = 28` with the comment "the mask
+sequence's scratch: caller-saved". Register 28 is **$gp** (callee-saved on MIPS o32);
+$k0 is register 26. The cave clobbered $gp on every dispatcher call (menu read, and the
+CP0 mask sequence in masked shapes). The original dispatcher never uses $gp, so callers
+that left it live across the call broke in the battle intro. A red herring along the
+way: a raw-sector slice of the disc exe (2352-byte sectors read as contiguous file
+bytes) made the cave region look like live code - `iso.unpack` de-interleaves correctly
+and the shipped exe was always exactly as designed.
+
+**Fix:** `K0 = 26` (one constant). Rebuilt both sets: menu opens at the first poll on
+set A (CLK 0x3630) and set B (CLK 0x360d), matching control. Gates: verify_kernel
+1680/1680 x3, verify_final + verify_field_text green, 303 tests + ruff + mypy clean,
+`dist/` regenerated, `check_release --roundtrip` 0 mismatches after the doc-table
+refresh. Lesson for the census: register-number comments are claims too - verify
+against the ABI, not the mnemonic the disassembler prints for the old constant.
