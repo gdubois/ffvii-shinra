@@ -102,11 +102,17 @@ def check_batini(got: dict[str, bytes], disc: str) -> None:
     print(f"d{disc}: BATINI.X damage cap {CAP} OK")
 
 
-def check_exe(got: dict[str, bytes], disc: str) -> None:
-    """On-disc boot exe must be SAC's file plus the Wait-default immediate."""
+def check_exe(got: dict[str, bytes], disc: str, image: str = "") -> None:
+    """On-disc boot exe must be SAC's file plus the Wait-default immediate,
+    plus the ffwd-amp menu hook when the image stem carries it (the stem
+    is self-describing, sac_atb)."""
     path = cfgwait.find(f"work/sac_tree_d{disc}")
     name = os.path.basename(path)
     want = cfgwait.patch(read_bytes(path))
+    if "ffwd-amp menu" in image:
+        import ffwd_amp
+
+        want = ffwd_amp.patch_exe(want, menu_check=True)
     if got[name.upper()] != want:
         raise ValueError(f"d{disc}: {name} is not exactly the Wait-default edit")
     print(f"d{disc}: {name} Wait-default OK")
@@ -183,7 +189,7 @@ def verify(image: str, disc: str, datbase: str) -> None:
     check_battle(got, disc)
     check_window(got, f"work/sac_tree_d{disc}", f"work/r06g/R06g-Disc{disc}.bin", disc)
     check_batini(got, disc)
-    check_exe(got, disc)
+    check_exe(got, disc, image)
     check_field(got, f"{datbase}/d{disc}", disc)
 
 

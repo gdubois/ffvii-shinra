@@ -278,14 +278,14 @@ def poke_bars(mcp: dsmcp.MCP) -> None:
 def open_menu(mcp: dsmcp.MCP, seconds: float, log=None) -> float | None:
     """Wait for the command menu to open; return the open time.
 
-    Poll passively first: mashing circle during the battle intro
-    stalls it in MENU==0xFFFF (probe_intro_stall: no input, MENU
-    flips to 1 by ~7 s; mashed, it never does). Only mash once the
-    intro has had its window.
+    Poll passively only: any pad activity during the battle intro
+    stalls it in MENU==0xFFFF (probe_intro_stall; measured
+    2026-12-21: mashed, it stayed hidden 45+ s; 51 s of clean
+    input flipped it). The menu opens by itself - mashing can
+    only delay it, so this never taps.
     """
     deadline = time.monotonic() + seconds
     seen: list[int] = []
-    mash_from = time.monotonic() + min(12.0, seconds)
     while time.monotonic() < deadline:
         value = mcp.read_mem16(MENU)
         if not seen or seen[-1] != value:
@@ -294,8 +294,6 @@ def open_menu(mcp: dsmcp.MCP, seconds: float, log=None) -> float | None:
             if log is not None:
                 log.write(f"open_menu menu trace: {[hex(v) for v in seen]}\n")
             return time.monotonic()
-        if time.monotonic() >= mash_from:
-            tap(PAD_CIRCLE)
         time.sleep(0.2)
     if log is not None:
         log.write(f"open_menu menu trace: {[hex(v) for v in seen]}\n")

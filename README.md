@@ -37,8 +37,13 @@ L2+R2 hold-to-accelerate hook on 2026-12-15 and the reservation was lifted the s
 never passed its own safety gate (every clock-preserving cave shape hangs the QA emulator on a
 mid-episode save-state restore, and its amplification was never observed end-to-end - see
 `docs/ffwd-re-findings.md` "Session 6: hook safety closure"), so the sets carry no hook bytes and
-are the released v1.6.2 stack again. The animation speed-up / skip stays an active work item under
-the 2026-12-14 never-shelve ruling; no version number is reserved for it. Image sizes are
+are the released v1.6.2 stack again. v1.6.4 adds the animation speed-up the work item asked for:
+hold **L2** during a limit break or summon cinematic and its cutscene clock runs at 4x, so the
+animation finishes in a quarter of the time; releasing L2 stops instantly. The hook lives in a
+cave in the boot exe, reads the decoded pad word, and only amplifies while the battle menu is
+closed inside an armed episode, so normal battle and field play are untouched. Proven end-to-end
+on DuckStation against both sets' builds (patched cast deltas ~124-128 per sample vs ~31-32 on
+control; see `docs/ffwd-re-findings.md` Sessions 20-30). Image sizes are
 unchanged from v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
@@ -57,7 +62,7 @@ Apply with [xdelta3](https://github.com/jmacd/xdelta):
 ```
 xdelta3 -f -d -s "Final Fantasy VII (SAC) (Disc 1).bin" \
         sac-ctb-chicago-color-r07-disc1.xdelta \
-       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000)[Disc 1].bin"
+       "Final Fantasy 7 (Shinra Archaeology Cut v1.0.5 + CTB Wait fix + Chicago font + R06g text colors + R07 kernel wording + damage cap 32000 + ffwd-amp scratch + ffwd-amp menu)[Disc 1].bin"
 ```
 
 For set A, swap in `sac-ctb-chicago-color-disc1.xdelta` and drop `R07 kernel wording + ` from the
@@ -68,26 +73,24 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `7b5e7083786b470f6c9ad4e40839a57a74baced6` |
-| 2 | 728,122,752 | `5ed3352857138930c368c1bb1f32868c2094dc2f` |
-| 3 | 656,365,584 | `e9ac60336862e64e96843a1992ed6140dc85e1f0` |
+| 1 | 742,900,368 | `e694f59e90e5df0226f2e02b3ff03adf5dfe30f4` |
+| 2 | 728,122,752 | `1c2e2748595e41fb84303722678990586ba23cca` |
+| 3 | 656,365,584 | `8a86b0cdf54958b028f6eee72b5db864da62ff76` |
 
-These sha1s and the delta tables below are the **published v1.6.3 record**: the v1.6.2 stack
-rebuilt hook-free on 2026-12-15 (the pulled L2+R2 candidate's bytes removed) and playtested
-2026-12-16. `sac_atb` builds are not byte-reproducible (`docs/skill-gotchas.md`), so the bytes
-differ from the published v1.6.2 record's even though the stack is identical; `dist/` was
-regenerated from this rebuild and `check_release --roundtrip` proves base + delta == these
-bytes.
+These sha1s and the delta tables below are the **published v1.6.4 record**: the v1.6.3 stack
+plus the L2 hold-to-accelerate hook, built 2026-12-21. `sac_atb` builds are not byte-reproducible
+(`docs/skill-gotchas.md`); `dist/` was regenerated from this build and
+`check_release --roundtrip` proves base + delta == these bytes.
 
-Set A's expected output (the v1.6.2 stack - Wait fix, timer/Haste hunk, Wait-by-default,
+Set A's expected output (the v1.6.3 stack - Wait fix, timer/Haste hunk, Wait-by-default,
 limits/counters pause; applying the three `dist/` deltas regenerated from this rebuild
 reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `a8039ae0c3d23765e90ee55c96c2b41e0c4366c6` |
-| 2 | 728,146,272 | `2eb0f5a59a1cd280c8363153fb96d13ac4d8dc68` |
-| 3 | 656,389,104 | `453dc60ec630ed853823e00a2bebed23e625cf5a` |
+| 1 | 742,923,888 | `c269f268ec147c3e8db08d96ea5b34b8571f6471` |
+| 2 | 728,146,272 | `0b91944a555a3f89b3d0270bb9b20ff1bd930521` |
+| 3 | 656,389,104 | `70d4621b47bac65832a8acba64bc68bc51565c74` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
@@ -193,8 +196,10 @@ tools/ff7tools/untrans work/r06g/R06g-DiscN.bin work/trans_chicago_dN   # ~20 mi
 python3 -X utf8 tools/colorport.py work/sac_dumps_dN work/trans_chicago_dN work/colorfix_dumps_dN field
 tools/ff7tools/trans work/colorfix_dumps_dN work/colorfix_tree_dN        # whole tree; only FIELD is reused
 # copy the maps colorport actually changed (see work/colorport_report.tsv) -> work/colorfix_dats/dN/
-# Set A pool - colored SAC wording, no R07 wording or kernel:
-DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/colorfix_dats --out archeology_ctb_chicago_color
+# Set A pool - colored SAC wording, no R07 wording or kernel. Both sets
+# carry the L2-hold fast-forward hook (--ffwd-amp --ffwd-amp-menu: hold
+# L2 during a limit/summon cinematic to run its clock at 4x):
+DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/colorfix_dats --ffwd-amp --ffwd-amp-menu --out archeology_ctb_chicago_color
 # Set B's wording pass (The Reunion text plus drafted refusals, windows +32 px) re-runs on the
 # colored dumps and folds over a copy of the set-A pool: tools/build_setB_colorfix.sh, run once
 # the R07 kernel member below exists. It ends with the set-B release build itself.

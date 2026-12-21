@@ -16,7 +16,7 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 128,
+        "size": 160,
         "start": "0x8004a700"
       }
     ],
@@ -42,7 +42,7 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 128,
+        "size": 160,
         "start": "0x8004a700"
       }
     ],
@@ -68,7 +68,7 @@
     "claims": [
       {
         "name": "ffwd_amp",
-        "size": 128,
+        "size": 160,
         "start": "0x8004a700"
       }
     ],

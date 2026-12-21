@@ -1,14 +1,14 @@
-# status - ffvii-shinra (current, 2026-12-20)
+# status - ffvii-shinra (current, 2026-12-21)
 
-**ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field
-movement input is the new wall.** The user's `summon.mcr` (Bahamut + Neo Bahamut equipped) is
-installed as the DS memcard, so Continue is live; `dssummon.load_save` now handles the two-slot-
-screen load sequence and `dsscreen.scene` separates both slot screens from the field (unit-tested).
-Both A/B arms load the save to the field (No.5 Reactor, indoors). But field movement does not
-happen: MCP-only 8 s direction holds give pixel-identical frames, the pad word `0x80062D78` reads
-0x0000 during holds while menu-level taps land in the same session. Next door: pad-word scan,
-then an outdoor-spawn save or field save state. Evidence: findings Session 29; plan: handoff
-"Next-session plan (after Session 29)".
+**ffwd feature SHIPPED in the v1.6.4 build (release-ready, awaiting publish go-ahead).** Hold
+**L2** during a limit break or summon cinematic and its cutscene clock runs at 4x; releasing L2
+stops instantly. The hook is a cave in the boot exe reading the decoded pad word, amplifying only
+while the battle menu is closed inside an armed episode. Proven end-to-end on DuckStation
+against both sets' builds: patched cast deltas ~124-128/sample vs ~31-32 on control, clean
+completion, 1x on release. Both release sets rebuilt with `--ffwd-amp --ffwd-amp-menu`,
+`verify_kernel` 1680/1680 x3, `verify_final` + `verify_field_text` green,
+`check_release --roundtrip` 0 mismatches. Evidence: `docs/ffwd-re-findings.md` Sessions
+20-30. The trigger is L2 alone (2026-12-21 playtest ruling); L1+R1 / L2+R2 are not bound.
 
 **ffwd Session 28 (2026-12-20): the DS A/B landed - the hook amplifies the cutscene clock +4 on
 hardware and the episode ends ~14% shorter; the "hook stall" was a harness false positive.**

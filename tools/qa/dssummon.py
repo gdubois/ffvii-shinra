@@ -235,34 +235,18 @@ def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) ->
         time.sleep(0.5)
         log.write(f"pre-menu CLK={int.from_bytes(mcp.read_mem(ep.CLK, 4), 'little'):#010x} "
                   f"menu={mcp.read_mem16(ep.MENU):#06x} t={time.monotonic():.1f}\n")
-    opened = ep.open_menu(mcp, 20.0, log)
+    opened = ep.open_menu(mcp, 180.0, log)
     if opened is None:
-        # Battle fade-in can outlast one window (patch6: blank gray
-        # frame, menu never opened); retry once before giving up.
-        # Diagnose first: hold circle continuously and sample the
-        # pad word DURING the hold - reads after release can miss
-        # the decode, so a tap-based 0x0 is not proof of death.
-        dsinput._send(dsinput.VK[ep.PAD_CIRCLE], True)
-        held = []
-        try:
-            for _ in range(10):
-                time.sleep(0.3)
-                held.append(mcp.read_mem16(ep.PAD_WORD))
-        finally:
-            dsinput._send(dsinput.VK[ep.PAD_CIRCLE], False)
-        log.write(f"pad hold diagnostic: {[hex(w) for w in held]}\n")
-        for path in ("ep.tap", "mcp.press"):
-            words = []
-            for _ in range(5):
-                if path == "ep.tap":
-                    ep.tap(ep.PAD_CIRCLE)
-                else:
-                    mcp.press("circle", 16)
-                words.append(mcp.read_mem16(ep.PAD_WORD))
-                time.sleep(0.2)
-            log.write(f"pad diagnostic {path}: {[hex(w) for w in words]}\n")
+        # The intro can outlast one window (patch6: blank gray
+        # frame, menu never opened); retry passively once before
+        # giving up. Measured 2026-12-21: the intro took 5 s,
+        # ~96 s and ~141 s across three runs on the same build -
+        # emulator speed, not the hook - so the window must be
+        # generous. Do NOT tap to diagnose here: pad activity
+        # stalls the intro itself, and a tap-based pad-word read
+        # after release misses the decode anyway.
         mcp.shot(probe.with_name("menu_retry.png"))
-        opened = ep.open_menu(mcp, 20.0, log)
+        opened = ep.open_menu(mcp, 180.0, log)
     if opened is None:
         log.write("command menu never opened\n")
         return []
@@ -307,14 +291,17 @@ def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) ->
     mcp.shot(probe.with_name("limit_confirm.png"))
     # The hook amplifies only while L2 is held (2026-12-20 ruling), so
     # the A/B sample holds L2 for the whole window; --ffwd off measures
-    # the same cast at retail rate.
+    # the same cast at retail rate. Hold via the MCP bus: Qt key
+    # injection was dead in this session's pad diagnostics while MCP
+    # press_button toggled the pad word (padmap, 2026-12-21).
     if ffwd:
-        dsinput._send(dsinput.VK["1"], True)
+        mcp.call("press_button", button="l2",
+                 duration_frames=60 * int(seconds) + 600)
     try:
         pcs = ep.sample_clock(mcp, seconds, log)
     finally:
         if ffwd:
-            dsinput._send(dsinput.VK["1"], False)
+            mcp.call("release_button", button="l2")
     log.write(f"clock deltas: {pcs}\n")
     return pcs
 

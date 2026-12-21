@@ -105,6 +105,7 @@ section in order; a new entry adds its own line there.
 - [DuckStation harness (2026-12-19): pad taps were truncated by the immediate release; cold boot-to-battle in 111 s](#duckstation-harness-2026-12-19-pad-taps-were-truncated-by-the-immediate-release-cold-boot-to-battle-in-111-s)
 - [ffwd Session 28 (2026-12-20): the hook stall was a harness false positive; the DS A/B proves +4 amplification on hardware](#ffwd-session-28-2026-12-20-the-hook-stall-was-a-harness-false-positive-the-ds-ab-proves-4-amplification-on-hardware)
 - [ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall](#ffwd-session-29-2026-12-20-summon-coverage-reaches-the-field-from-the-user-save-field-movement-input-is-the-new-wall)
+- [ffwd v1.6.4 release build (2026-12-21): the L2 hold-to-accelerate hook ships in both sets](#ffwd-v164-release-build-2026-12-21-the-l2-hold-to-accelerate-hook-ships-in-both-sets)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3038,3 +3039,19 @@ save spawns script-locked. The Reactor spawn cannot roll encounters indoors anyw
 (cheapest first): read-only pad-word scan during an MCP hold, field circle hold against menu
 words, then a user outdoor-spawn save or field save state. Plan: handoff "Next-session plan
 (2026-12-20, after Session 29)".
+
+## ffwd v1.6.4 release build (2026-12-21): the L2 hold-to-accelerate hook ships in both sets
+
+The feature the never-shelve ruling kept open lands. Trigger is **L2 alone** (2026-12-21
+playtest ruling; L1+R1 and L2+R2 are not bound): hold L2 during a limit break or summon
+cinematic and the cutscene clock runs at 4x, releasing L2 stops instantly. The hook is a cave
+in the boot exe reading the decoded pad word, gated on the battle menu being closed inside an
+armed episode, so field and normal battle play are untouched. Proven end-to-end on
+DuckStation against both sets' builds (patched cast deltas ~124-128/sample vs ~31-32 on
+control; clean completion; 1x on release); evidence in `docs/ffwd-re-findings.md` Sessions
+20-30. Both release sets rebuilt with `--ffwd-amp --ffwd-amp-menu` (build flags documented in
+AGENTS.md / README / `tools/build_setB_colorfix.sh`); `verify_kernel` 1680/1680 x3,
+`verify_final` (now pins the ffwd menu exe shape) + `verify_field_text` green,
+`check_release --roundtrip` 0 mismatches. `dist/` regenerated; README and
+`dist/release_notes.md` carry the v1.6.4 record. Publishing (tag + GitHub release) awaits
+the user's go-ahead.

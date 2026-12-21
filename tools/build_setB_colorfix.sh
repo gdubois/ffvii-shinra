@@ -47,5 +47,5 @@ done
 
 echo "== set B release build"
 DMGCAP=32000 python3 -X utf8 tools/sac_atb.py --font --dat work/colorfix_r07_dats --members work/r07_ov \
-  --out archeology_ctb_chicago_color_r07
+  --ffwd-amp --ffwd-amp-menu --out archeology_ctb_chicago_color_r07
 echo "== set B done"
