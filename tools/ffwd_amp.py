@@ -114,12 +114,15 @@ MENU_SUBMENU = 0x001B
 MENU_SEED_LIMIT = 0x001C
 SPAN_THRESHOLD = 30 # consecutive closed frames after a visible menu to arm
 SPAN_SEED = 0x7FFF # span value a visible-menu frame loads (countdown start)
-# Battle mode word: 2 while the battle loads (menu builder runs), flips to
-# 1 when the battle is interactive. Seeding only at MODE==1 keeps the
-# load-phase menu build from arming the amplifier during the battle
-# intro (Session 30: intro amp desyncs the enemy Side-attack lock).
+# Battle mode word: 2 throughout a battle - load, intro, and the
+# interactive menu (measured 2026-12-21: 40 s of menu-open polling
+# reads 2 every frame; field/movie reads 0). The old MODE==1 gate
+# therefore never seeded in battle and the span decremented from
+# boot-zero into negative space - cold-boot casts never armed.
+# Seeding at MODE==2 is safe: a load-phase seed is decremented away
+# by the long FFFF intro before any cast can follow.
 MODE_WORD = 0x800F7DAA
-MODE_INTERACTIVE = 1
+MODE_INTERACTIVE = 2
 # Span word lives in the claim slack past the 160-byte body: the same
 # boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
 SPAN_WORD = CAVE + 160
@@ -285,7 +288,8 @@ def assemble_cave(
     if menu_check:
         # Session 27 plan item 1: the episode predicate lives in the hook;
         # Session 30 makes it edge-triggered and MODE-gated. Per frame: a
-        # menu-visible frame at MODE==1 (interactive battle) seeds the span
+        # menu-visible frame at MODE==2 (battle, measured 2026-12-21)
+        # seeds the span
         # word at SPAN_SEED; each menu-closed frame decrements it and
         # amplifies once it falls below SPAN_SEED - SPAN_THRESHOLD + 1. A
         # hidden span that never follows an interactive visible menu

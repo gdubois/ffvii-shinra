@@ -107,6 +107,7 @@ section in order; a new entry adds its own line there.
 - [ffwd Session 29 (2026-12-20): summon coverage reaches the field from the user save; field movement input is the new wall](#ffwd-session-29-2026-12-20-summon-coverage-reaches-the-field-from-the-user-save-field-movement-input-is-the-new-wall)
 - [ffwd v1.6.4 release build (2026-12-21): the L2 hold-to-accelerate hook ships in both sets](#ffwd-v164-release-build-2026-12-21-the-l2-hold-to-accelerate-hook-ships-in-both-sets)
 - [ffwd Session 31 (2026-12-21): first-battle freeze was the cave clobbering $gp, not a hang](#ffwd-session-31-2026-12-21-first-battle-freeze-was-the-cave-clobbering-gp-not-a-hang)
+- [ffwd Session 32 (2026-12-21): the MODE==1 seed gate was wrong - cold-boot casts never armed](#ffwd-session-32-2026-12-21-the-mode1-seed-gate-was-wrong---cold-boot-casts-never-armed)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3068,3 +3069,19 @@ is `$gp` (callee-saved); the cave clobbered it on every dispatcher call. Fixed t
 at the first poll; all gates green (verify_kernel 1680/1680 x3, verify_final,
 verify_field_text, 303 tests, ruff, mypy, check_release --roundtrip 0 mismatches);
 `dist/` regenerated and doc tables refreshed. Evidence: findings Session 31.
+
+## ffwd Session 32 (2026-12-21): the MODE==1 seed gate was wrong - cold-boot casts never armed
+
+The shipped amp-menu hook seeded its span countdown only on a menu-visible frame at
+`MODE == 1`, on the belief the mode word flips 2 (load) -> 1 (interactive). Measured on
+DuckStation cold boot: MODE reads 2 throughout a battle (load, intro, 40 s of interactive
+menu) and 0 in field/movie, so the seed never fired in battle; the span decremented from
+boot-zero into negative space (`0xf939`) and never armed - cold-boot Limit casts ran retail
+(~33 clock units/sample) despite L2 held and `st == 2`. Field-seeded savestate arms
+amplified only because `MENU == 0, MODE == 1` on the field seeds the span first. Fix: one
+constant, `MODE_INTERACTIVE` 1 -> 2 in `tools/ffwd_amp.py`; pinning test rewritten. Both
+sets rebuilt; cold boot seeds at `0x7FFF` and amplifies the Limit cinematic at ~4x
+(124-136/sample, `work/qa_coldboot.py`, `COLD-BOOT FFWD OK`). All gates green
+(verify_kernel 1680/1680 x3 per set, verify_final, verify_field_text, 312 tests, ruff,
+mypy, check_release --roundtrip 0 mismatches); `dist/` regenerated and doc tables
+refreshed. Evidence: findings Session 32.

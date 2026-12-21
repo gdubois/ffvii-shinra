@@ -401,17 +401,17 @@ def test_menu_predicate_arms_only_after_the_span_reaches_threshold() -> None:
     )
 
 
-def test_menu_load_phase_menu_build_never_seeds() -> None:
-    """Session 30: the menu builder runs during battle load (MODE==2) and
-    shows the menu briefly; seeding there armed the amplifier during the
-    battle intro and desynced the enemy Side-attack lock. Only an
-    interactive (MODE==1) visible-menu frame seeds the countdown."""
-    m = _Machine(menu_check=True, mode=2)  # loading, menu visible
+def test_menu_field_mode_never_seeds() -> None:
+    """Measured 2026-12-21: MODE is 2 throughout a battle (load, intro,
+    interactive menu) and 0 in field/movie. Only a MODE==2 visible-menu
+    frame seeds; a field-mode visible word must not seed, or the span
+    would arm on the next menu-closed window with no battle at all."""
+    m = _Machine(menu_check=True, mode=0)  # field, menu word visible
     m.mem[ffwd_amp.MENU_WORD] = 0x0001
     _frames(m, 5)
     assert m._load(ffwd_amp.SPAN_WORD) == 0  # never seeded
     assert all(w == CLOCK0 + i + 1 for i, w in enumerate(m.clock_writes))
-    m.mem[ffwd_amp.MODE_WORD] = ffwd_amp.MODE_INTERACTIVE  # battle live
+    m.mem[ffwd_amp.MODE_WORD] = ffwd_amp.MODE_INTERACTIVE  # battle
     _frames(m, 1)
     assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
     m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED

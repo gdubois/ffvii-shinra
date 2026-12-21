@@ -73,9 +73,9 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `1c5e30afbf04f7a5987c7304934b3ae41df7d3c6` |
-| 2 | 728,122,752 | `cb9398dd783d10469dd59f6f6478e7999a5ab9b4` |
-| 3 | 656,365,584 | `0d21f62e130d3f502ca4ceb1973f0129983086fd` |
+| 1 | 742,900,368 | `1e2c9d34d8a62fde3fedba3e3c7789c333d09c54` |
+| 2 | 728,122,752 | `fa1857703a655702802c57f925e268684c31c2c6` |
+| 3 | 656,365,584 | `a43314c29f83d0ba4448c26654fce87fef4279b3` |
 
 These sha1s and the delta tables below are the **published v1.6.4 record**: the v1.6.3 stack
 plus the L2 hold-to-accelerate hook, built 2026-12-21. `sac_atb` builds are not byte-reproducible
@@ -88,9 +88,9 @@ reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `af48b8a963c4ee7c4880adfe734393d17267507d` |
-| 2 | 728,146,272 | `6d5a4e9959e94d07b450996a69a10e9cdc045051` |
-| 3 | 656,389,104 | `a76796523557e75454d88e40c25086f1a552c9ff` |
+| 1 | 742,923,888 | `24582f7aecddb0869ac68c9a281a2514c215a8c2` |
+| 2 | 728,146,272 | `365c1c4c13bb89a47462fbc94873f218febf902e` |
+| 3 | 656,389,104 | `7a2bbe952659231c63b720c79993c2b753a99197` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

@@ -3137,3 +3137,23 @@ needs 36 frames (600 ms).
 (`'NoneType' object has no attribute 'stdout'`, dsinput.py:49) that fail identically
 with `dssummon.py` stashed; mypy's single error is the untracked
 `tools/tests/test_install_save.py` import. 304 tests pass; ruff clean.
+
+## Session 32 (2026-12-21): the MODE==1 seed gate was wrong - cold-boot casts never armed
+
+The shipped amp-menu hook seeded its span countdown only on a menu-visible frame at
+`MODE == 1`, on the Session-30 belief that the mode word flips 2 (load) -> 1 (interactive).
+Measured on DuckStation cold boot (`work/qa_coldboot.py`, `work/mode_poll.py`): the mode
+word reads **2 throughout a battle** - load, intro, and 40 s of interactive menu - and 0
+in field/movie. The seed therefore never fired in battle; the span word decremented from
+boot-zero into negative space (`0xf939`, -3175) and never armed, so cold-boot Limit casts
+ran retail (~33 clock units per sample) despite L2 held (pad word `0x0001`) and `st == 2`.
+Field-seeded savestate arms amplified because `MENU == 0, MODE == 1` on the field seeds
+the span before the battle; cold boot has no field phase, so only that path ever worked.
+
+Fix: one constant, `MODE_INTERACTIVE` 1 -> 2 in `tools/ffwd_amp.py` (safe: a load-phase
+seed is decremented away by the long FFFF intro before any cast can follow). Pinning
+test rewritten (`test_menu_field_mode_never_seeds`: mode 0 never seeds, mode 2 seeds).
+Rebuilt both sets; cold boot now seeds at `0x7FFF`, arms after 30 closed frames, and
+amplifies the Limit cinematic at ~4x (at-cast-fire deltas 124-136 vs ~33 retail,
+`COLD-BOOT FFWD OK`). Gates: verify_kernel 1680/1680 x3 per set, verify_final,
+verify_field_text, 312 tests, ruff, mypy, check_release --roundtrip 0 mismatches.
