@@ -215,8 +215,9 @@ def walk_to_battle(mcp: dsmcp.MCP, log, seconds: float, out: Path | None = None)
     return False
 
 
-def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) -> list[int]:
-    """Open the command menu and fire the LIMIT cast.
+def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool,
+                summon: bool = False) -> list[int]:
+    """Open the command menu and fire the LIMIT (or SUMMON) cast.
 
     The menu opens with the hand already on the LIMIT row (bars
     pre-poked from field entry, since the menu builder reads them
@@ -225,7 +226,9 @@ def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) ->
     confirm-pending transitions, not locks, and 400 ms holds
     progress every state (probe_lock18, runs 18-19). The cast
     uses the same cutscene clock as a summon, so it is the
-    episode vehicle for the A/B.
+    episode vehicle for the A/B. With ``summon`` the hand is
+    walked one row down to Sum first (ctrl43: a DOWN moved it to
+    Sum); the submenu walk is then the same state machine.
     """
     # Menu-closed CLK rate: the amp-menu hook arms on any 30-frame
     # menu-closed span, so battle opening (menu hidden) may amplify
@@ -251,6 +254,31 @@ def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) ->
         log.write("command menu never opened\n")
         return []
     log.write(f"menu open t={time.monotonic():.1f}\n")
+    if summon:
+        # Hand starts on Limit; DOWN lands on Sum (ctrl43). Verify
+        # the row actually moved: a tap during the enemy's
+        # "Side attack!" lock is void (measured 2026-12-21: hand
+        # still on Limit after one tap), so re-tap until the glove
+        # centroid reads in the Sum band [0.86, 0.92) (Limit/Magic
+        # sit below 0.85, Item above 0.92, in both menu shapes).
+        # MCP-only steps: the alternating Qt tap is void on the field,
+        # and a 24 frame hold auto-repeats, moving two rows past the
+        # Sum band (2026-12-21). An 8 frame hold moves exactly one
+        # row; re-read the glove centroid each attempt and converge.
+        key = "down"
+        for _attempt in range(8):
+            mcp.press(key, 8)
+            time.sleep(0.6)
+            mcp.shot(probe.with_name("summon_row.png"))
+            gy = dsscreen.glove_y(probe.with_name("summon_row.png"))
+            log.write(f"summon nav glove_y={gy} attempt={_attempt} key={key}\n")
+            if gy is not None and 0.86 <= gy < 0.92:
+                break
+            key = "up" if (gy is not None and gy >= 0.92) else "down"
+        else:
+            log.write("hand never reached Sum; aborting rather than firing a Limit\n")
+            return []
+        log.write(f"summon row reached t={time.monotonic():.1f} menu={mcp.read_mem16(ep.MENU):#06x}\n")
     # Fast rounds: the menu opens with the hand already on Limit
     # (ctrl43: a DOWN moved it to Sum, whose confirm is a no-op), so
     # fire three 30-frame confirms directly. The enemy's "Side
@@ -260,53 +288,84 @@ def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) ->
     # transition) -> 1 -> 0 -> 0x001b (submenu) -> 0xffff (cast).
     # 0x0018 is NOT an enemy-acting lock: probe_lock18 (2026-12-21)
     # drove it with 400 ms holds; waiting on it stalls forever.
-    def _trace(tag: str) -> None:
-        log.write(f"{tag} CLK={int.from_bytes(mcp.read_mem(ep.CLK, 4), 'little'):#010x} "
-                  f"menu={mcp.read_mem16(ep.MENU):#06x} t={time.monotonic():.1f}\n")
-
-    for round_no in range(3):
-        if mcp.read_mem16(ep.MENU) not in (1, 0x0018) and ep.open_menu(mcp, 20.0, log) is None:
-            log.write("menu never reopened\n")
-            break
-        # MENU word: 1 = interactive menu, 0x0018/0 = confirm-pending
-        # transitions after a confirm, 0x001b = Limit submenu open.
-        # 400 ms holds progress every state (probe_lock18, run 18);
-        # ep.tap alternates MCP/Qt with a foreground re-assert
-        # (mcp.press-only reads void once the submenu is open).
-        seen_submenu = False
-        for attempt in range(12):
-            menu = mcp.read_mem16(ep.MENU)
-            _trace(f"round {round_no} poll {attempt}")
-            if menu == 0x001b:
-                seen_submenu = True
-            if seen_submenu and menu not in (0, 1, 0x0018, 0x001b):
-                break  # cast fired: menu closed, animation running
-            if menu in (0, 1, 0x0018, 0x001b):
-                ep.tap(ep.PAD_CIRCLE, hold_ms=400)
-                time.sleep(0.4)
-            else:
-                time.sleep(0.4)
-        if seen_submenu and mcp.read_mem16(ep.MENU) not in (0, 1, 0x0018, 0x001b):
-            break
-    mcp.shot(probe.with_name("limit_confirm.png"))
     # The hook amplifies only while L2 is held (2026-12-20 ruling), so
-    # the A/B sample holds L2 for the whole window; --ffwd off measures
-    # the same cast at retail rate. Hold via the MCP bus: Qt key
-    # injection was dead in this session's pad diagnostics while MCP
-    # press_button toggled the pad word (padmap, 2026-12-21).
-    if ffwd:
-        mcp.call("press_button", button="l2",
-                 duration_frames=60 * int(seconds) + 600)
+    # hold it through the cast + sample window; --ffwd off measures the
+    # same cast at retail rate. Hold via the MCP bus: Qt key injection
+    # is dead on the field (2026-12-21: PostMessage and SendInput both
+    # read pad 0x0 while MCP press_button moves the party), so the
+    # confirm tap is MCP-only too. L2 goes down only once the cast
+    # has fired (menu closed): held during the submenu, circle
+    # never confirms (measured 2026-12-21).
+    l2_held = False
     try:
-        pcs = ep.sample_clock(mcp, seconds, log)
+        def _trace(tag: str) -> None:
+            log.write(f"{tag} CLK={int.from_bytes(mcp.read_mem(ep.CLK, 4), 'little'):#010x} "
+                      f"menu={mcp.read_mem16(ep.MENU):#06x} t={time.monotonic():.1f}\n")
+
+        for round_no in range(4):
+            # A submenu left open by a backed-out confirm (0x7/0x1b)
+            # is retried in place; open_menu is only for a closed menu.
+            if mcp.read_mem16(ep.MENU) not in (1, 0x0018, 0x0007, 0x001b, 0) \
+                    and ep.open_menu(mcp, 20.0, log) is None:
+                log.write("menu never reopened\n")
+                break
+            # MENU word: 1 = interactive menu, 0x0018/0 = confirm-pending
+            # transitions after a confirm, 0x0007 = Sum submenu open,
+            # 0x001b = Limit submenu open. 400 ms (24-frame) holds
+            # progress every state (probe_lock18, run 18).
+            seen_submenu = False
+            ffff_streak = 0
+            # Confirms are flaky per press (measured 2026-12-21:
+            # up to 4 void presses, then a back-out to 0x0001, then
+            # the cast on the reopen); 20 attempts absorb that.
+            for attempt in range(20):
+                menu = mcp.read_mem16(ep.MENU)
+                _trace(f"round {round_no} poll {attempt}")
+                if menu in (0x0007, 0x001b):
+                    seen_submenu = True
+                # A single FFFF read is a menu transition, not a
+                # cast (control arm, 2026-12-21: broke on a 1-poll
+                # FFFF, then sampled normal battle). Require two
+                # consecutive FFFF reads.
+                ffff_streak = ffff_streak + 1 if menu == 0xffff else 0
+                if seen_submenu and ffff_streak >= 2:
+                    # Cast fired: L2 goes down only now. Held during
+                    # the submenu, circle never confirms (measured
+                    # 2026-12-21: 3x 36f void with L2, fires without).
+                    if ffwd and not l2_held:
+                        mcp.call("press_button", button="l2",
+                                 duration_frames=60 * int(seconds) + 1800)
+                        l2_held = True
+                    break  # menu closed, animation running
+                if menu in (0, 1, 0x0018, 0x0007, 0x001b):
+                    # The main menu opens the submenu on 24 frames; the
+                    # settled submenu confirm needs 36 frames (600 ms):
+                    # 24f reads void there (measured 2026-12-21:
+                    # 24f -> 0x0, 36f -> 0xffff cast). Confirms are
+                    # eaten while the submenu hand sits still: every
+                    # third void attempt nudges DOWN first (DOWN then
+                    # circle fired in the 2026-12-21 probe).
+                    if seen_submenu and attempt % 3 == 2:
+                        mcp.press("down", 8)
+                        time.sleep(0.4)
+                    mcp.press("circle", 36 if seen_submenu else 24)
+                    time.sleep(0.4)
+                else:
+                    time.sleep(0.4)
+            # No round-end break: a lone FFFF is a transition. The
+            # next round re-polls and the streak gate decides.
+        # Sample immediately at cast-fire: the FFFF span is ~2 s, so a
+        # screenshot first would miss most of it. Sample before the shot.
+        pcs = ep.sample_clock_span(mcp, seconds, log)
+        mcp.shot(probe.with_name("limit_confirm.png"))
     finally:
-        if ffwd:
+        if l2_held:
             mcp.call("release_button", button="l2")
     log.write(f"clock deltas: {pcs}\n")
     return pcs
 
 
-def run(out: Path, seconds: float, ffwd: bool) -> list[int]:
+def run(out: Path, seconds: float, ffwd: bool, summon: bool = False) -> list[int]:
     out.mkdir(parents=True, exist_ok=True)
     probe = out / "probe.png"
     dsinput.offscreen(dsinput.find_hwnd())
@@ -321,7 +380,11 @@ def run(out: Path, seconds: float, ffwd: bool) -> list[int]:
         if not ep.skip_credits(mcp, log, probe, 150.0):
             log.write("credits never skipped\n")
             return []
-        if not load_save(mcp, log, probe, 60.0):
+        # 60 s was not enough twice on the r07 build: the post-confirm
+        # black phase ran past the cap before the field faded in.
+        # 2026-12-21: black phase measured ~9-10 min on this machine
+        # (archived run faded in at ~7 s), so cap at 700 s.
+        if not load_save(mcp, log, probe, 700.0):
             return []
         log.write(f"field reached t={time.monotonic():.1f}\n")
         # measured reactor route; up to 300 s covers the encounter roll
@@ -334,7 +397,7 @@ def run(out: Path, seconds: float, ffwd: bool) -> list[int]:
         log.write(f"battle started mode={mcp.read_mem16(ep.MODE):#06x} "
                   f"readback={[mcp.read_mem(p + ep.BAR_OFF, 1)[0] for p in ep.PARTY]} "
                   f"t={time.monotonic():.1f}\n")
-        return cast_summon(mcp, log, probe, seconds, ffwd)
+        return cast_summon(mcp, log, probe, seconds, ffwd, summon=summon)
 
 
 def main() -> int:
@@ -342,8 +405,10 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("work/qa_summon"))
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--ffwd", action="store_true", help="hold fast-forward during the cast")
+    ap.add_argument("--summon", action="store_true",
+                    help="cast a summon (hand walked to Sum) instead of a Limit")
     a = ap.parse_args()
-    pcs = run(a.out, a.seconds, a.ffwd)
+    pcs = run(a.out, a.seconds, a.ffwd, summon=a.summon)
     print(f"episode clock samples={len(pcs)} total={sum(pcs)}")
     return 0 if pcs else 1
 

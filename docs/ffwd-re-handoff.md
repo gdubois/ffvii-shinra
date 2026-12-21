@@ -8,13 +8,13 @@
 > and the shipped-build state in `docs/status.md`. Do not re-walk the dead ends in §3 — each is
 > closed with hardware or static evidence.
 
-> **2026-12-20 latest: Session 28 closed the stall door as a harness artifact (the prologue
-> false-positives never launched New Game) and landed the DS A/B: the hook arm amplifies the
-> cutscene clock +4 on hardware (slope delta 492 vs control 121) and the episode ends ~14%
-> shorter. Session 29 opened summon coverage: the user save loads to the field on both arms,
-> but field movement input is a new wall (findings Session 29). A fresh session picks up at
-> `## Next-session plan (2026-12-20, after Session 29)` at the very bottom; read it before §3.
-> The earlier pointers (2026-12-18/19/28) are superseded; their plans remain below as history.**
+> **2026-12-21 latest: Session 32 proves the feature end to end on DuckStation for summons:
+> from the field savestate, the Ifrit cast amplifies 4.06x under L2 (in-span delta 2544 vs
+> control 903) and returns to retail rate when the episode ends (findings Session 32). The
+> trigger is L2 alone (Session 30), and the shipped cave's `$gp` clobber is fixed (Session 31).
+> A fresh session picks up at `## Next-session plan (2026-12-21, after Session 32)` at the
+> very bottom; read it before §3. Earlier pointers are superseded; their plans remain below
+> as history.**
 
 **State as of 2026-12-14 (commit `f735ca3`), superseded by a user ruling the same day:** the
 RAM-lever investigation is closed — no safe RAM-resident mechanism exists and every candidate is
@@ -875,3 +875,20 @@ encounter there anyway.
    Then: `tools/qa/dssummon.py` cast_summon + `sample_clock` A/B exactly as the limit path runs.
 4. Record as findings Session 30 and refresh the state line at the top of this file. The
    never-shelve ruling (2026-12-14) stands and coverage must include summons, not only limits.
+
+## Next-session plan (2026-12-21, after Session 32)
+
+The summon A/B is closed: L2 alone amplifies the Ifrit episode 4.06x on DuckStation and
+the guard closes with the episode (`work/qa_state_arm.py --ffwd` vs control, findings
+Session 32). Remaining work, in order:
+
+1. **Limit-class A/B on the same driver.** The driver now casts summons; the Limit path
+   (hand on Limit, submenu 0x001b) uses the same confirm loop. Run `--seconds 15` with
+   and without `--ffwd` on the non-summon path and record the deltas.
+2. **Pre-release safety suite.** Mid-episode restore on PCSX-Redux; DuckStation user
+   playtest for window confirmation; rebuild both disc sets with the Session 31 K0 fix
+   and re-run verify_kernel (1680/1680), verify_final, verify_field_text.
+3. **Fix the two pre-existing test failures** (`tools/tests/test_dslaunch.py`,
+   `dsinput.py:49` NoneType stdout) and the mypy import error in the untracked
+   `tools/tests/test_install_save.py` before release.
+4. Do NOT re-walk the §3 dead ends. Poke evidence is void on dynarec.

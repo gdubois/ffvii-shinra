@@ -3110,3 +3110,30 @@ set A (CLK 0x3630) and set B (CLK 0x360d), matching control. Gates: verify_kerne
 `dist/` regenerated, `check_release --roundtrip` 0 mismatches after the doc-table
 refresh. Lesson for the census: register-number comments are claims too - verify
 against the ABI, not the mnemonic the disassembler prints for the old constant.
+
+## Session 32 (2026-12-21): the summon cast proves the feature end to end on DuckStation - L2 amplifies the Ifrit episode 4x, window closes with the episode
+
+**1. The A/B, clean.** From the field savestate (slot 9, r07 build), `work/qa_state_arm.py`
+walks the measured route into battle, casts Ifrit from the Sum submenu, and samples the
+cutscene clock (ep.CLK) at 2 Hz for 15 s. Control (no L2): FFFF span open at window end,
+27 polls, in-span delta 903, mean 33.4 frames/poll - retail rate. Treatment (L2 held from
+cast-fire): FFFF span 10.7 s (19 polls), in-span delta 2544, mean 133.9 frames/poll -
+**4.06x amplification**, then the deltas fall back to ~33 while L2 is still held, i.e.
+the guard predicate closes with the episode and does not leak into normal battle. This
+is the first measured amplification on a summon-class episode; the feature's coverage
+now includes summons, not only limits.
+
+**2. The driver bugs that hid it (all in `tools/qa/dssummon.py`).** (a) L2 held during
+the submenu makes circle confirms void (3x 36-frame presses, measured) - L2 must go
+down only once the cast has fired. (b) A 24-frame hold auto-repeats, moving the menu
+hand two rows past the Sum band - nav uses 8-frame holds with glove-centroid feedback.
+(c) Submenu confirms are flaky per press (up to 4 void, then a back-out to 0x0001,
+then the cast); the loop retries 20 attempts x 4 rounds, nudging DOWN every third
+attempt, and requires two consecutive 0xffff reads (a lone FFFF is a menu
+transition). (d) The opening circle press is 24 frames; the settled-submenu confirm
+needs 36 frames (600 ms).
+
+**3. Not regressions.** `tools/tests/test_dslaunch.py` has two pre-existing failures
+(`'NoneType' object has no attribute 'stdout'`, dsinput.py:49) that fail identically
+with `dssummon.py` stashed; mypy's single error is the untracked
+`tools/tests/test_install_save.py` import. 304 tests pass; ruff clean.

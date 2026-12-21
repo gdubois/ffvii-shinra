@@ -105,6 +105,9 @@ def _stub_env(monkeypatch, tmp_path) -> list:
     exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(dslaunch, "DS_EXE", exe)
     monkeypatch.setattr(dslaunch, "check_settings", lambda *a, **k: [])
+    # Readiness now parks the GUI window via dsinput (real tasklist +
+    # EnumWindows); these tests assert argv/kill order, not parking.
+    monkeypatch.setattr(dslaunch, "park_window", lambda: True)
     calls: list = []
 
     def fake_run(argv, **k):
