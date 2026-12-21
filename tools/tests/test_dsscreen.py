@@ -56,6 +56,27 @@ def test_menu_sword_ratio_gate(tmp_path):
     dark.save(dark_path)
     assert dsscreen.menu_sword(dark_path) is False
 
+def test_is_battle_needs_white_text_in_both_halves(tmp_path):
+    # battle: blue panel with white command text in both bottom halves
+    path = _png(tmp_path / "battle.png", size=(400, 300), fill=(16, 16, 166))
+    im = Image.open(path)
+    px = im.load()
+    for y in range(220, 295):
+        for x in range(15, 395):
+            px[x, y] = (255, 255, 255)
+    im.save(path)
+    assert dsscreen.is_battle(path)
+    # field with left-only flames (the reactor false positive)
+    field = _png(tmp_path / "field.png", size=(400, 300), fill=(16, 60, 140))
+    fim = Image.open(field)
+    fpx = fim.load()
+    for y in range(220, 295):
+        for x in range(15, 180):
+            fpx[x, y] = (255, 255, 255)
+    fim.save(field)
+    assert not dsscreen.is_battle(field)
+
+
 def test_scene_slot_needs_blue_bar_and_white_text(tmp_path):
     # the save-slot screen's full-width blue title bar with white text; a
     # night-sky top band is blue-dominant but carries no white and must not

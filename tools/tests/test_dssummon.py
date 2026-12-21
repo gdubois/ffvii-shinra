@@ -32,6 +32,11 @@ def _slot_rig(monkeypatch, scenes, kinds, rows):
         taps.append(key)
         if key == dssummon.ep.PAD_DOWN:
             state[current["kind"]] += 1
+        if key == dssummon.ep.PAD_CIRCLE:
+            hand["on_title"] = False  # the Continue confirm leaves the title
+
+    def menu_hand(mcp, path):
+        return "continue" if hand["on_title"] else None
 
     def slot_kind(path):
         current["kind"] = next(kinds)
@@ -41,7 +46,8 @@ def _slot_rig(monkeypatch, scenes, kinds, rows):
     monkeypatch.setattr(dssummon.dsscreen, "scene", lambda p: next(scenes))
     monkeypatch.setattr(dssummon.dsscreen, "slot_kind", slot_kind)
     monkeypatch.setattr(dssummon.dsscreen, "glove_row", lambda p, kind: state[kind])
-    monkeypatch.setattr(dssummon.ep, "menu_hand", lambda mcp, path: "continue")
+    hand = {"on_title": True}
+    monkeypatch.setattr(dssummon.ep, "menu_hand", menu_hand)
     monkeypatch.setattr(dssummon.ep, "tap", tap)
     return taps
 
@@ -60,6 +66,22 @@ def test_load_save_picks_slot_then_field(monkeypatch):
     assert dssummon.load_save(mcp, log, Path("p.png"), 30.0)
     # confirm on Continue, one circle per slot screen; the field ends it
     assert taps == [dssummon.ep.PAD_CIRCLE] * 3
+
+def test_load_save_field_via_fade_not_other(monkeypatch):
+    # The field's Save Point dialog classifies as 'slot' (run 13), so
+    # after the full confirm the dark fade is the field signal: the
+    # next non-dark shot ends the load, no extra circles pressed.
+    taps = _slot_rig(
+        monkeypatch,
+        iter(["slot", "slot", "dark", "slot"]),
+        iter(["mini", "full"]),
+        {"mini": 1, "full": 1},
+    )
+    mcp = SimpleNamespace(shot=lambda path: None)
+    log = SimpleNamespace(write=lambda s: None)
+    assert dssummon.load_save(mcp, log, Path("p.png"), 30.0)
+    assert taps == [dssummon.ep.PAD_CIRCLE] * 3
+
 
 def test_load_save_navigates_to_card_two(monkeypatch):
     # the target save lives on the second memory card: one down-tap on the

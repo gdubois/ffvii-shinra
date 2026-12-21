@@ -25,8 +25,6 @@ import dsinput
 import dsmcp
 import dsscreen
 
-WALK_KEYS = (ep.PAD_UP, ep.PAD_DOWN, ep.PAD_LEFT, ep.PAD_RIGHT)
-
 
 def load_save(
     mcp: dsmcp.MCP, log, probe: Path, seconds: float, slot: int = 1, card: int = 1
@@ -40,20 +38,32 @@ def load_save(
     Slot 1); ``slot`` picks the File number on the full screen (hand
     starts on File 01). The user's target save lives on card 2.
     """
-    for i in range(4):
+    for i in range(12):
         hand = ep.menu_hand(mcp, probe)
         log.write(f"title hand={hand} t={time.monotonic():.1f}\n")
         if hand == "continue":
             break
         if hand is None:
-            return False
+            # Boot still settling (sum_diag): retry, don't abort.
+            time.sleep(1.0)
+            continue
         ep.tap(ep.PAD_DOWN)
         time.sleep(0.8)
     else:
         log.write("hand never reached Continue\n")
         return False
-    ep.tap(ep.PAD_CIRCLE)
-    time.sleep(2.0)
+    # A void confirm leaves the title up (runs 11-12: 60 s of 'dark'
+    # screenshots that were the title all along). Re-tap until the hand
+    # is gone, so the slot loop only ever sees the load sequence.
+    for _attempt in range(3):
+        ep.tap(ep.PAD_CIRCLE)
+        time.sleep(2.0)
+        if ep.menu_hand(mcp, probe) is None:
+            break
+        log.write("Continue confirm void, retrying\n")
+    else:
+        log.write("Continue never left the title\n")
+        return False
     # Continue opens two slot screens in a row with no fade between them:
     # the mini panel (top-bar scene class) and the full "Please select a
     # save file" screen, which reads 'other' (its panels are not the top
@@ -66,12 +76,20 @@ def load_save(
     navigated = {"mini": False, "full": False}
     circled = {"mini": False, "full": False}
     full_circles = 0
+    dark_after_full = False  # load fade after the full confirm: next shot is the field
     while time.monotonic() < deadline:
         i += 1
         shot = probe.with_name(f"load_{i}.png")
         mcp.shot(shot)
         scene = dsscreen.scene(shot)
         log.write(f"load scene={scene} t={time.monotonic():.1f}\n")
+        if scene == "dark" and circled["full"]:
+            dark_after_full = True
+        elif dark_after_full:
+            # The Save Point dialog on the field classifies as 'slot'
+            # (blue panel + white text, run 13); the fade, not the
+            # scene class, is the reliable field signal here.
+            return True
         if scene == "slot":
             # Two slot screens in a row with no fade between them; each
             # starts on its first entry (Slot 1 / File 01, measured
@@ -124,51 +142,180 @@ def load_save(
     return False
 
 
-def walk_to_battle(mcp: dsmcp.MCP, log, seconds: float) -> bool:
-    """Cycle direction holds until the battle mode word flips to 2.
+def walk_to_battle(mcp: dsmcp.MCP, log, seconds: float, out: Path | None = None) -> bool:
+    """Walk the measured No.5 Reactor route until the battle panel appears.
 
-    The save room is indoors and indoors never roll encounters (measured
-    2026-12-19, Icicle Lodge), so the walk must leave the building first;
-    the exit door is unknown, hence the four-direction cycle rather than
-    a fixed route.
+    The summon save spawns on the upper catwalk (railing behind, so UP is
+    walled); DOWN 20 s descends the ramp to the core walkway, then LEFT
+    segments roll the encounter (measured 2026-12-20: battle on the sixth
+    7 s LEFT segment). Requires Pad1 = StandardController; with
+    AnalogController the emulator sees the press but the field loop never
+    moves (verified 2026-12-20, ctlstate probe).
     """
+    # The spawn shows the Save Point dialog, which is modal: every walk
+    # tap is void until it is confirmed (run 14 walked 300 s in place).
+    # On the field a 'slot' classification is the dialog (blue panel +
+    # white text), so confirm until it clears; no dialog means no tap.
+    if out is not None:
+        for _ in range(3):
+            mcp.shot(out / "walk_dialog.png")
+            if dsscreen.scene(out / "walk_dialog.png") != "slot":
+                break
+            ep.tap(ep.PAD_CIRCLE)
+            time.sleep(1.0)
     deadline = time.monotonic() + seconds
-    i = 0
-    while time.monotonic() < deadline:
-        if mcp.read_mem16(ep.MODE) == 2:
+
+    def poke_bars() -> None:
+        for p in ep.PARTY:
+            mcp.write_mem(p + ep.BAR_OFF, bytes([0xFF]))
+
+    seen_mode1 = False
+
+    def poke_if_battle() -> bool:
+        # The menu builder reads the bars during the battle load,
+        # before MODE flips to 1 (ctrl40: bars held at 0xFF through
+        # MENU==1, still no LIMIT row). So poke continuously through
+        # the walk - the field never reads PARTY+0x0F - and return
+        # on the MODE->1 transition.
+        nonlocal seen_mode1
+        poke_bars()
+        if mcp.read_mem16(ep.MODE) == 1 and not seen_mode1:
+            seen_mode1 = True
+            log.write(f"MODE->1 (bars pre-poked) t={time.monotonic():.1f}\n")
             return True
-        ep.tap(WALK_KEYS[i % 4], 1200)
-        i += 1
-        if i % 4 == 0:
-            log.write(f"walk cycle {i // 4} t={time.monotonic():.1f} "
-                      f"mode={mcp.read_mem16(ep.MODE):04X}\n")
+        return False
+
+    def tap_polling(key: str, hold: int) -> bool:
+        remaining = hold
+        while remaining > 0:
+            ep.tap(key, min(500, remaining))
+            remaining -= min(500, remaining)
+            if poke_if_battle():
+                return True
+        return False
+
+    if tap_polling(ep.PAD_DOWN, 20000) or tap_polling(ep.PAD_LEFT, 6000):
+        return True
+    seg = 0
+    # The walkway runs diagonally: LEFT alone pins Cloud at its end and
+    # the encounter roll is stochastic, so alternate LEFT/DOWN to keep
+    # the party moving along it and check the battle panel per segment.
+    while time.monotonic() < deadline:
+        for key, hold in ((ep.PAD_LEFT, 5000), (ep.PAD_DOWN, 3000)):
+            if time.monotonic() >= deadline:
+                break
+            if tap_polling(key, hold):
+                return True
+            seg += 1
+            if out is not None:
+                mcp.shot(out / f"walk_{seg:02d}.png")
+                if dsscreen.is_battle(out / f"walk_{seg:02d}.png"):
+                    return True
+            log.write(f"walk seg {seg} {key} t={time.monotonic():.1f}\n")
     return False
 
 
 def cast_summon(mcp: dsmcp.MCP, log, probe: Path, seconds: float, ffwd: bool) -> list[int]:
-    """Open the command menu, walk to the magic row, cast the first summon."""
-    opened = ep.open_menu(mcp, 20.0)
+    """Open the command menu and fire the LIMIT cast.
+
+    The menu opens with the hand already on the LIMIT row (bars
+    pre-poked from field entry, since the menu builder reads them
+    during battle load). MENU then walks 1 -> 0/0x0018 -> 1 -> 0
+    -> 0x001b (submenu) -> 0xffff (cast); 0 and 0x0018 are
+    confirm-pending transitions, not locks, and 400 ms holds
+    progress every state (probe_lock18, runs 18-19). The cast
+    uses the same cutscene clock as a summon, so it is the
+    episode vehicle for the A/B.
+    """
+    # Menu-closed CLK rate: the amp-menu hook arms on any 30-frame
+    # menu-closed span, so battle opening (menu hidden) may amplify
+    # the clock outside the episode window (patch12: enemy acts
+    # within 0.6 s of menu open, submenu presses all void).
+    for _ in range(5):
+        time.sleep(0.5)
+        log.write(f"pre-menu CLK={int.from_bytes(mcp.read_mem(ep.CLK, 4), 'little'):#010x} "
+                  f"menu={mcp.read_mem16(ep.MENU):#06x} t={time.monotonic():.1f}\n")
+    opened = ep.open_menu(mcp, 20.0, log)
+    if opened is None:
+        # Battle fade-in can outlast one window (patch6: blank gray
+        # frame, menu never opened); retry once before giving up.
+        # Diagnose first: hold circle continuously and sample the
+        # pad word DURING the hold - reads after release can miss
+        # the decode, so a tap-based 0x0 is not proof of death.
+        dsinput._send(dsinput.VK[ep.PAD_CIRCLE], True)
+        held = []
+        try:
+            for _ in range(10):
+                time.sleep(0.3)
+                held.append(mcp.read_mem16(ep.PAD_WORD))
+        finally:
+            dsinput._send(dsinput.VK[ep.PAD_CIRCLE], False)
+        log.write(f"pad hold diagnostic: {[hex(w) for w in held]}\n")
+        for path in ("ep.tap", "mcp.press"):
+            words = []
+            for _ in range(5):
+                if path == "ep.tap":
+                    ep.tap(ep.PAD_CIRCLE)
+                else:
+                    mcp.press("circle", 16)
+                words.append(mcp.read_mem16(ep.PAD_WORD))
+                time.sleep(0.2)
+            log.write(f"pad diagnostic {path}: {[hex(w) for w in words]}\n")
+        mcp.shot(probe.with_name("menu_retry.png"))
+        opened = ep.open_menu(mcp, 20.0, log)
     if opened is None:
         log.write("command menu never opened\n")
         return []
     log.write(f"menu open t={time.monotonic():.1f}\n")
-    mcp.shot(probe)
-    # Hand starts on Attack; one down-tap lands on the Magic row.
-    ep.tap(ep.PAD_DOWN)
-    time.sleep(0.8)
-    mcp.shot(probe.with_name("magic_row.png"))
-    ep.tap(ep.PAD_CIRCLE)
-    time.sleep(1.2)
-    mcp.shot(probe.with_name("magic_list.png"))
-    # First list entry is the equipped summon; confirm picks it and the
-    # target cursor appears on the enemy, so a second confirm casts.
-    ep.tap(ep.PAD_CIRCLE)
-    time.sleep(1.2)
-    mcp.shot(probe.with_name("target.png"))
-    ep.tap(ep.PAD_CIRCLE)
-    ep.ff(ffwd, log)
-    log.write(f"cast confirmed t={time.monotonic():.1f}\n")
-    pcs = ep.sample_clock(mcp, seconds, log)
+    # Fast rounds: the menu opens with the hand already on Limit
+    # (ctrl43: a DOWN moved it to Sum, whose confirm is a no-op), so
+    # fire three 30-frame confirms directly. The enemy's "Side
+    # attack!" locks the menu for ~2 s; a slow screenshot-per-step
+    # navigation (patch3/4/5) always lost the race.
+    # Press until the cast fires: MENU 1 -> 0x0018 (confirm-pending
+    # transition) -> 1 -> 0 -> 0x001b (submenu) -> 0xffff (cast).
+    # 0x0018 is NOT an enemy-acting lock: probe_lock18 (2026-12-21)
+    # drove it with 400 ms holds; waiting on it stalls forever.
+    def _trace(tag: str) -> None:
+        log.write(f"{tag} CLK={int.from_bytes(mcp.read_mem(ep.CLK, 4), 'little'):#010x} "
+                  f"menu={mcp.read_mem16(ep.MENU):#06x} t={time.monotonic():.1f}\n")
+
+    for round_no in range(3):
+        if mcp.read_mem16(ep.MENU) not in (1, 0x0018) and ep.open_menu(mcp, 20.0, log) is None:
+            log.write("menu never reopened\n")
+            break
+        # MENU word: 1 = interactive menu, 0x0018/0 = confirm-pending
+        # transitions after a confirm, 0x001b = Limit submenu open.
+        # 400 ms holds progress every state (probe_lock18, run 18);
+        # ep.tap alternates MCP/Qt with a foreground re-assert
+        # (mcp.press-only reads void once the submenu is open).
+        seen_submenu = False
+        for attempt in range(12):
+            menu = mcp.read_mem16(ep.MENU)
+            _trace(f"round {round_no} poll {attempt}")
+            if menu == 0x001b:
+                seen_submenu = True
+            if seen_submenu and menu not in (0, 1, 0x0018, 0x001b):
+                break  # cast fired: menu closed, animation running
+            if menu in (0, 1, 0x0018, 0x001b):
+                ep.tap(ep.PAD_CIRCLE, hold_ms=400)
+                time.sleep(0.4)
+            else:
+                time.sleep(0.4)
+        if seen_submenu and mcp.read_mem16(ep.MENU) not in (0, 1, 0x0018, 0x001b):
+            break
+    mcp.shot(probe.with_name("limit_confirm.png"))
+    # The hook amplifies only while L2 is held (2026-12-20 ruling), so
+    # the A/B sample holds L2 for the whole window; --ffwd off measures
+    # the same cast at retail rate.
+    if ffwd:
+        dsinput._send(dsinput.VK["1"], True)
+    try:
+        pcs = ep.sample_clock(mcp, seconds, log)
+    finally:
+        if ffwd:
+            dsinput._send(dsinput.VK["1"], False)
+    log.write(f"clock deltas: {pcs}\n")
     return pcs
 
 
@@ -190,15 +337,16 @@ def run(out: Path, seconds: float, ffwd: bool) -> list[int]:
         if not load_save(mcp, log, probe, 60.0):
             return []
         log.write(f"field reached t={time.monotonic():.1f}\n")
-        # the summon save spawns indoors (No.5 Reactor, preview text on the
-        # slot screen) and indoors never roll encounters, so the walk has
-        # to find the exit; the route is unknown, hence up to 600 s of
-        # four-direction cycling
-        if not walk_to_battle(mcp, log, 600.0):
+        # measured reactor route; up to 300 s covers the encounter roll
+        if not walk_to_battle(mcp, log, 300.0, out):
             log.write("battle never started\n")
             return []
         log.write(f"battle started t={time.monotonic():.1f}\n")
         mcp.shot(probe.with_name("battle.png"))
+        # Bars were poked in walk_to_battle at MODE==2 (LIMIT row).
+        log.write(f"battle started mode={mcp.read_mem16(ep.MODE):#06x} "
+                  f"readback={[mcp.read_mem(p + ep.BAR_OFF, 1)[0] for p in ep.PARTY]} "
+                  f"t={time.monotonic():.1f}\n")
         return cast_summon(mcp, log, probe, seconds, ffwd)
 
 

@@ -152,6 +152,8 @@ class _Machine:
         st_check: bool = False,
         menu_check: bool = False,
         menu: int = ffwd_amp.MENU_CLOSED,
+        mode: int = ffwd_amp.MODE_INTERACTIVE,
+        pad: int = ffwd_amp.L2_BIT,  # L2 held: the gate test toggles it
     ) -> None:
         self.mem = {
             ffwd_amp.CLOCK: CLOCK0,
@@ -159,6 +161,8 @@ class _Machine:
         }
         if menu_check:
             self.mem[ffwd_amp.MENU_WORD] = menu
+            self.mem[ffwd_amp.MODE_WORD] = mode
+            self.mem[ffwd_amp.PAD_WORD] = pad
             mask = False  # the assembler rejects the masked menu shape by contract
         code = ffwd_amp.assemble_cave(
             counters,
@@ -237,6 +241,10 @@ class _Machine:
             self.regs[rt] = (self.regs[rs] + _sign(imm)) & 0xFFFFFFFF
             wrote = rt
             self.pc = nxt
+        elif op == 0x0C:  # andi: the immediate is unsigned
+            self.regs[rt] = self.regs[rs] & imm
+            wrote = rt
+            self.pc = nxt
         elif op == 0x0D:  # ori: the immediate is unsigned
             self.regs[rt] = self.regs[rs] | imm
             wrote = rt
@@ -260,6 +268,11 @@ class _Machine:
             self.pc = nxt
         elif op == 0x05:  # bne: the delay slot runs whether taken or not
             taken = self.regs[rs] != 0
+            if taken:
+                self._slot(nxt)
+            self.pc = nxt + (_sign(imm) << 2) if taken else nxt
+        elif op == 0x04:  # beq: the delay slot runs whether taken or not
+            taken = self.regs[rs] == 0
             if taken:
                 self._slot(nxt)
             self.pc = nxt + (_sign(imm) << 2) if taken else nxt
@@ -354,37 +367,82 @@ def test_force_bypasses_the_guard() -> None:
         assert m.clock_writes == [CLOCK0 + ffwd_amp.AMPLIFY], state
 
 
+def _open_menu_frame(m: _Machine) -> None:
+    """One frame with the command menu visible: seeds the span countdown."""
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001
+    _frames(m, 1)
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED
+
+
 def test_menu_predicate_arms_only_after_the_span_reaches_threshold() -> None:
-    """Session 27 plan item 1: the hook owns the episode predicate. The menu
-    word's low half reads FFFF while the command menu is hidden; the hook
-    counts consecutive closed frames and amplifies only past the threshold,
-    so a tap flash (~6 frames) can never arm the amplifier."""
+    """Session 27 plan item 1, Session 30 edge-trigger: the hook owns the
+    episode predicate. A visible-menu frame seeds the span countdown; the
+    hook amplifies only after SPAN_THRESHOLD closed frames follow it, so a
+    tap flash (~6 frames) can never arm the amplifier."""
     m = _Machine(menu_check=True)
+    _open_menu_frame(m)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
     # the clock word evolves: each frame stores the clock it loaded, +1
     _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
     assert m.clock_writes == [
-        CLOCK0 + 1 + i for i in range(ffwd_amp.SPAN_THRESHOLD - 1)
+        CLOCK0 + 1 + i for i in range(ffwd_amp.SPAN_THRESHOLD)
     ]
     _frames(m, 1)  # the threshold frame
     assert m.clock_writes[-1] == (
-        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD + ffwd_amp.AMPLIFY
     )
     _frames(m, 1)  # still inside the episode: armed every frame
     assert m.clock_writes[-1] == (
-        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + 2 * ffwd_amp.AMPLIFY
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD + 2 * ffwd_amp.AMPLIFY
     )
-    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_THRESHOLD + 1
+    assert (
+        m._load(ffwd_amp.SPAN_WORD)
+        == ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD - 1
+    )
+
+
+def test_menu_load_phase_menu_build_never_seeds() -> None:
+    """Session 30: the menu builder runs during battle load (MODE==2) and
+    shows the menu briefly; seeding there armed the amplifier during the
+    battle intro and desynced the enemy Side-attack lock. Only an
+    interactive (MODE==1) visible-menu frame seeds the countdown."""
+    m = _Machine(menu_check=True, mode=2)  # loading, menu visible
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001
+    _frames(m, 5)
+    assert m._load(ffwd_amp.SPAN_WORD) == 0  # never seeded
+    assert all(w == CLOCK0 + i + 1 for i, w in enumerate(m.clock_writes))
+    m.mem[ffwd_amp.MODE_WORD] = ffwd_amp.MODE_INTERACTIVE  # battle live
+    _frames(m, 1)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED
+    _frames(m, ffwd_amp.SPAN_THRESHOLD)
+    assert m.clock_writes[-1] == (
+        CLOCK0 + 6 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
+    )
+
+
+def test_menu_never_arms_without_a_prior_visible_menu() -> None:
+    """Session 30: a menu-hidden span that never follows a visible menu
+    (battle intro, title) decrements from the boot-zero span into negative
+    space and never arms - the patch13 pre-menu false positive."""
+    m = _Machine(menu_check=True)  # menu CLOSED from boot, never opened
+    _frames(m, 100)
+    assert all(
+        w == m.clock_writes[i - 1] + 1 for i, w in enumerate(m.clock_writes) if i
+    )
+    assert m._load(ffwd_amp.SPAN_WORD) == 0xFFFFFFFF - 99
 
 
 def test_menu_span_resets_when_the_menu_returns() -> None:
     """The span is consecutive closed frames only: one visible-menu frame
-    drops it to zero and the amplifier disarms until it climbs again."""
+    reseeds the countdown and the amplifier disarms until it climbs again."""
     m = _Machine(menu_check=True)
+    _open_menu_frame(m)
     _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
-    m.mem[ffwd_amp.MENU_WORD] = 0x0001  # menu visible: reset path
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001  # menu visible: reseed path
     _frames(m, 1)
     assert m.clock_writes[-1] == m.clock_writes[-2] + 1  # retail +1 store
-    assert m._load(ffwd_amp.SPAN_WORD) == 0
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
     m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED  # menu hides again
     _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
     assert m.clock_writes[-1] == m.clock_writes[-2] + 1
@@ -392,13 +450,71 @@ def test_menu_span_resets_when_the_menu_returns() -> None:
     assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
 
 
+def test_menu_amp_needs_l2_held_but_span_counts_without_it() -> None:
+    """User ruling 2026-12-20: L2 is the trigger. The span arms on the
+    menu-closed window alone, but the amplification fires only while L2
+    is held; releasing it stops the amp on the next frame and re-holding
+    resumes it without re-climbing the span."""
+    m = _Machine(menu_check=True, pad=0)  # L2 released from the start
+    _open_menu_frame(m)
+    _frames(m, ffwd_amp.SPAN_THRESHOLD + 5)
+    assert all(
+        w == m.clock_writes[i - 1] + 1
+        for i, w in enumerate(m.clock_writes)
+        if i
+    )  # armed but never amplified
+    m.mem[ffwd_amp.PAD_WORD] = ffwd_amp.L2_BIT  # hold L2: amp fires at once
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
+    m.mem[ffwd_amp.PAD_WORD] = 0x0002  # R2 only: still retail
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + 1
+    m.mem[ffwd_amp.PAD_WORD] = ffwd_amp.L2_BIT | 0x0002  # L2 among others
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
+
+
+def test_menu_lock_state_seeds_and_holds() -> None:
+    """MENU==0x0018 (enemy-acting input lock) seeds the span, holding it
+    at SPAN_SEED through the attack: a seed from the brief MENU==1
+    window before an attack armed the amp mid-attack and desynced it
+    (run 10). The amp must still need a full closed span after the
+    attack ends."""
+    m = _Machine(menu_check=True)
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_LOCK
+    _frames(m, 5)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    assert all(w == CLOCK0 + i + 1 for i, w in enumerate(m.clock_writes))
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED  # attack over, menu hides
+    _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + 1
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
+
+
+def test_menu_submenu_seeds_the_span() -> None:
+    """MENU==0x001B (the Limit submenu) is a visible menu: it seeds the
+    span like MENU==1, so a cast that ends in the submenu still arms."""
+    m = _Machine(menu_check=True)
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_SUBMENU
+    _frames(m, 1)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED
+    _frames(m, ffwd_amp.SPAN_THRESHOLD)
+    assert m.clock_writes[-1] == (
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD + ffwd_amp.AMPLIFY
+    )
+
+
 def test_menu_overlay_class_arms_on_the_low_half() -> None:
     """The Junon overlay rides 0x0036FFFF in the menu word: the predicate
     reads the low half, so the overlay-up episode class arms too."""
-    m = _Machine(menu_check=True, menu=0x0036FFFF)
+    m = _Machine(menu_check=True)
+    _open_menu_frame(m)  # seed, then hide with the overlay word
+    m.mem[ffwd_amp.MENU_WORD] = 0x0036FFFF
     _frames(m, ffwd_amp.SPAN_THRESHOLD)
     assert m.clock_writes[-1] == (
-        CLOCK0 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
+        CLOCK0 + ffwd_amp.SPAN_THRESHOLD + ffwd_amp.AMPLIFY
     )
 
 

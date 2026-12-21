@@ -53,10 +53,14 @@ SLOT_FILL = (0.05, 0.45, 0.95, 0.95)
 # each row. Bands measured on the 2026-12-18 shots ...-03-17-19/-57: hand
 # clusters at .752-.788 (Limit) and .808-.844 (Magic), row pitch .056. Only
 # meaningful with the LIMIT row showing; without it the rows are Attack/Magic/Item.
+# 3-row menu (Attack/Sum/Item): measured on ctrl8 2026-12-20, Attack
+# glove at frame-y .757, Sum at .886 (pitch .13, not the .056 of the
+# 4-row LIMIT menu the old bands came from). x capped at .215: the
+# glove sits left of the row text.
 BATTLE_HAND = {
-    "limit": (0.17, 0.745, 0.24, 0.795),
-    "magic": (0.17, 0.80, 0.24, 0.85),
-    "item": (0.17, 0.855, 0.24, 0.905),
+    "limit": (0.17, 0.74, 0.215, 0.81),
+    "magic": (0.17, 0.85, 0.215, 0.915),
+    "item": (0.17, 0.93, 0.215, 1.0),
 }
 SWORD_BAND = (0.50, 0.55, 0.75, 0.85)  # blade region, frame-relative; measured
 # 2026-12-18: title menu 14913 bright pixels, save-select 5598, boot logo 0.
@@ -119,6 +123,26 @@ def hand(path, box=None):
     return best if scores[best] > 30 else None
 
 
+def is_battle(path, box=None) -> bool:
+    """True when the battle command panel is on screen.
+
+    White text in BOTH halves of the bottom 30% separates battle from
+    the field (calibrated 2026-12-20: battle 15168/11387, field 0/424
+    and 0/0; reactor flames put white only in the left half, so a
+    whole-band count false-positives). The MODE word reads 1, not 2,
+    on this build, so pixels are the gate.
+    """
+    box = box or frame_box(path)
+    if box is None:
+        return False
+    counts = []
+    for rel in ((0.0, 0.70, 0.5, 1.0), (0.5, 0.70, 1.0, 1.0)):
+        rgb = _crop_rgb(path, box, rel)
+        counts.append(sum(1 for (r, g, b) in rgb.getdata()
+                          if r > 200 and g > 200 and b > 200))
+    return counts[0] > 3000 and counts[1] > 3000
+
+
 def frames_differ(a: Path, b: Path, frac: float = 0.01) -> bool:
     """True when two shots differ on more than *frac* of their pixels.
 
@@ -133,6 +157,24 @@ def frames_differ(a: Path, b: Path, frac: float = 0.01) -> bool:
     gray = ImageChops.difference(ia, ib).convert("L")
     changed = sum(gray.histogram()[1:])
     return changed / (ia.size[0] * ia.size[1]) > frac
+
+
+def region_diff_frac(a: Path, b: Path, rel) -> float:
+    """Fraction of pixels differing inside a frame-relative rect.
+
+    frames_differ over the whole shot fires on battle animation; the
+    command box never animates, so menu-left detection scopes to it.
+    """
+    box = frame_box(a)
+    if box is None or frame_box(b) is None:
+        return 1.0
+    ia = _crop_rgb(a, box, rel)
+    ib = _crop_rgb(b, frame_box(b), rel)
+    if ia.size != ib.size:
+        return 1.0
+    gray = ImageChops.difference(ia, ib).convert("L")
+    changed = sum(gray.histogram()[1:])
+    return changed / (ia.size[0] * ia.size[1])
 
 
 def menu_sword(path, box=None):

@@ -88,23 +88,45 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# 31-word masked ship body is 124 bytes; the claim keeps 4 slack.
+# menu shape is 39 words (156 bytes); the claim keeps the span word at +160.
 CAVE = 0x8004A700
-CAVE_LEN = 128
+CAVE_LEN = 160  # 39-word menu body (156 bytes) plus the span word at +160;
+# the zero run past the cave is 1013 bytes, census-clean at this claim size
 AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
 # Session 24: amplification itself is dead end-to-end - see findings)
 # Session 27 plan item 1: the episode predicate moves into the hook. The cave
 # keeps its own span counter of consecutive command-menu-closed frames (the
 # menu word's low half reads FFFF while the menu is hidden; the overlay-up
-# class rides 0x0036FFFF and still reads FFFF low). Amplification arms only
-# once the span reaches SPAN_THRESHOLD, so a 6-frame tap flash never arms and
-# the span resets the moment the menu (or overlay) returns.
-MENU_WORD = 0x800F3896  # command-menu word: low half FFFF == menu hidden
+# class rides 0x0036FFFF and still reads FFFF low). Edge-triggered
+# (Session 30): a menu-visible frame seeds the span at SPAN_SEED and each
+# closed frame decrements it; amplification arms once it falls below
+# SPAN_SEED - SPAN_THRESHOLD + 1. A menu-hidden span that never follows a
+# visible menu (battle intro, title) decrements from the boot-zero span
+# into negative space and never arms; a 6-frame tap flash never arms either.
+MENU_WORD = 0x800F3896 # command-menu word: low half FFFF == menu hidden
 MENU_CLOSED = 0xFFFF
-SPAN_THRESHOLD = 30  # consecutive closed frames to arm (tap flashes are ~6)
-# Span word lives in the claim slack past the 128-byte body: the same
+# Visible for seeding: 1 (interactive) or 0x001B (Limit submenu).
+# 0x0018 shows the menu but locks input while an enemy acts: closed.
+MENU_LOCK = 0x0018
+MENU_SUBMENU = 0x001B
+# Seeding range: MENU < 0x001C covers 1, 0x18 and 0x1B; 0xFFFF (hidden)
+# and every value >= 0x1C count closed. See the predicate comment.
+MENU_SEED_LIMIT = 0x001C
+SPAN_THRESHOLD = 30 # consecutive closed frames after a visible menu to arm
+SPAN_SEED = 0x7FFF # span value a visible-menu frame loads (countdown start)
+# Battle mode word: 2 while the battle loads (menu builder runs), flips to
+# 1 when the battle is interactive. Seeding only at MODE==1 keeps the
+# load-phase menu build from arming the amplifier during the battle
+# intro (Session 30: intro amp desyncs the enemy Side-attack lock).
+MODE_WORD = 0x800F7DAA
+MODE_INTERACTIVE = 1
+# Span word lives in the claim slack past the 160-byte body: the same
 # boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
-SPAN_WORD = CAVE + 128
+SPAN_WORD = CAVE + 160
+# Port-1 decoded pad halfword (active high, ffwd_skip): L2 is bit 0 and
+# is unused by the game in battle/menu, so the hold is inert input.
+PAD_WORD = 0x80062D78
+L2_BIT = 0x0001
 
 # MIPS encodings used below (op, rs, rt, imm16)
 _LUI = lambda rt, imm: ((0x0F << 26) | (rt << 16) | (imm & 0xFFFF))
@@ -114,12 +136,14 @@ _SW = lambda rt, rs, imm: ((0x2B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFF
 _ADDIU = lambda rt, rs, imm: ((0x09 << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _ORI = lambda rt, rs, imm: ((0x0D << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _XORI = lambda rt, rs, imm: ((0x0E << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
+_ANDI = lambda rt, rs, imm: ((0x0C << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF))
 _SLTIU = lambda rt, rs, imm: (  # sltiu is opcode 0x0B (ori is 0x0D)
     (0x0B << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF)
 )
 _MFC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11))
 _MTC0 = lambda rt, rd: ((0x10 << 26) | (rt << 16) | (rd << 11) | 0x04)
 _BNE = lambda rs: ((0x05 << 26) | (rs << 21))  # imm16 set by the resolver
+_BEQ = lambda rs: ((0x04 << 26) | (rs << 21))  # imm16 set by the resolver
 _J = lambda op: (op << 26)  # target set by the resolver
 _NOP = 0
 
@@ -204,13 +228,13 @@ def assemble_cave(
         # observe what the VBlank handler does to registers mid-window.
         mask = False
     if menu_check:
-        # the 31-word menu body is exactly the 124-byte claim: the mask's
-        # seven words plus its tail restore do not fit beside it. The clobber
+        # the 39-word menu body (156 bytes) does not fit beside the mask's
+        # seven words plus its tail restore in the 160-byte claim. The clobber
         # root cause was the load delay slot (Session 23), not the handler, so
         # the menu shape ships unmasked and the DS census watches the clock.
         mask = False
     if menu_check and (counters or st_check or census):
-        # the span word occupies the +128 claim slack the diagnostics reuse.
+        # the span word occupies the +160 claim slack the diagnostics reuse.
         raise ValueError("menu_check needs the claim slack: no counters/st_check/census")
     ins: list = []  # [word, target-label-or-None]
     labels = {}
@@ -257,50 +281,85 @@ def assemble_cave(
         emit(_MTC0(K0, CP0_STATUS))
         emit(_NOP)
     if menu_check:
-        # Session 27 plan item 1: the episode predicate lives in the hook.
-        # Per frame: count consecutive menu-closed frames in the span word;
-        # arm (amplify) only at SPAN_THRESHOLD; reset the span whenever the
-        # menu or overlay returns. 31 words = 124 bytes, inside the 128-byte
-        # claim; the span word sits in the +128 slack. Delay-slot exact: the
-        # +1 addiu rides the armed test's branch delay slot (every path that
-        # reaches it wants +1: skip stores +1, amp falls through to +3 more),
-        # and the open reset's sw rides a +1 addiu for the retail store. The
-        # final j RESUME's delay slot is the +124 slack word: zero, i.e. nop.
+        # Session 27 plan item 1: the episode predicate lives in the hook;
+        # Session 30 makes it edge-triggered and MODE-gated. Per frame: a
+        # menu-visible frame at MODE==1 (interactive battle) seeds the span
+        # word at SPAN_SEED; each menu-closed frame decrements it and
+        # amplifies once it falls below SPAN_SEED - SPAN_THRESHOLD + 1. A
+        # hidden span that never follows an interactive visible menu
+        # (battle intro, title, load-phase menu build) decrements from the
+        # boot-zero span into negative space and never arms. 39 words =
+        # 156 bytes, inside the 160-byte claim; the span word sits at
+        # +160. All three exits (amp, open, skip) converge on one shared
+        # clock store. Delay-slot exact: the entry load needs no nop
+        # (nothing reads $t9 until the +1), the two sltiu branches'
+        # delay slots carry the span load / MODE-subtract, the +1 addiu
+        # rides the armed test's branch delay slot (every path that
+        # reaches it wants +1: skip stores +1, amp falls through to
+        # +3 more), and the final j RESUME's delay slot is the +156
+        # slack word: zero, i.e. nop. The L2 gate sits between the
+        # armed test and the +3, so the span counts with or without
+        # the hold.
+        # Seeding means MENU < MENU_SEED_LIMIT: 1 (interactive),
+        # 0x0018 (confirm-pending transition, probe_lock18) and
+        # 0x001B (Limit submenu).
+        # 0x0018 seeds too, on purpose: holding the span at SPAN_SEED
+        # through an enemy attack keeps the amp disarmed until the
+        # menu truly hides (0xFFFF, the cinematic window). A seed from
+        # the brief MENU==1 window before an attack armed the amp
+        # mid-attack and desynced it (Session 30, run 10). The
+        # 0x0019/0x001A gap values are unobserved in any battle state.
         emit(_LUI(T8, 0x8005))
         emit(_LW(T9, T8, CLOCK & 0xFFFF))
-        emit(_NOP)
         if force:
             # QA discriminator: bypass the menu guard from a known clock.
-            emit(_J(0x02), tgt="amp")
+            # The delay slot must stay a nop: the clock load above is
+            # still pending, and an addiu there would read the old $t9
+            # and swallow the load. The landing word adds the +1.
+            emit(_J(0x02), tgt="ampf")
             emit(_NOP)
         emit(_LUI(K0, (MENU_WORD >> 16) & 0xFFFF))
         emit(_LHU(K0, K0, MENU_WORD & 0xFFFF))
         emit(_NOP)
-        emit(_XORI(K0, K0, MENU_CLOSED))  # zero while the menu is hidden
-        emit(_BNE(K0), tgt="open")  # menu back: reset the span below
+        emit(_SLTIU(A0, K0, MENU_SEED_LIMIT))  # 1, 0x18 or 0x1B: reseed
+        emit(_BNE(A0), tgt="open")
+        emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)))  # delay slot: $v1 span value
         emit(_NOP)
-        emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)))  # $v1: the span value
-        emit(_NOP)
-        emit(_ADDIU(V1, V1, 1))
+        emit(_ADDIU(V1, V1, -1))
         emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # T8 keeps the 0x8005 page
-        emit(_SLTIU(T8, V1, SPAN_THRESHOLD))  # one while still below the span
-        emit(_BNE(T8), tgt="skip")
-        emit(_ADDIU(T9, T9, 1), label="amp")  # delay slot: +1 on every path
-        emit(_ADDIU(T9, T9, AMPLIFY - 1))     # amp only: reaches +AMPLIFY total
-        emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
-        emit(_SW(T9, T8, CLOCK & 0xFFFF))
+        # one while armed (countdown below the arm level); the sltiu
+        # immediate is sign-extended, so the arm level stays a positive
+        # signed 16-bit value (SPAN_SEED - SPAN_THRESHOLD + 1 = 0x7FE2).
+        emit(_SLTIU(T8, V1, SPAN_SEED - SPAN_THRESHOLD + 1))
+        emit(_BEQ(T8), tgt="skip")  # not armed: retail +1 below
+        emit(_ADDIU(T9, T9, 1))  # delay slot: +1 on every path
+        # L2 gate: the span arms on the menu-closed window alone, but the
+        # amplification itself only fires while L2 is held (user ruling
+        # 2026-12-20). The span keeps counting either way, so releasing
+        # L2 stops the amp immediately and re-holding resumes it.
+        emit(_LUI(T8, (PAD_WORD >> 16) & 0xFFFF))
+        emit(_LHU(T8, T8, PAD_WORD & 0xFFFF))
+        emit(_NOP)  # load delay slot: the andi must not ride the lhu
+        emit(_ANDI(T8, T8, L2_BIT))
+        emit(_BEQ(T8), tgt="skip")  # L2 not held: retail +1 below
+        emit(_NOP)  # delay slot
+        emit(_J(0x02), tgt="amp")  # normal armed path skips the force +1
+        emit(_NOP)  # delay slot
+        emit(_ADDIU(T9, T9, 1), label="ampf")  # force landing only: its +1
+        emit(_ADDIU(T9, T9, AMPLIFY - 1), label="amp")  # +AMPLIFY total
+        emit(_J(0x02), tgt="skip")  # straight to the shared clock store
         emit(_NOP)
-        emit(_J(0x02), tgt="tail")
+        emit(_ADDIU(T9, T9, 1), label="open")  # retail +1, every open frame
+        emit(_LUI(A0, (MODE_WORD >> 16) & 0xFFFF))
+        emit(_LHU(A0, A0, MODE_WORD & 0xFFFF))  # MODE: 2 while loading, 1 live
         emit(_NOP)
-        emit(_LUI(A0, 0x8005), label="open")
-        emit(_SW(ZERO, A0, _cnt_imm(SPAN_WORD)))
-        emit(_ADDIU(T9, T9, 1))  # rides the reset's sw delay slot: the retail +1
+        emit(_ADDIU(A0, A0, -MODE_INTERACTIVE))
+        emit(_BNE(A0), tgt="skip")  # loading: no seed, retail store below
+        emit(_ADDIU(V1, ZERO, SPAN_SEED))  # delay slot runs either way
+        emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # $t8 still holds 0x8005 here
         emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF), label="skip")
         emit(_SW(T9, T8, CLOCK & 0xFFFF))
-        emit(_NOP)
-        emit(_J(0x02), tgt="tail")
-        emit(_NOP, label="tail")  # last jump's delay runs it twice: a nop
-        emit(_J(0x02), tgt=RESUME)
+        emit(_J(0x02), tgt=RESUME)  # falls through: delay slot is the +120 slack zero
         return _resolve(ins, labels)
     # reload the clock: $v0 is dead by cave entry (the delay slot clobbered it)
     emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF))
@@ -380,9 +439,9 @@ def _resolve(ins: list, labels: dict) -> bytes:
     for i, (word, tgt) in enumerate(ins):
         if tgt is not None:
             addr = tgt if isinstance(tgt, int) else CAVE + labels[tgt] * 4
-            if word >> 26 == 0x05:  # bne: I-format, 16-bit word offset
+            if word >> 26 in (0x04, 0x05):  # beq/bne: I-format, 16-bit offset
                 off = (addr - (CAVE + i * 4 + 4)) >> 2
-                assert -(1 << 15) <= off < (1 << 15), "bne offset out of range"
+                assert -(1 << 15) <= off < (1 << 15), "branch offset out of range"
                 word = word & 0xFFFF0000 | (off & 0xFFFF)
             else:  # j: absolute
                 word = word | ((addr >> 2) & 0x03FFFFFF)
