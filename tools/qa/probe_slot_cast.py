@@ -26,12 +26,15 @@ import dsinput
 import dslaunch
 import dsmcp
 
-EP_WORD = 0x8009C560
-# Hook internals (tools/ffwd_amp.py): SPAN_WORD = CAVE + 160, the
-# menu-closed countdown (SPAN_SEED 0x7FFF; armed below 0x7FE2);
-# PAD_WORD is the decoded pad halfword, L2 = bit 0.
-SPAN_WORD = 0x8004A700 + 160
-PAD_WORD = 0x80062D78
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ffwd_amp
+
+EP_WORD = ffwd_amp.EP_WORD
+# Hook internals (tools/ffwd_amp.py): SPAN_WORD is the menu-closed
+# countdown (SPAN_SEED 0x7FFF; armed below 0x7FE2); PAD_WORD is the
+# decoded pad halfword, L2 = bit 0.
+SPAN_WORD = ffwd_amp.SPAN_WORD
+PAD_WORD = ffwd_amp.PAD_WORD
 
 
 def sample(mcp: dsmcp.MCP, log, out: Path, seconds: float = 40.0) -> None:
@@ -126,25 +129,22 @@ def main() -> int:
                       f"t={time.monotonic():.1f}\n")
             # The state lands with the summon submenu already open
             # (measured 2026-12-22: Ifrit row, MP needed): one
-            # Circle fires the cast. L2 arms at the FIRST menu-closed
-            # read (FFFF), as dssummon does: arming before the press
-            # loses the hold during the ~20 s confirm-pending phase
-            # (measured 2026-12-22: pad drops ~3 s after the press),
-            # and the span is already seeded by then.
+            # Circle fires the cast. L2 arms immediately after the
+            # press: the EP-gated 0x0018 path counts the cast
+            # confirm-pending phase closed, so the amp can fire from
+            # the first armed frame instead of only in the 0xFFFF
+            # tail. The long duration_frames holds through the whole
+            # cast (a short press() drops ~3 s in).
             mcp.press("circle", 36)
             log.write(f"circle fired ffwd={a.ffwd} "
                       f"t={time.monotonic():.1f}\n")
             l2_held = False
             try:
                 if a.ffwd:
-                    for _ in range(120):  # 30 s at 0.25 s/poll
-                        if mcp.read_mem16(ep.MENU) == 0xFFFF:
-                            break
-                        time.sleep(0.25)
                     mcp.call("press_button", button="l2",
                              duration_frames=60 * int(a.seconds) + 1800)
                     l2_held = True
-                    log.write(f"L2 armed at FFFF "
+                    log.write(f"L2 armed immediately "
                               f"t={time.monotonic():.1f}\n")
                 sample(mcp, log, a.out, a.seconds)
             finally:

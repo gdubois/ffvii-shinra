@@ -540,6 +540,23 @@ def test_menu_lock_state_seeds_and_holds() -> None:
     assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
 
 
+def test_menu_lock_episode_counts_closed() -> None:
+    """MENU==0x0018 with EP_WORD==2 is a cast animation, not an enemy
+    attack: the span counts down and L2 amplifies through it, instead of
+    reseeding every frame and leaving only the 0xFFFF tail amplified.
+    EP_WORD != 2 keeps seeding (test_menu_lock_state_seeds_and_holds)."""
+    m = _Machine(menu_check=True)  # L2 held by default
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001  # seed via the command menu
+    _frames(m, 1)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_LOCK
+    m.mem[ffwd_amp.EP_WORD] = 2  # episode active: cast, not an attack
+    _frames(m, ffwd_amp.SPAN_THRESHOLD - 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + 1  # still counting down
+    _frames(m, 1)
+    assert m.clock_writes[-1] == m.clock_writes[-2] + ffwd_amp.AMPLIFY
+
+
 def test_menu_submenu_seeds_the_span() -> None:
     """MENU==0x001B (the Limit submenu) is a visible menu: it seeds the
     span like MENU==1, so a cast that ends in the submenu still arms."""

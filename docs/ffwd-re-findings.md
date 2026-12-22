@@ -3295,3 +3295,39 @@ RAM writes: span seeded 0x7FFF at menu open, floored at 0x7FE1 during
 the cinematic; L2 held 16/16 episode samples amplified (CLK d=92/0.25 s
 vs retail d=19), release drops to retail instantly. The non-R07 Disc 1
 carries the byte-identical 156-byte cave at 0x51688.
+
+## Session 33 (2026-12-22): 0x0018 EP gate + AMPLIFY 8 - hardware A/B via cave injection
+
+Two user rulings (2026-12-22): (1) L2 must speed the animation while a menu
+reads open (the cast's `MENU == 0x0018` confirm-pending phase reseeded the
+span every frame, leaving only the `0xFFFF` tail amplified); (2) double the
+factor, 4 -> 8. The cave now counts `0x0018` as closed when `EP_WORD == 2`
+(an episode cast) and seeds only when `EP_WORD != 2` (enemy attack, which
+keeps the Session-30 disarm). AMPLIFY is 8; the +220 span layout from the
+floor-hold fix is unchanged.
+
+Hardware proof, `tools/qa/probe_cave_inject.py` (new): savestates restore
+the cave bytes of the build they were saved on, so the driver loads the
+Disc 3 slot-1 summon state, verifies the site (retail store or existing J),
+writes the current `assemble_cave(menu_check=True)` over the cave, then
+fires the open summon submenu. Seed check: span `0x7FFF` on the first
+visible-menu frame (MODE reads 1 on dispatcher frames in this state - the
+earlier "MODE==0" reading was a pre-restore transient).
+
+| phase | L2 held (ffwd) | no L2 (control) |
+|---|---|---|
+| `menu=0x0018 ep=0x0002` | delta 200 / 0.25 s poll | delta 25 |
+| `menu=0xFFFF ep=0x0002` | delta 200 | delta 25 |
+| `menu=0x0000 ep=0x0003` | delta 200 | delta 25 |
+
+Span counts `0x7FEC -> 0x7FE1` mid-cast inside the `0x0018` phase and holds
+at the floor in both runs; only the L2 run amplifies. The previously
+suppressed confirm-pending phase amplifies from the first armed frame, and
+the factor is 8x retail (200 vs 25). Disc 1's `ab_patch` state cannot reach
+a Limit row (the row list is a battle-start snapshot; party bytes already
+read `0xFF`), so the summon state is the `0x0018` discriminator.
+
+**Checks:** both sets rebuilt (`--ffwd-amp --ffwd-amp-menu`); verify_kernel
+1680/1680 x3 (R07), verify_final + verify_field_text green; 325 tests pass,
+ruff + mypy clean. Doors left: release packaging (xdelta, 3rd-digit bump)
+once the user playtests the new factor.

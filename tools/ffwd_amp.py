@@ -88,13 +88,14 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# menu shape is 39 words (156 bytes, force shape 168); the claim keeps
-# the span word at +176.
+# menu shape is 50 words (200 bytes, force shape 212); the claim keeps
+# the span word at +220.
 CAVE = 0x8004A700
-CAVE_LEN = 176  # menu body (156 bytes ship, 168 force) plus the span word at +176;
+CAVE_LEN = 220  # menu body (200 bytes ship, 212 force) plus the span word at +220;
 # the zero run past the cave is 1013 bytes, census-clean at this claim size
-AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
-# Session 24: amplification itself is dead end-to-end - see findings)
+AMPLIFY = 8  # clock counts per frame inside an episode (user ruling
+# 2026-12-22: double the v1.6.5 factor of 4; same clock-store mechanism,
+# only the +AMPLIFY step grows)
 # Session 27 plan item 1: the episode predicate moves into the hook. The cave
 # keeps its own span counter of consecutive command-menu-closed frames (the
 # menu word's low half reads FFFF while the menu is hidden; the overlay-up
@@ -107,7 +108,9 @@ AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
 MENU_WORD = 0x800F3896 # command-menu word: low half FFFF == menu hidden
 MENU_CLOSED = 0xFFFF
 # Visible for seeding: 1 (interactive) or 0x001B (Limit submenu).
-# 0x0018 shows the menu but locks input while an enemy acts: closed.
+# 0x0018 locks input during a cast confirm or an enemy attack: it seeds
+# only when EP_WORD != 2 (enemy attack); an episode's 0x0018 counts closed
+# so the amp runs through the whole cast, not just the 0xFFFF tail.
 MENU_LOCK = 0x0018
 MENU_SUBMENU = 0x001B
 # Seeding range: MENU < 0x001C covers 1, 0x18 and 0x1B; 0xFFFF (hidden)
@@ -125,9 +128,9 @@ SPAN_SEED = 0x7FFF # span value a visible-menu frame loads (countdown start)
 # seed is decremented away by the long FFFF intro before any cast
 # can follow, and episodes read 0, so they never reseed mid-cast.
 MODE_WORD = 0x800F7DAA
-# Span word lives in the claim slack past the 176-byte body: the same
+# Span word lives in the claim slack past the body: the same
 # boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
-SPAN_WORD = CAVE + 176
+SPAN_WORD = CAVE + CAVE_LEN
 # Port-1 decoded pad halfword (active high, ffwd_skip): L2 is bit 0 and
 # is unused by the game in battle/menu, so the hold is inert input.
 PAD_WORD = 0x80062D78
@@ -296,19 +299,19 @@ def assemble_cave(
         # amplifies once it falls below SPAN_SEED - SPAN_THRESHOLD + 1. A
         # hidden span that never follows an interactive visible menu
         # (battle intro, title, load-phase menu build) decrements from the
-        # boot-zero span into negative space and never arms. 39 words =
-        # 156 bytes (force shape 168), inside the 176-byte claim; the
-        # span word sits at +176. All three exits (amp, open, skip)
-        # converge on one shared clock store. Delay-slot exact: the
+        # boot-zero span into negative space and never arms. 50 words =
+        # 200 bytes (force shape 212), inside the 220-byte claim; the
+        # span word sits at +220. All exits (amp, open, skip) converge
+        # on one shared clock store. Delay-slot exact: the
         # entry load needs no nop (nothing reads $t9 until the +1),
         # the first dispatch BEQ's delay slot carries the MENU==0
         # SLTIU and the second BEQ's delay slot the span load, the
         # +1 addiu rides the armed test's branch delay slot (every
         # path that reaches it wants +1: skip stores +1, amp falls
-        # through to +3 more), and the final j RESUME's delay slot
-        # is a claim slack word: zero, i.e. nop. The L2 gate sits
-        # between the armed test and the +3, so the span counts
-        # with or without the hold.
+        # through to +(AMPLIFY - 1) more), and the final j RESUME's
+        # delay slot is a claim slack word: zero, i.e. nop. The L2 gate
+        # sits between the armed test and the +(AMPLIFY - 1), so the
+        # span counts with or without the hold.
         # Seeding means MENU < MENU_SEED_LIMIT and nonzero: 1
         # (interactive), 0x0018 (confirm-pending transition,
         # probe_lock18) and 0x001B (Limit submenu). MENU==0 is the
@@ -346,7 +349,7 @@ def assemble_cave(
         else:
             emit(_BEQ(A0), tgt="closed")
             emit(_SLTIU(A0, K0, 1))  # delay slot: 1 iff MENU == 0
-            emit(_BEQ(A0), tgt="open")  # delay slot: span load below
+            emit(_BEQ(A0), tgt="openchk")  # delay slot: span load below
             emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)), label="closed")  # $v1 span value
         emit(_NOP)
         # Floor hold at the arm level: a seeded span counts down to
@@ -386,6 +389,26 @@ def assemble_cave(
         emit(_ADDIU(T9, T9, AMPLIFY - 1), label="amp")  # +AMPLIFY total
         emit(_J(0x02), tgt="skip")  # straight to the shared clock store
         emit(_NOP)
+        # Confirm-pending (0x0018) with an episode active (EP_WORD == 2)
+        # is a cast animation, not an enemy attack: count it closed so
+        # the span arms and L2 amplifies through the whole cast instead
+        # of reseeding every frame and leaving only the 0xFFFF tail
+        # amplified (measured 2026-12-22: the cast runs MENU==0x0018 /
+        # ep==0x0002 for ~11 s). An enemy attack reads EP_WORD != 2 and
+        # keeps the seed that holds the amp disarmed mid-attack
+        # (Session 30, run 10). $k0 still holds MENU here.
+        emit(_XORI(A0, K0, MENU_LOCK), label="openchk")  # 0 iff MENU == 0x0018
+        emit(_BNE(A0), tgt="open")  # not confirm-pending: normal seed path
+        emit(_NOP)  # delay slot
+        ep_hi = (EP_WORD >> 16) + ((EP_WORD & 0xFFFF) >> 15)
+        emit(_LUI(A0, ep_hi & 0xFFFF))
+        emit(_LHU(A0, A0, EP_WORD & 0xFFFF))
+        emit(_NOP)  # load delay slot
+        emit(_ADDIU(A0, A0, -STATE_EPISODE))  # 0 iff EP_WORD == 2
+        emit(_BNE(A0), tgt="open")  # not an episode: seed (enemy attack)
+        emit(_NOP)  # delay slot
+        emit(_J(0x02), tgt="closed")  # episode confirm-pending: count closed
+        emit(_NOP)  # delay slot
         emit(_ADDIU(T9, T9, 1), label="open")  # retail +1, every open frame
         emit(_LUI(A0, (MODE_WORD >> 16) & 0xFFFF))
         emit(_LHU(A0, A0, MODE_WORD & 0xFFFF))  # MODE: 2 main menu, 1 submenu, 0 else

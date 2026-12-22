@@ -108,6 +108,7 @@ section in order; a new entry adds its own line there.
 - [ffwd v1.6.4 release build (2026-12-21): the L2 hold-to-accelerate hook ships in both sets](#ffwd-v164-release-build-2026-12-21-the-l2-hold-to-accelerate-hook-ships-in-both-sets)
 - [ffwd Session 31 (2026-12-21): first-battle freeze was the cave clobbering $gp, not a hang](#ffwd-session-31-2026-12-21-first-battle-freeze-was-the-cave-clobbering-gp-not-a-hang)
 - [ffwd Session 32 (2026-12-21): the MODE==1 seed gate was wrong - cold-boot casts never armed](#ffwd-session-32-2026-12-21-the-mode1-seed-gate-was-wrong---cold-boot-casts-never-armed)
+- [ffwd Session 33 (2026-12-22): 0x0018 EP gate + AMPLIFY 8, hardware A/B via cave injection](#ffwd-session-33-2026-12-22-0018-ep-gate--amplify-8-hardware-ab-via-cave-injection)
 <!-- /toc -->
 
 ## Done (2026-11-26)
@@ -3085,3 +3086,18 @@ sets rebuilt; cold boot seeds at `0x7FFF` and amplifies the Limit cinematic at ~
 (verify_kernel 1680/1680 x3 per set, verify_final, verify_field_text, 312 tests, ruff,
 mypy, check_release --roundtrip 0 mismatches); `dist/` regenerated and doc tables
 refreshed. Evidence: findings Session 32.
+
+## ffwd Session 33 (2026-12-22): 0x0018 EP gate + AMPLIFY 8, hardware A/B via cave injection
+
+Two user rulings: L2 must speed the animation while a menu reads open (the
+cast's `MENU == 0x0018` confirm-pending phase reseeded the span every
+frame), and double the factor 4 -> 8. The cave counts `0x0018` as closed
+when `EP_WORD == 2` and seeds only when `EP_WORD != 2` (enemy attack);
+AMPLIFY is 8. `tools/qa/probe_cave_inject.py` loads the Disc 3 slot-1
+summon state, writes the current cave over the restored bytes, fires the
+open submenu, and samples the cutscene clock: with L2 held delta 200 vs
+25 retail per 0.25 s poll in every phase (`0x0018`, `0xFFFF`, `0x0000`),
+span flooring at `0x7FE1` mid-cast in both runs. Both sets rebuilt
+(`--ffwd-amp --ffwd-amp-menu`), verify_kernel 1680/1680 x3, verify_final +
+verify_field_text green, 325 tests + ruff + mypy clean. Evidence:
+findings Session 33.
