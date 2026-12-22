@@ -3381,3 +3381,35 @@ whose slot 1 is a late-game save (Cloud lv54, Bahamut ZERO), not the
 No.5 Reactor save the reactor walk expects. Harness/card issue,
 not the cave. A summon completion run needs a card whose slot 1 is
 a pre-battle field save with a summon-capable actor.
+
+## Session 35 (2026-12-22): the clock lever is frame-gated - 8x clock is 18% wall time; menu-open is by design
+
+User playtest of v1.6.6 (both sets): no speedup with a menu open, and
+the amp "did not feel like 8x". Two distinct causes, measured with
+`tools/qa/probe_menu_open.py` (disc-carried R07 Disc 1, fresh boot,
+limit bars poked, L2 held from before the menu opens, sampled
+between every confirm press):
+
+1. **"Doesn't feel like 8x" is a hard ceiling of the clock lever.**
+   Same cast, retail vs 8x: clock advanced 474 counts in 8.2 s
+   retail (58/s, +1/frame) vs 2,952 counts in 6.7 s at 8x. The
+   episode script steps at most once per VBlank: with the clock
+   running 8x ahead the script still needs ~470 frames, so wall
+   time improves only by the clock-waits it removes. AMPLIFY 4 -> 8
+   is therefore nearly cosmetic in felt speed; only advancing the
+   script multiple steps per frame (the old ffwd_skip target) would
+   feel faster. Set A is byte-identical in the cave (all six bins
+   verified), so this is not an R07-vs-A difference.
+2. **Menu-open retail is by design for the interactive menu.**
+   All 81 samples at menu=0x0001 (L2 held, ep=0x0002) run retail
+   with span=0x7FFF: the visible menu reseeds every frame. The
+   confirm walk goes 1 -> 0xffff directly on cold boots - 0x0018
+   and 0x001a never sampled - so the 0x0018 EP gate is untested on
+   a disc-carried cast (only by injection, where it held on
+   ep==2). The ep==3 reseed variant remains unobserved on disc.
+
+Summon cold-boot still blocked: `--walk pad` on epsxe000.mcr held
+UP/RIGHT/LEFT 300 s without an encounter (Continue's slot is not
+the documented pad spawn). A pre-battle field save with a
+summon-capable actor is still needed for the disc-carried summon
+completion test.
