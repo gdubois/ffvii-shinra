@@ -397,7 +397,7 @@ def test_menu_predicate_arms_only_after_the_span_reaches_threshold() -> None:
     )
     assert (
         m._load(ffwd_amp.SPAN_WORD)
-        == ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD - 1
+        == ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD  # floor hold
     )
 
 
@@ -444,7 +444,7 @@ def test_menu_submenu_mode_1_seeds() -> None:
     m.mem[ffwd_amp.MODE_WORD] = 0
     _frames(m, 1)
     assert m._load(ffwd_amp.SPAN_WORD) == (
-        ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD - 1
+        ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD  # floor hold
     )
     assert m.clock_writes[-1] == before + ffwd_amp.AMPLIFY
 
@@ -458,7 +458,27 @@ def test_menu_never_arms_without_a_prior_visible_menu() -> None:
     assert all(
         w == m.clock_writes[i - 1] + 1 for i, w in enumerate(m.clock_writes) if i
     )
-    assert m._load(ffwd_amp.SPAN_WORD) == 0xFFFFFFFF - 99
+    assert m._load(ffwd_amp.SPAN_WORD) == 0  # held at zero, never wraps
+
+
+def test_menu_seeded_span_stays_armed_past_the_seed_count() -> None:
+    """Regression (measured 2026-12-22): a seeded span that stayed closed
+    counted down past 0 into 0xFFFFFFFF space (0xef4d on hardware) and the
+    arm test went false for ~28k frames, so a cinematic starting from a
+    long closed phase ran retail until the next menu seeded it. The
+    countdown now holds at 0 and the amp fires on every closed frame."""
+    m = _Machine(menu_check=True)  # L2 held by default
+    _open_menu_frame(m)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    _frames(m, ffwd_amp.SPAN_SEED + 200)  # far past the countdown's end
+    assert m._load(ffwd_amp.SPAN_WORD) == (
+        ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD  # floor hold
+    )
+    assert all(
+        w == m.clock_writes[i - 1] + ffwd_amp.AMPLIFY
+        for i, w in enumerate(m.clock_writes)
+        if i >= ffwd_amp.SPAN_THRESHOLD
+    )
 
 
 def test_menu_span_resets_when_the_menu_returns() -> None:

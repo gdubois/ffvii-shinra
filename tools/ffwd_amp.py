@@ -88,10 +88,10 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# menu shape is 36 words (144 bytes, force shape 156); the claim keeps
-# the span word at +160.
+# menu shape is 39 words (156 bytes, force shape 168); the claim keeps
+# the span word at +176.
 CAVE = 0x8004A700
-CAVE_LEN = 160  # menu body (144 bytes ship, 156 force) plus the span word at +160;
+CAVE_LEN = 176  # menu body (156 bytes ship, 168 force) plus the span word at +176;
 # the zero run past the cave is 1013 bytes, census-clean at this claim size
 AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
 # Session 24: amplification itself is dead end-to-end - see findings)
@@ -125,9 +125,9 @@ SPAN_SEED = 0x7FFF # span value a visible-menu frame loads (countdown start)
 # seed is decremented away by the long FFFF intro before any cast
 # can follow, and episodes read 0, so they never reseed mid-cast.
 MODE_WORD = 0x800F7DAA
-# Span word lives in the claim slack past the 160-byte body: the same
+# Span word lives in the claim slack past the 176-byte body: the same
 # boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
-SPAN_WORD = CAVE + 160
+SPAN_WORD = CAVE + 176
 # Port-1 decoded pad halfword (active high, ffwd_skip): L2 is bit 0 and
 # is unused by the game in battle/menu, so the hold is inert input.
 PAD_WORD = 0x80062D78
@@ -296,9 +296,9 @@ def assemble_cave(
         # amplifies once it falls below SPAN_SEED - SPAN_THRESHOLD + 1. A
         # hidden span that never follows an interactive visible menu
         # (battle intro, title, load-phase menu build) decrements from the
-        # boot-zero span into negative space and never arms. 36 words =
-        # 144 bytes (force shape 156), inside the 160-byte claim; the
-        # span word sits at +160. All three exits (amp, open, skip)
+        # boot-zero span into negative space and never arms. 39 words =
+        # 156 bytes (force shape 168), inside the 176-byte claim; the
+        # span word sits at +176. All three exits (amp, open, skip)
         # converge on one shared clock store. Delay-slot exact: the
         # entry load needs no nop (nothing reads $t9 until the +1),
         # the first dispatch BEQ's delay slot carries the MENU==0
@@ -349,13 +349,25 @@ def assemble_cave(
             emit(_BEQ(A0), tgt="open")  # delay slot: span load below
             emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)), label="closed")  # $v1 span value
         emit(_NOP)
+        # Floor hold at the arm level: a seeded span counts down to
+        # SPAN_SEED - SPAN_THRESHOLD and stays there (armed); a
+        # never-seeded span sits at 0 and never arms (the pre-menu false
+        # positive). Without the floor the countdown ran away past 0 into
+        # 0xFFFFFFFF space (measured 0xef4d, 2026-12-22) and the arm test
+        # went false for ~28k frames, so a summon cinematic starting from
+        # a long closed phase ran retail until the next menu seeded it.
+        # $a0, not $t8: the store below still needs $t8's 0x8005 page.
+        emit(_SLTIU(A0, V1, SPAN_SEED - SPAN_THRESHOLD + 1))
+        emit(_BNE(A0), tgt="store")  # V1 <= floor: store unchanged
+        emit(_NOP)  # delay slot
         emit(_ADDIU(V1, V1, -1))
-        emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # T8 keeps the 0x8005 page
-        # one while armed (countdown below the arm level); the sltiu
-        # immediate is sign-extended, so the arm level stays a positive
-        # signed 16-bit value (SPAN_SEED - SPAN_THRESHOLD + 1 = 0x7FE2).
-        emit(_SLTIU(T8, V1, SPAN_SEED - SPAN_THRESHOLD + 1))
-        emit(_BEQ(T8), tgt="skip")  # not armed: retail +1 below
+        emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)), label="store")  # T8 keeps the 0x8005 page
+        # Armed iff the span sits exactly at the floor: the countdown
+        # decrements by 1 from SPAN_SEED, so it lands there exactly, and
+        # the floor hold keeps it there. (0x7FE1 is a positive signed
+        # 16-bit value, so the xori is exact.)
+        emit(_XORI(T8, V1, SPAN_SEED - SPAN_THRESHOLD))
+        emit(_BNE(T8), tgt="skip")  # not armed: retail +1 below
         emit(_ADDIU(T9, T9, 1))  # delay slot: +1 on every path
         # L2 gate: the span arms on the menu-closed window alone, but the
         # amplification itself only fires while L2 is held (user ruling

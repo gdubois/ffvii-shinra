@@ -3227,3 +3227,61 @@ mypy clean. Doors left: cold-boot confirmation of the disc-carried cave
 (mask=True shape; the state run used mask=False, same 144-byte body),
 a user playtest of the L2 hold through a full summon, and release
 packaging (xdelta) once the cold boot is confirmed.
+
+## Session 21 (2026-12-22): both sets built; cold-boot battle acquisition is RNG-gated; ship bytes verified
+
+**1. Both sets rebuilt with `--ffwd-amp --ffwd-amp-menu`.** Non-R07
+(`archeology_ctb_chicago_color`) had never been rebuilt with the fix
+(its on-disk build predated it). Byte check: both Disc 1 `.bin`s
+contain the exact `assemble_cave(menu_check=True, mask=True)` 144
+bytes at file offset 0x51688.
+
+**2. Cold-boot summon attempts (R07, `probe_summon_cold --ffwd`):**
+reactor route - load scene dark 60 s (slot 1 is a late-game save,
+Cloud 54, not the No.5 Reactor save the route expects); overworld
+route - 72 walk segments, zero encounters. Battle acquisition from
+cold boot is random-encounter gated, not patch related. Both runs
+exit 1 before any cast.
+
+**3. Ship bytes (mask=True) verified via state restore instead:**
+the 144-byte mask=True cave installed offline into
+`before_summon_modefix.sav`, `probe_slot_cast --ffwd` on R07 Disc 1:
+ep=0x0003 samples delta=108 (65), 120 (10), 124 (3), 168 (1) - all
+amplified, zero retail. The only unproven path is a true cold boot
+reaching a battle, blocked by the encounter RNG and the DS
+15-minute movie crawl, not by the cave.
+
+## Session 22 (2026-12-22): span runaway past zero - the "part sped up" report; floor hold at the arm level
+
+**1. Root cause.** The closed path decremented the span word unconditionally.
+A seeded span counted 0x7FFF down through 0 into 0xFFFFFFFF space; the arm
+test (`SLTIU span, 0x7FE2`) then went false for ~28k frames. Hardware proof
+(`work/qa_spanword.py`): span frozen at 0xef4d through a menu=0x0000 banner
+wait (the hook does not run while the game idles on input), CLK retail
+(d~21-24/0.25 s) with L2 held and PAD_WORD=0x0001. A cinematic starting from
+such a span ran retail until the next menu seeded it - the user's "a part of
+the animation is sped up, not the whole" (Ifrit). Both disc sets had
+identical cave bytes, so both were affected.
+
+**2. Fix (`tools/ffwd_amp.py`).** Floor hold: the closed path stores the span
+unchanged when it is already at or below the arm level
+(`SPAN_SEED - SPAN_THRESHOLD`); the arm test becomes equality with the floor
+(`XORI` + `BNE`), since the countdown decrements by 1 from the seed and lands
+there exactly. A never-seeded span sits at 0 (below the floor) and never arms;
+a seeded span stays armed indefinitely. Body 39 words (156 B, force 168 B);
+span word moved to +176, CAVE_LEN 176. Regression test
+`test_menu_seeded_span_stays_armed_past_the_seed_count` (33k+ closed frames,
+span pinned at the floor, every delta AMPLIFY).
+
+**3. Hardware proof.** Savestates restore the cave bytes resident at save
+time, so the new cave was written into RAM after restore
+(`work/qa_newcave_cast.py`, before_summon_low_version, R07 Disc 1): landing
+seeds 0x7FFF, banner phase counts to the floor 0x7FE1, CLK d=88-92 per
+0.25 s from the first menu=0x0000 sample through FFFF/ep=0x0003 - the whole
+cast amplified with L2 held.
+
+**4. Checks:** both sets rebuilt (`--ffwd-amp --ffwd-amp-menu`); verify_kernel
+1680/1680 x3 (R07), verify_final + verify_field_text green; 324 tests pass,
+ruff + mypy clean. Doors left: user playtest needs a savestate saved on the
+new build (or cold boot) to exercise the disc-carried cave; release
+packaging (xdelta, 3rd-digit bump) once playtested.
