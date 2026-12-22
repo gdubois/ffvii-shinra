@@ -93,9 +93,11 @@ STATE_EPISODE = 2
 CAVE = 0x8004A700
 CAVE_LEN = 220  # menu body (200 bytes ship, 212 force) plus the span word at +220;
 # the zero run past the cave is 1013 bytes, census-clean at this claim size
-AMPLIFY = 8  # clock counts per frame inside an episode (user ruling
-# 2026-12-22: double the v1.6.5 factor of 4; same clock-store mechanism,
-# only the +AMPLIFY step grows)
+AMPLIFY = 4  # clock counts per frame inside an episode. Session 35
+# (2026-12-22) measured the felt gain: 8x clock is only 18% faster
+# wall time vs ~16% at 4x - the script steps <=1/VBlank, so the
+# factor saturates. 4x keeps the same felt speed with half the
+# clock-jump size for unit-step/equality clock consumers.
 # Session 27 plan item 1: the episode predicate moves into the hook. The cave
 # keeps its own span counter of consecutive command-menu-closed frames (the
 # menu word's low half reads FFFF while the menu is hidden; the overlay-up

@@ -3413,3 +3413,20 @@ UP/RIGHT/LEFT 300 s without an encounter (Continue's slot is not
 the documented pad spawn). A pre-battle field save with a
 summon-capable actor is still needed for the disc-carried summon
 completion test.
+
+## Session 36 (2026-12-22): AMPLIFY reverted 8 -> 4; unpatched-build trap caught
+
+- Session 35 measurement: 8x clock is only 18% faster wall time
+  (4x derives ~16%). AMPLIFY reverted to 4 in `tools/ffwd_amp.py`;
+  felt speed unchanged, half the clock-jump size for unit-step
+  consumers. Both disc sets rebuilt with `--ffwd-amp --ffwd-amp-menu`;
+  kernel 1680/1680 x3, verify_final + field text green, cave byte
+  check in all six bins (SITE j -> 0x8004A700, amp addiu +3 present,
+  +7 absent), cold-boot probe: cast deltas 116/152 vs retail 27,
+  CAST COMPLETE.
+- Trap: a rebuild without the `--ffwd-amp --ffwd-amp-menu` flags
+  silently ships no amplifier (bin names lack the ffwd-amp suffix;
+  probe ran retail). AGENTS.md already carries the flags; the probe
+  is the arbiter, not the build log.
+- The skip-frames question (driver advancing several steps per frame
+  when behind) is documented, not started: `docs/ffwd-driver-skip-plan.md`.
