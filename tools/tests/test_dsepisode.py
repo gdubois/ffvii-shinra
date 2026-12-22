@@ -163,6 +163,10 @@ class _WordBus:
         except StopIteration:
             return b"\x00\x00"
 
+    def call(self, name: str, **args: object) -> dict:
+        # pad_alive's MCP hold probes: no bus side effect in the fake
+        return {}
+
 
 def test_pad_alive_gate_gives_up_for_dead_pad(monkeypatch):
     # a dead-pad session must keep retrying until the deadline and then give

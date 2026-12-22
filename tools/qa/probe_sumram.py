@@ -17,6 +17,7 @@ from pathlib import Path
 
 import dsepisode as ep
 import dsinput
+import dsmcp
 import dssummon
 
 

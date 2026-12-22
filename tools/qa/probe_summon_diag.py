@@ -19,6 +19,7 @@ from pathlib import Path
 
 import dsepisode as ep
 import dslaunch
+import dsmcp
 import dssummon
 
 EP_WORD = 0x8009C560

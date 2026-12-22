@@ -398,19 +398,42 @@ def pad_alive(mcp: dsmcp.MCP, log, key: str = PAD_UP, seconds: float = 90.0) -> 
     2026-12-18: a ~60 s settle shows a live pad word where an early first tap
     leaves the session dead for its life. Retry until the deadline and return
     the instant the word goes live; only a genuinely dead session runs out.
+
+    Two traps measured 2026-12-22: the title logo never writes the word (it
+    waits for Start), so a fresh-boot probe against the logo can never pass;
+    and the word is per-frame decoded, so reading after release can miss a
+    landed press. Probe alternates an MCP hold read *while held* with a Qt
+    tap, and after ~20 s of silence presses Start once via the MCP bus to
+    leave the logo - only a session that is already dead reaches that press.
     """
     deadline = time.monotonic() + seconds
+    start_at = time.monotonic()
+    left_logo = False
     i = 0
     while time.monotonic() < deadline:
         i += 1
-        dsinput._send(dsinput.VK[key], True)
-        time.sleep(0.4)
-        dsinput._send(dsinput.VK[key], False)
-        time.sleep(0.3)
-        word = int.from_bytes(mcp.read_mem(PAD_WORD, 2), "little")
+        if i % 2 == 0 and key in VK_TO_MCP:
+            mcp.call("press_button", button=VK_TO_MCP[key], duration_frames=60)
+            time.sleep(0.3)
+            word = int.from_bytes(mcp.read_mem(PAD_WORD, 2), "little")
+            mcp.call("release_button", button=VK_TO_MCP[key])
+        else:
+            dsinput._send(dsinput.VK[key], True)
+            time.sleep(0.4)
+            dsinput._send(dsinput.VK[key], False)
+            time.sleep(0.3)
+            word = int.from_bytes(mcp.read_mem(PAD_WORD, 2), "little")
         log.write(f"pad probe {i}: word={word:04X}\n")
         if word:
             return True
+        if not left_logo and time.monotonic() - start_at >= 20.0:
+            # Logo phase: the word is never written there. One Start
+            # leaves it; a live session then reads nonzero next probe.
+            mcp.call("press_button", button=VK_TO_MCP[PAD_START],
+                     duration_frames=30)
+            time.sleep(0.6)
+            mcp.call("release_button", button=VK_TO_MCP[PAD_START])
+            left_logo = True
         time.sleep(2.0)
     return False
 

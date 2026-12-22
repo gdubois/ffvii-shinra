@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import dsepisode as ep
 import dslaunch
+import dsmcp
 import dssummon
 
 _BUILD = os.environ.get("QA_BUILD", "archeology_ctb_chicago_color")
