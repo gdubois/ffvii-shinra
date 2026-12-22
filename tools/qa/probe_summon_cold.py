@@ -51,16 +51,22 @@ def main() -> int:
     ap.add_argument("--ffwd", action="store_true", help="hold L2 through the cast")
     ap.add_argument("--no-poke", action="store_true",
                     help="do not poke limit bars during the walk")
-    ap.add_argument("--walk", choices=("reactor", "overworld", "field"),
+    ap.add_argument("--walk", choices=("reactor", "overworld", "field", "pad"),
                     default="reactor",
-                    help="battle-acquisition route (overworld for a world-map save)")
+                    help="battle-acquisition route (overworld for a world-map save; "
+                         "pad for the airship-pad Disc 3 spawn)")
     ap.add_argument("--out", type=Path, default=Path("work/qa_summon_cold"))
+    ap.add_argument("--disc", type=Path, default=None,
+                    help="cue to boot (default: Disc 1 of QA_DISC_DIR)")
     a = ap.parse_args()
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     probe = out / "probe.png"
-    disc_dir = os.environ.get("QA_DISC_DIR", "archeology_ctb_chicago_color_r07")
-    disc = next(p for p in Path(disc_dir).glob("*.cue") if "[Disc 1]" in p.name)
+    if a.disc is not None:
+        disc = a.disc
+    else:
+        disc_dir = os.environ.get("QA_DISC_DIR", "archeology_ctb_chicago_color_r07")
+        disc = next(p for p in Path(disc_dir).glob("*.cue") if "[Disc 1]" in p.name)
     dslaunch.launch(dslaunch.LaunchOptions(disc=disc, timeout=120.0))
     mcp = dsmcp.MCP()
     mcp.initialize()

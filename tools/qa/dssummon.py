@@ -166,9 +166,11 @@ def poke_bars(mcp: dsmcp.MCP) -> None:
 
 
 def _walk_overworld(
-    mcp: dsmcp.MCP, log, seconds: float, out: Path | None, poke: bool
+    mcp: dsmcp.MCP, log, seconds: float, out: Path | None, poke: bool,
+    directions: tuple[str, ...] = (ep.PAD_DOWN, ep.PAD_LEFT, ep.PAD_UP,
+                                   ep.PAD_RIGHT),
 ) -> bool:
-    """Alternate 3 s holds in the four directions until MODE flips.
+    """Alternate 3 s holds in `directions` until MODE flips.
 
     The world map rolls encounters on sustained movement, so each
     hold polls MODE every 500 ms (poke_if_battle) and returns on
@@ -218,7 +220,7 @@ def _walk_overworld(
 
     seg = 0
     while time.monotonic() < deadline:
-        for key in (ep.PAD_DOWN, ep.PAD_LEFT, ep.PAD_UP, ep.PAD_RIGHT):
+        for key in directions:
             if time.monotonic() >= deadline:
                 break
             dismiss()
@@ -250,6 +252,30 @@ def walk_to_battle(
     the four directions with MODE polls. The party is high level, so
     a random encounter is safe.
     """
+    if mode == "pad":
+        # Airship-pad spawn (epsxe000.mcr File 01, Disc 3): Cloud
+        # stands beside the Highwind on a cliff. DOWN launches the
+        # airship (no encounters in flight, qa_epsxe3_ctrl) and UP
+        # runs into town (no encounters indoors, qa_epsxe3_pad_ffwd2
+        # in a shop by segment 56); only the grass strip between
+        # pad and town rolls encounters. So: long continuous holds
+        # (no screenshots between taps - the encounter counter
+        # needs sustained movement), never DOWN.
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            for key in (ep.PAD_UP, ep.PAD_RIGHT, ep.PAD_LEFT):
+                if time.monotonic() >= deadline:
+                    break
+                hold_until = min(time.monotonic() + 20.0, deadline)
+                while time.monotonic() < hold_until:
+                    ep.tap(key, 500)
+                    if poke:
+                        poke_bars(mcp)
+                    if mcp.read_mem16(ep.MODE) == 1:
+                        log.write(
+                            f"MODE->1 (pad {key}) t={time.monotonic():.1f}\n")
+                        return True
+        return False
     if mode in ("overworld", "field"):
         return _walk_overworld(mcp, log, seconds, out, poke)
     # The Save Point dialog is modal: every walk tap is void until it
