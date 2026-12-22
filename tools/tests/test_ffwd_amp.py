@@ -152,7 +152,7 @@ class _Machine:
         st_check: bool = False,
         menu_check: bool = False,
         menu: int = ffwd_amp.MENU_CLOSED,
-        mode: int = ffwd_amp.MODE_INTERACTIVE,
+        mode: int = 2,  # main-menu battle phase
         pad: int = ffwd_amp.L2_BIT,  # L2 held: the gate test toggles it
     ) -> None:
         self.mem = {
@@ -402,16 +402,17 @@ def test_menu_predicate_arms_only_after_the_span_reaches_threshold() -> None:
 
 
 def test_menu_field_mode_never_seeds() -> None:
-    """Measured 2026-12-21: MODE is 2 throughout a battle (load, intro,
-    interactive menu) and 0 in field/movie. Only a MODE==2 visible-menu
-    frame seeds; a field-mode visible word must not seed, or the span
-    would arm on the next menu-closed window with no battle at all."""
+    """MODE is 2 in the main menu, 1 in a submenu, 0 in field/movie
+    and episodes (measured 2026-12-21/22). Only a MODE != 0
+    visible-menu frame seeds; a field-mode visible word must not seed,
+    or the span would arm on the next menu-closed window with no
+    battle at all."""
     m = _Machine(menu_check=True, mode=0)  # field, menu word visible
     m.mem[ffwd_amp.MENU_WORD] = 0x0001
     _frames(m, 5)
     assert m._load(ffwd_amp.SPAN_WORD) == 0  # never seeded
     assert all(w == CLOCK0 + i + 1 for i, w in enumerate(m.clock_writes))
-    m.mem[ffwd_amp.MODE_WORD] = ffwd_amp.MODE_INTERACTIVE  # battle
+    m.mem[ffwd_amp.MODE_WORD] = 2  # battle, main menu
     _frames(m, 1)
     assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
     m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED
@@ -419,6 +420,33 @@ def test_menu_field_mode_never_seeds() -> None:
     assert m.clock_writes[-1] == (
         CLOCK0 + 6 + ffwd_amp.SPAN_THRESHOLD - 1 + ffwd_amp.AMPLIFY
     )
+
+def test_menu_submenu_mode_1_seeds() -> None:
+    """Measured 2026-12-22: a submenu battle (Sum -> Ifrit) runs MODE=1
+    throughout, never 2 - a MODE==2-only seed gate left its span at
+    0xEF57 through the whole cast and L2 could not arm. MODE=1 with a
+    visible menu must seed, and MODE=0 (episode) must not reseed."""
+    m = _Machine(menu_check=True, mode=1)
+    m.mem[ffwd_amp.MENU_WORD] = 0x0001
+    _frames(m, 1)
+    assert m._load(ffwd_amp.SPAN_WORD) == ffwd_amp.SPAN_SEED
+    m.mem[ffwd_amp.MENU_WORD] = ffwd_amp.MENU_CLOSED
+    _frames(m, ffwd_amp.SPAN_THRESHOLD)
+    assert m._load(ffwd_amp.SPAN_WORD) == (
+        ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD
+    )
+    # Episode phase: menu word reads 0x0000 with MODE=0 (measured
+    # 2026-12-22 through the Ifrit cast) - the closed path, not the
+    # open branch: span decrements (stays armed) and, L2 held by
+    # default, the clock amplifies instead of holding at retail.
+    before = m.clock_writes[-1]
+    m.mem[ffwd_amp.MENU_WORD] = 0x0000
+    m.mem[ffwd_amp.MODE_WORD] = 0
+    _frames(m, 1)
+    assert m._load(ffwd_amp.SPAN_WORD) == (
+        ffwd_amp.SPAN_SEED - ffwd_amp.SPAN_THRESHOLD - 1
+    )
+    assert m.clock_writes[-1] == before + ffwd_amp.AMPLIFY
 
 
 def test_menu_never_arms_without_a_prior_visible_menu() -> None:

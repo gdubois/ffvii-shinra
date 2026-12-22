@@ -88,9 +88,10 @@ EP_WORD = 0x8009C560  # episode flag halfword: 2 = in an episode (guard target)
 STATE_EPISODE = 2
 # Cave span: census-clean gap in the EXE zero run, file-zero and dump-zero,
 # no live reference or base+offset walk (see the module docstring). The
-# menu shape is 39 words (156 bytes); the claim keeps the span word at +160.
+# menu shape is 36 words (144 bytes, force shape 156); the claim keeps
+# the span word at +160.
 CAVE = 0x8004A700
-CAVE_LEN = 160  # 39-word menu body (156 bytes) plus the span word at +160;
+CAVE_LEN = 160  # menu body (144 bytes ship, 156 force) plus the span word at +160;
 # the zero run past the cave is 1013 bytes, census-clean at this claim size
 AMPLIFY = 4  # clock counts per frame inside an episode (lever-validated slope;
 # Session 24: amplification itself is dead end-to-end - see findings)
@@ -114,15 +115,16 @@ MENU_SUBMENU = 0x001B
 MENU_SEED_LIMIT = 0x001C
 SPAN_THRESHOLD = 30 # consecutive closed frames after a visible menu to arm
 SPAN_SEED = 0x7FFF # span value a visible-menu frame loads (countdown start)
-# Battle mode word: 2 throughout a battle - load, intro, and the
-# interactive menu (measured 2026-12-21: 40 s of menu-open polling
-# reads 2 every frame; field/movie reads 0). The old MODE==1 gate
-# therefore never seeded in battle and the span decremented from
-# boot-zero into negative space - cold-boot casts never armed.
-# Seeding at MODE==2 is safe: a load-phase seed is decremented away
-# by the long FFFF intro before any cast can follow.
+# Battle mode word: 2 in the main menu, 1 in a submenu/confirm
+# (measured 2026-12-22: the Ifrit state runs MODE=1 throughout its
+# live battle and 0 through the episode; 2026-12-21 main-menu
+# polling read 2 every frame), 0 in field/movie and episodes.
+# The seed fires on any live phase (MODE != 0): a MODE==2-only
+# gate never seeded submenu battles, so their span decremented
+# from boot-zero into negative space and never armed. A load-phase
+# seed is decremented away by the long FFFF intro before any cast
+# can follow, and episodes read 0, so they never reseed mid-cast.
 MODE_WORD = 0x800F7DAA
-MODE_INTERACTIVE = 2
 # Span word lives in the claim slack past the 160-byte body: the same
 # boot-dead gap the masked ship shape's MASK_SAVE (+136) proof covers.
 SPAN_WORD = CAVE + 160
@@ -288,27 +290,29 @@ def assemble_cave(
     if menu_check:
         # Session 27 plan item 1: the episode predicate lives in the hook;
         # Session 30 makes it edge-triggered and MODE-gated. Per frame: a
-        # menu-visible frame at MODE==2 (battle, measured 2026-12-21)
+        # menu-visible frame at MODE != 0 (battle: 2 main menu, 1 submenu)
         # seeds the span
         # word at SPAN_SEED; each menu-closed frame decrements it and
         # amplifies once it falls below SPAN_SEED - SPAN_THRESHOLD + 1. A
         # hidden span that never follows an interactive visible menu
         # (battle intro, title, load-phase menu build) decrements from the
-        # boot-zero span into negative space and never arms. 39 words =
-        # 156 bytes, inside the 160-byte claim; the span word sits at
-        # +160. All three exits (amp, open, skip) converge on one shared
-        # clock store. Delay-slot exact: the entry load needs no nop
-        # (nothing reads $t9 until the +1), the two sltiu branches'
-        # delay slots carry the span load / MODE-subtract, the +1 addiu
-        # rides the armed test's branch delay slot (every path that
-        # reaches it wants +1: skip stores +1, amp falls through to
-        # +3 more), and the final j RESUME's delay slot is the +156
-        # slack word: zero, i.e. nop. The L2 gate sits between the
-        # armed test and the +3, so the span counts with or without
-        # the hold.
-        # Seeding means MENU < MENU_SEED_LIMIT: 1 (interactive),
-        # 0x0018 (confirm-pending transition, probe_lock18) and
-        # 0x001B (Limit submenu).
+        # boot-zero span into negative space and never arms. 36 words =
+        # 144 bytes (force shape 156), inside the 160-byte claim; the
+        # span word sits at +160. All three exits (amp, open, skip)
+        # converge on one shared clock store. Delay-slot exact: the
+        # entry load needs no nop (nothing reads $t9 until the +1),
+        # the first dispatch BEQ's delay slot carries the MENU==0
+        # SLTIU and the second BEQ's delay slot the span load, the
+        # +1 addiu rides the armed test's branch delay slot (every
+        # path that reaches it wants +1: skip stores +1, amp falls
+        # through to +3 more), and the final j RESUME's delay slot
+        # is a claim slack word: zero, i.e. nop. The L2 gate sits
+        # between the armed test and the +3, so the span counts
+        # with or without the hold.
+        # Seeding means MENU < MENU_SEED_LIMIT and nonzero: 1
+        # (interactive), 0x0018 (confirm-pending transition,
+        # probe_lock18) and 0x001B (Limit submenu). MENU==0 is the
+        # episode (measured 2026-12-22) and takes the closed path.
         # 0x0018 seeds too, on purpose: holding the span at SPAN_SEED
         # through an enemy attack keeps the amp disarmed until the
         # menu truly hides (0xFFFF, the cinematic window). A seed from
@@ -327,9 +331,23 @@ def assemble_cave(
         emit(_LUI(K0, (MENU_WORD >> 16) & 0xFFFF))
         emit(_LHU(K0, K0, MENU_WORD & 0xFFFF))
         emit(_NOP)
-        emit(_SLTIU(A0, K0, MENU_SEED_LIMIT))  # 1, 0x18 or 0x1B: reseed
-        emit(_BNE(A0), tgt="open")
-        emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)))  # delay slot: $v1 span value
+        # Dispatch: MENU >= 0x1C (hidden) and MENU == 0 (episode - the
+        # cinematic reads 0x0000, measured 2026-12-22) both take the
+        # closed branch; only nonzero values below 0x1C (1, 0x7, 0x18,
+        # 0x1B) are menu-up. The second SLTIU rides the first branch's
+        # delay slot, so the zero test costs one word. (The state word
+        # cannot discriminate here: 0x80095DD4 is cleared before this
+        # store phase - Session 17.)
+        emit(_SLTIU(A0, K0, MENU_SEED_LIMIT))
+        if force:
+            # Diagnostic shape: entry J skips dispatch entirely.
+            emit(_BEQ(A0), tgt="closed")
+            emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)), label="closed")  # delay slot
+        else:
+            emit(_BEQ(A0), tgt="closed")
+            emit(_SLTIU(A0, K0, 1))  # delay slot: 1 iff MENU == 0
+            emit(_BEQ(A0), tgt="open")  # delay slot: span load below
+            emit(_LW(V1, T8, _cnt_imm(SPAN_WORD)), label="closed")  # $v1 span value
         emit(_NOP)
         emit(_ADDIU(V1, V1, -1))
         emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # T8 keeps the 0x8005 page
@@ -349,18 +367,21 @@ def assemble_cave(
         emit(_ANDI(T8, T8, L2_BIT))
         emit(_BEQ(T8), tgt="skip")  # L2 not held: retail +1 below
         emit(_NOP)  # delay slot
-        emit(_J(0x02), tgt="amp")  # normal armed path skips the force +1
-        emit(_NOP)  # delay slot
-        emit(_ADDIU(T9, T9, 1), label="ampf")  # force landing only: its +1
+        if force:
+            emit(_J(0x02), tgt="amp")  # normal armed path skips the force +1
+            emit(_NOP)  # delay slot
+            emit(_ADDIU(T9, T9, 1), label="ampf")  # force landing only: its +1
         emit(_ADDIU(T9, T9, AMPLIFY - 1), label="amp")  # +AMPLIFY total
         emit(_J(0x02), tgt="skip")  # straight to the shared clock store
         emit(_NOP)
         emit(_ADDIU(T9, T9, 1), label="open")  # retail +1, every open frame
         emit(_LUI(A0, (MODE_WORD >> 16) & 0xFFFF))
-        emit(_LHU(A0, A0, MODE_WORD & 0xFFFF))  # MODE: 2 while loading, 1 live
+        emit(_LHU(A0, A0, MODE_WORD & 0xFFFF))  # MODE: 2 main menu, 1 submenu, 0 else
         emit(_NOP)
-        emit(_ADDIU(A0, A0, -MODE_INTERACTIVE))
-        emit(_BNE(A0), tgt="skip")  # loading: no seed, retail store below
+        # Seed on any live battle phase (MODE != 0); 0 is field/movie/
+        # episode, where a visible menu word must not reseed the span.
+        emit(_SLTIU(A0, A0, 1))  # 1 iff MODE == 0
+        emit(_BNE(A0), tgt="skip")  # field/episode: no seed, retail below
         emit(_ADDIU(V1, ZERO, SPAN_SEED))  # delay slot runs either way
         emit(_SW(V1, T8, _cnt_imm(SPAN_WORD)))  # $t8 still holds 0x8005 here
         emit(_LUI(T8, (CLOCK >> 16) & 0xFFFF), label="skip")

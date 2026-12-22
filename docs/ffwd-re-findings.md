@@ -3182,3 +3182,48 @@ therefore spawns via `dslaunch.build_argv` and gates on MCP - but the
 slot-1 state restore was not completed this session (MCP bind flaky across
 spawns), so the savestate A/B re-run is still open. Do not re-walk the
 reactor route for summons.
+
+## Session 20 (2026-12-22): root cause found and fixed - MENU==0 is the episode; the menu dispatch now routes it to the closed path
+
+**1. The summon amp was dead in the episode itself, not in the FFFF window.**
+`tools/qa/probe_slot_cast.py --ffwd` on the patched `before_summon_modefix`
+state (summon submenu open, Ifrit row) sampled the words every 0.25 s
+through a cast: FFFF window amps (clk delta 87-120 per ~0.4 s sample,
+span decrementing from 0x7FE1), but every ep=0x0003 frame held at retail
+(delta 27) with `menu=0x0000 mode=0x0000 pad=0x0001 span` decrementing
+through 0x7F47. L2 was held, the span was armed - the amp gate was simply
+unreachable in the episode.
+
+**2. Root cause: the dispatch conflated "menu word in visible range" with
+"menu up".** The menu shape branched `MENU < 0x1C -> open` (seed/reseed);
+the episode reads MENU=0x0000 (visible range, MODE=0), so every episode
+frame took the open branch: retail +1, no span decrement, no pad gate.
+Navigation reads nonzero values (1, 0x7, 0x18, 0x1B); hidden reads
+0xFFFF. The state word cannot discriminate at the store phase
+(Session 17: 0x80095DD4 is cleared before it) - the menu word itself is
+the discriminator.
+
+**3. Fix (`tools/ffwd_amp.py`, menu shape only):** MENU==0 joins
+MENU>=0x1C on the closed path. The second SLTIU rides the first BEQ's
+delay slot, the span load rides the second BEQ's - one extra word
+(ship body 144 bytes, force 156; claim 160). Closed-path span
+decrements during the episode keep it armed; the pad gate decides.
+`test_menu_submenu_mode_1_seeds` updated to the new contract
+(menu 0x0000 decrements, L2-held clock amps). The force shape keeps
+the single-branch dispatch (its entry J skips dispatch entirely).
+
+**4. Hardware A/B (2026-12-22, `work/qa_cavfix_ffwd/`):** cave installed
+offline into the state (disc rebuild alone never reaches a state
+captured on an older build - `patch_duckstate.py` lineage, multi-word
+variant in the session), r07 Disc 1 rebuilt with
+`--ffwd-amp --ffwd-amp-menu`. Result: FFFF window delta 87-120, then
+ep=0x0003 menu=0x0000 mode=0x0000 frames delta=108 sustained for the
+full 40 s sample (64 x 108, 12 x 120, span 0x7F3C -> 0x76D6, pad held).
+**The summon amp fires end to end. Limits already fired via the FFFF
+window; the episode-phase fix covers both.**
+
+**5. Checks:** `pytest -q tools/tests psxkit/tests` 323 passed; ruff and
+mypy clean. Doors left: cold-boot confirmation of the disc-carried cave
+(mask=True shape; the state run used mask=False, same 144-byte body),
+a user playtest of the L2 hold through a full summon, and release
+packaging (xdelta) once the cold boot is confirmed.
