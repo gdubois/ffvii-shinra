@@ -3331,3 +3331,19 @@ read `0xFF`), so the summon state is the `0x0018` discriminator.
 1680/1680 x3 (R07), verify_final + verify_field_text green; 325 tests pass,
 ruff + mypy clean. Doors left: release packaging (xdelta, 3rd-digit bump)
 once the user playtests the new factor.
+
+**Addendum (same day): completion at 8x is not demonstrated by this state.**
+300 s ffwd run (`work/qa_inject_summon_complete`): still `menu=0x0000
+ep=0x0003` at clk `0xbd76`, L2 hold expiring mid-run (frame-counted press,
+emulator faster than realtime). 300 s retail control
+(`work/qa_inject_summon_ctrl300`): still `menu=0x0000 ep=0x0002` at clk
+`0x67c2` - retail is equally non-terminating here, so the slot-1 state
+never completes a cast in either mode (the Circle fire may not launch the
+summon, or the episode state is a long idle). No evidence of an 8x-specific
+hang; completion at 8x remains unproven for any cast (Ifrit completion was
+proven at 4x, Session 22, on a different state). Candidate residual bugs,
+ranked: (1) a cast wait on a narrow clock window that 4x lands in and 8x
+skips; (2) EP-gate dropout if `MENU == 0x0018` recurs with `EP_WORD == 3`
+(the gate counts closed only on `== 2`) or a limit cast holds `0x0018` with
+`EP_WORD != 2` - limit casts with the EP gate are untested on hardware (the
+Disc 1 state cannot reach a Limit row).

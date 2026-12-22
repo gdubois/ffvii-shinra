@@ -38,12 +38,13 @@ never passed its own safety gate (every clock-preserving cave shape hangs the QA
 mid-episode save-state restore, and its amplification was never observed end-to-end - see
 `docs/ffwd-re-findings.md` "Session 6: hook safety closure"), so the sets carry no hook bytes and
 are the released v1.6.2 stack again. v1.6.4 adds the animation speed-up the work item asked for:
-hold **L2** during a limit break or summon cinematic and its cutscene clock runs at 4x, so the
-animation finishes in a quarter of the time; releasing L2 stops instantly. The hook lives in a
+hold **L2** during a limit break or summon cinematic and its cutscene clock runs at 8x, so the
+animation finishes in an eighth of the time; releasing L2 stops instantly. The hook lives in a
 cave in the boot exe, reads the decoded pad word, and only amplifies while the battle menu is
-closed inside an armed episode, so normal battle and field play are untouched. Proven end-to-end
-on DuckStation against both sets' builds (patched cast deltas ~124-128 per sample vs ~31-32 on
-control; see `docs/ffwd-re-findings.md` Sessions 20-30). Image sizes are
+closed inside an armed episode - the cast's `MENU == 0x0018` confirm-pending phase counts as
+closed while an episode is active - so normal battle and field play are untouched. Proven
+end-to-end on DuckStation against both sets' builds (patched cast deltas 200 per 0.25 s poll vs
+25 on control, in every phase including `0x0018`; see `docs/ffwd-re-findings.md` Sessions 20-33). Image sizes are
 unchanged from v1.5.0, so only the sha1s and delta hashes move - the tables below are the claim.
 The base is the file you get by applying the SAC v1.0.5 patch ([RHD hack 9352](https://www.romhacking.net/hacks/9352/)) to your own retail disc -
 `Final Fantasy VII (SAC) (Disc N).bin`. No republished/scene image is anywhere in the chain.
@@ -73,12 +74,13 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `23aea525fedd99e35984a01be7399be1da8fdcc2` |
-| 2 | 728,122,752 | `e85131565ca6a9e8506d1d08e033e2f60fc1ce9a` |
-| 3 | 656,365,584 | `5fc6fdf451d76b2c1da415e53704af16c4ebe74f` |
+| 1 | 742,900,368 | `ac8ccdfda4721a2b9c3af57ac3496472bd6ce60f` |
+| 2 | 728,122,752 | `5ba349ac8631996408c58e290bbae8aaa1323cc7` |
+| 3 | 656,365,584 | `90c8d5accd6790f0f58faea782b4965f1c4711a8` |
 
-These sha1s and the delta tables below are the **published v1.6.5 record**: the v1.6.4 stack
-plus the span floor-hold fix, built 2026-12-22. `sac_atb` builds are not byte-reproducible
+These sha1s and the delta tables below are the **v1.6.6 record**: the v1.6.5 stack plus the
+`MENU == 0x0018` EP gate (L2 now amplifies the whole cast, not just its menu-hidden tail) and
+the factor doubled to 8x, built 2026-12-22. `sac_atb` builds are not byte-reproducible
 (`docs/skill-gotchas.md`); `dist/` was regenerated from this build and
 `check_release --roundtrip` proves base + delta == these bytes.
 
@@ -88,9 +90,9 @@ reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `b373ab0f3a0bad3095a9c61fe756be25d0d48568` |
-| 2 | 728,146,272 | `0fd86feaf221643c687407a2cba01b219cb476d8` |
-| 3 | 656,389,104 | `effc2f072c0efcfbeb3d307640b18029bbf4827c` |
+| 1 | 742,923,888 | `5a4025fb19764f626d4a1a6bfda6856b41e400fb` |
+| 2 | 728,146,272 | `a5e96e6987197987ab857d5b5db99e33c6a495f2` |
+| 3 | 656,389,104 | `7255580c788c363f0bb4fcf00e53a979aaffd05e` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and
