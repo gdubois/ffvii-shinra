@@ -73,12 +73,12 @@ patched disc against the expected `.bin` sha1:
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,900,368 | `1e2c9d34d8a62fde3fedba3e3c7789c333d09c54` |
-| 2 | 728,122,752 | `fa1857703a655702802c57f925e268684c31c2c6` |
-| 3 | 656,365,584 | `a43314c29f83d0ba4448c26654fce87fef4279b3` |
+| 1 | 742,900,368 | `23aea525fedd99e35984a01be7399be1da8fdcc2` |
+| 2 | 728,122,752 | `e85131565ca6a9e8506d1d08e033e2f60fc1ce9a` |
+| 3 | 656,365,584 | `5fc6fdf451d76b2c1da415e53704af16c4ebe74f` |
 
-These sha1s and the delta tables below are the **published v1.6.4 record**: the v1.6.3 stack
-plus the L2 hold-to-accelerate hook, built 2026-12-21. `sac_atb` builds are not byte-reproducible
+These sha1s and the delta tables below are the **published v1.6.5 record**: the v1.6.4 stack
+plus the span floor-hold fix, built 2026-12-22. `sac_atb` builds are not byte-reproducible
 (`docs/skill-gotchas.md`); `dist/` was regenerated from this build and
 `check_release --roundtrip` proves base + delta == these bytes.
 
@@ -88,9 +88,9 @@ reproduces these images byte-for-byte):
 
 | disc | patched .bin bytes | sha1 |
 |---|---|---|
-| 1 | 742,923,888 | `24582f7aecddb0869ac68c9a281a2514c215a8c2` |
-| 2 | 728,146,272 | `365c1c4c13bb89a47462fbc94873f218febf902e` |
-| 3 | 656,389,104 | `7a2bbe952659231c63b720c79993c2b753a99197` |
+| 1 | 742,923,888 | `b373ab0f3a0bad3095a9c61fe756be25d0d48568` |
+| 2 | 728,146,272 | `0fd86feaf221643c687407a2cba01b219cb476d8` |
+| 3 | 656,389,104 | `effc2f072c0efcfbeb3d307640b18029bbf4827c` |
 
 All three discs now carry both wording passes: the `FIELD/*.DAT` field text and the R07 kernel
 wording in `INIT/KERNEL.BIN`. Discs 2 and 3 are new here - they used to keep SAC's field text - and

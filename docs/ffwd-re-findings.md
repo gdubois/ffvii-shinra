@@ -3285,3 +3285,13 @@ cast amplified with L2 held.
 ruff + mypy clean. Doors left: user playtest needs a savestate saved on the
 new build (or cold boot) to exercise the disc-carried cave; release
 packaging (xdelta, 3rd-digit bump) once playtested.
+
+## Session 23 (2026-12-22): cold boot verified - disc-carried cave amplifies a real limit
+
+`dsmcp.boot_to_battle` (screenshot-gated credits skip + `set_speed`
+acceleration) cold-booted R07 Disc 1 to the opening battle in 110 s
+(menu 17 s, confirm 20 s). Limit test on the live disc-carried cave, no
+RAM writes: span seeded 0x7FFF at menu open, floored at 0x7FE1 during
+the cinematic; L2 held 16/16 episode samples amplified (CLK d=92/0.25 s
+vs retail d=19), release drops to retail instantly. The non-R07 Disc 1
+carries the byte-identical 156-byte cave at 0x51688.
