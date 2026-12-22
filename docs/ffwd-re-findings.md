@@ -3347,3 +3347,37 @@ skips; (2) EP-gate dropout if `MENU == 0x0018` recurs with `EP_WORD == 3`
 (the gate counts closed only on `== 2`) or a limit cast holds `0x0018` with
 `EP_WORD != 2` - limit casts with the EP gate are untested on hardware (the
 Disc 1 state cannot reach a Limit row).
+
+## Session 34 (2026-12-22): disc-carried 8x cave proven from a cold boot (Limit); summon cold-boot blocked by card contents
+
+A playtest reported neither the menu-open amp nor 8x. Checked the
+discs first: the cave in all six rebuilt images is a full 220-byte
+match of `ffwd_amp.assemble_cave(menu_check=True)` (first 32 bytes
+were checked at build time; the EP gate and +8 step sit past byte 32).
+So the disc build carries exactly the bytes the injection A/B
+(Sessions 22/33) tested. The remaining suspects were a stale
+artifact: the only published GitHub release is v1.6.5 (v1.6.6 was
+prepped locally, never published), and any savestate saved on an
+older build restores that build's cave bytes.
+
+New driver `tools/qa/probe_limit_cold.py`: fresh boot (no save
+state) -> `dsmcp.boot_to_battle` (credits START skip -> New Game ->
+intro speedup -> route; battle in 110.9 s) -> party limit bars poked
+to 0xFF -> `dssummon.cast_summon(summon=False)` with L2 held ->
+completion-aware sampling (stop on MENU == 0x0001). Result on the
+rebuilt R07 Disc 1, --ffwd: cast samples delta=216 per 0.25 s
+(864/s = 8x retail) at menu=0xffff, ep=0x0002, span=0x7fe1,
+pad=0x0001 (L2); CAST COMPLETE logged (menu reopens), the battle
+then ends and the run falls to field mode at retail delta=27,
+pad=0x0000 - an internal A/B in one run. The disc-carried 8x cave
+with the EP gate works end to end for Limit casts; the cast
+terminates. Menu-open amp on the disc follows from byte identity
+with the injection build, where menu=0x0018 sampled delta=200.
+
+The summon cold-boot (`probe_summon_cold.py --ffwd`, completion
+window 180 s) never reached a battle: `dslaunch` Continue loads the
+fork's Card1Path `tools/duckstation-mcp/memcards/epsxe000.mcr`,
+whose slot 1 is a late-game save (Cloud lv54, Bahamut ZERO), not the
+No.5 Reactor save the reactor walk expects. Harness/card issue,
+not the cave. A summon completion run needs a card whose slot 1 is
+a pre-battle field save with a summon-capable actor.

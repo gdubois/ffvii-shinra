@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -22,35 +23,55 @@ import dslaunch
 import dsmcp
 import dssummon
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ffwd_amp
+
 EP_WORD = 0x8009C560
-# Hook internals (tools/ffwd_amp.py): SPAN_WORD = CAVE + 160, the
+# Hook internals (tools/ffwd_amp.py): SPAN_WORD = CAVE + CAVE_LEN, the
 # menu-closed countdown (SPAN_SEED 0x7FFF; armed below 0x7FE2);
 # PAD_WORD is the decoded pad halfword, L2 = bit 0.
-SPAN_WORD = 0x8004A700 + 160
+SPAN_WORD = ffwd_amp.SPAN_WORD
 PAD_WORD = 0x80062D78
 
 
-def sample(mcp: dsmcp.MCP, log, out: Path, seconds: float = 40.0) -> None:
-    """Poll the predicate words through the cast; screenshot every 2 s."""
+def sample(mcp: dsmcp.MCP, log, out: Path, seconds: float = 180.0) -> None:
+    """Poll the predicate words through the cast; screenshot every 2 s.
+
+    Stops early on cast completion: the command menu reopening at
+    MENU == 0x0001 after the cast fired. A run that reaches the cap
+    without completing is a non-terminating cast, not a short sample.
+    """
     deadline = time.monotonic() + seconds
     shots = 0
     prev_clk = int.from_bytes(mcp.read_mem(ep.CLK, 4), "little")
     log.write(f"sample start clk={prev_clk:#010x} t={time.monotonic():.1f}\n")
     while time.monotonic() < deadline:
         clk = int.from_bytes(mcp.read_mem(ep.CLK, 4), "little")
+        menu = mcp.read_mem16(ep.MENU)
+        epv = mcp.read_mem16(EP_WORD)
+        span = mcp.read_mem16(SPAN_WORD)
         log.write(
             f"cast clk={clk:#010x} delta={clk - prev_clk} "
-            f"menu={mcp.read_mem16(ep.MENU):#06x} "
+            f"menu={menu:#06x} "
             f"mode={mcp.read_mem16(ep.MODE):#06x} "
-            f"ep={mcp.read_mem16(EP_WORD):#06x} "
-            f"span={mcp.read_mem16(SPAN_WORD):#06x} "
+            f"ep={epv:#06x} "
+            f"span={span:#06x} "
             f"pad={mcp.read_mem16(PAD_WORD):#06x} t={time.monotonic():.1f}\n"
         )
         prev_clk = clk
+        if menu == 0x0018 and epv == 3:
+            log.write("NOTE: MENU=0x0018 with EP_WORD=3 (gate counts closed only on == 2)\n")
+        if span == 0x7FFF:
+            log.write("NOTE: span reseeded to 0x7FFF during the cast window\n")
         if shots < 20 and int(time.monotonic() * 4) % 8 == 0:
             mcp.shot(out / f"cast_{shots:02d}.png")
             shots += 1
+        if menu == 0x0001:
+            log.write(f"CAST COMPLETE menu=0x0001 ep={epv:#06x} "
+                      f"t={time.monotonic():.1f}\n")
+            return
         time.sleep(0.25)
+    log.write("CAST TIMEOUT: menu never reopened within the sample window\n")
 
 
 def main() -> int:
@@ -63,6 +84,8 @@ def main() -> int:
                     help="battle-acquisition route (overworld for a world-map save; "
                          "pad for the airship-pad Disc 3 spawn)")
     ap.add_argument("--out", type=Path, default=Path("work/qa_summon_cold"))
+    ap.add_argument("--sample-seconds", type=float, default=180.0,
+                    help="max cast-sampling window; stop early on completion")
     ap.add_argument("--disc", type=Path, default=None,
                     help="cue to boot (default: Disc 1 of QA_DISC_DIR)")
     a = ap.parse_args()
@@ -105,7 +128,7 @@ def main() -> int:
         log.write("battle started\n")
         pcs = dssummon.cast_summon(
             mcp, log, probe, 20.0, a.ffwd, summon=True,
-            after_cast=lambda mm: sample(mm, log, out),
+            after_cast=lambda mm: sample(mm, log, out, a.sample_seconds),
         )
         log.write(f"cast pcs={pcs}\n")
     return 0 if pcs else 1
