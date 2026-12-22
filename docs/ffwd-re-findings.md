@@ -3157,3 +3157,28 @@ Rebuilt both sets; cold boot now seeds at `0x7FFF`, arms after 30 closed frames,
 amplifies the Limit cinematic at ~4x (at-cast-fire deltas 124-136 vs ~33 retail,
 `COLD-BOOT FFWD OK`). Gates: verify_kernel 1680/1680 x3 per set, verify_final,
 verify_field_text, 312 tests, ruff, mypy, check_release --roundtrip 0 mismatches.
+
+## Session 33 (2026-12-22): the scripted reactor battle disables Sum for every actor - cold-boot summons need a random encounter
+
+Cold-boot summon A/B (`tools/qa/probe_summon_cold.py`, control arm, r07 Disc 1,
+fresh `with_card.py` + `saves/summon.mcr` install) reaches the Rear Machine Gun
+battle and walks the hand to Sum for all three actors; the confirm walk never
+leaves `MENU == 0x0001` for any of them (`work/qa_bahamut_ab_ctrl3/log.txt`).
+`attack_turn` cycling works (next actor's menu opens), so the block is the
+battle script, not the driver: Sum is disabled battle-wide in the scripted
+first battle, exactly as greyed in the screenshot. The earlier
+`qa_summon_cold_ffwd` "cast" was a false positive - all 80 polls sat at
+`0x0001` and the sampled deltas were normal battle clock.
+
+Consequences: (1) the cold-boot reactor route cannot A/B a summon cast; the
+proven summon A/B remains the field-savestate route (Session 32, 4.06x) and
+cold-boot Limit casts (Session 32). (2) `cast_summon` now loops actors on the
+walk's FFFF outcome (not the grey rendering, which does not discriminate),
+passing un-castable actors with `attack_turn`; `_confirm_walk` extracted and
+unit-tested. (3) Harness note: `dslaunch.launch` gates on the GDB server,
+which never binds in this build (180 s, twice, while MCP binds); direct
+spawns hit a fatal pre-logger "Error" dialog. `work/qa_state_arm_launch.py`
+therefore spawns via `dslaunch.build_argv` and gates on MCP - but the
+slot-1 state restore was not completed this session (MCP bind flaky across
+spawns), so the savestate A/B re-run is still open. Do not re-walk the
+reactor route for summons.

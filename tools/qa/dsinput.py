@@ -138,10 +138,23 @@ _HWND = None
 
 
 def _hwnd():
+    """The main window handle, cached only once it names the disc.
+
+    Caching the first handle found is fatal when that handle is a
+    secondary dialog (the updater appears Z-order first at launch):
+    every post goes to a window that never forwards keys, and the
+    session reads pad-dead for its whole life. Re-find until the
+    disc-titled window shows up, then cache that one.
+    """
     global _HWND
-    if _HWND is None:
-        _HWND = find_hwnd()
-    return _HWND
+    if _HWND is not None and user32.IsWindow(ctypes.c_void_p(_HWND)):
+        return _HWND
+    hwnd = find_hwnd()
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 256)
+    if "Final Fantasy" in buf.value:
+        _HWND = hwnd
+    return hwnd
 
 
 def _send(vk, down):

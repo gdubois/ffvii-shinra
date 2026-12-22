@@ -35,6 +35,24 @@ def _build_save(prefix: bytes = b"") -> bytes:
     return prefix + bytes(data)
 
 
+def test_fix_checksum_roundtrip_and_detects_edit() -> None:
+    slot = bytearray(ff7save._SLOT_DATA_SIZE)
+    slot[0x54 + 1] = 22  # Cloud level (find_slot_base level check)
+    slot[0x20:0x24] = (0x1234).to_bytes(4, "little")
+    slot[0xB7C:0xB80] = (0x1234).to_bytes(4, "little")
+    for i in range(9):
+        slot[0x54 + i * 132 + 1] = 22
+    fixed = ff7save.fix_checksum(bytes(slot), base=0)
+    assert ff7save._u16(fixed, 0) == ff7save.slot_checksum(fixed)
+    assert fixed[2:4] == b"\x00\x00"
+    edited = bytearray(fixed)
+    edited[0x54 + 0x40] = 0x4D  # equip Ramuh
+    assert ff7save._u16(bytes(edited), 0) != ff7save.slot_checksum(bytes(edited))
+    assert ff7save.fix_checksum(bytes(edited), base=0) != bytes(edited)
+    # Base auto-location on a header-prefixed export.
+    assert ff7save.fix_checksum(b"\x00" * 0x200 + fixed) == b"\x00" * 0x200 + fixed
+
+
 def test_parse_finds_prefix_base_and_materia() -> None:
     prefix = bytes([0x7E]) * 128  # rejects base 0 via level/portrait checks
     save = ff7save.parse_save(_build_save(prefix))

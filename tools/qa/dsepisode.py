@@ -333,6 +333,48 @@ def sample_clock(mcp: dsmcp.MCP, seconds: float, log) -> list[int]:
     return deltas
 
 
+def sample_clock_span(mcp: dsmcp.MCP, seconds: float, log) -> list[int]:
+    """Like sample_clock, but also report the MENU=0xFFFF episode spans.
+
+    A fixed sampling window dilutes a short episode: the summon FFFF span
+    is ~2 s (measured 2026-12-21), so a 30 s window reads +1/frame in
+    both arms even when the amplifier fires. Log each FFFF span with the
+    clock delta accumulated inside it - that in-span delta is the A/B
+    signal (control ~10/poll, amplified ~40/poll at 2 Hz).
+    """
+    deltas: list[int] = []
+    prev = int.from_bytes(mcp.read_mem(CLK, 4), "little")
+    in_span = False
+    span_start = 0.0
+    span_delta = 0
+    span_polls = 0
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        cur = int.from_bytes(mcp.read_mem(CLK, 4), "little")
+        delta = cur - prev
+        prev = cur
+        deltas.append(delta)
+        if mcp.read_mem16(MENU) == 0xFFFF:
+            if not in_span:
+                in_span = True
+                span_start = time.monotonic()
+                span_delta = 0
+                span_polls = 0
+            span_delta += delta
+            span_polls += 1
+        elif in_span:
+            in_span = False
+            log.write(f"FFFF span {time.monotonic() - span_start:.1f}s "
+                      f"polls={span_polls} in-span clock delta={span_delta}\n")
+    if in_span:
+        log.write(f"FFFF span (open at window end) "
+                  f"{time.monotonic() - span_start:.1f}s polls={span_polls} "
+                  f"in-span clock delta={span_delta}\n")
+    log.write(f"clock samples={len(deltas)} total={sum(deltas)}\n")
+    return deltas
+
+
 def sleep_for(target: float) -> None:
     while time.monotonic() < target:
         time.sleep(0.02)

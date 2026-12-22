@@ -152,6 +152,7 @@ _STOCK_OFF = 0x077C
 _STOCK_COUNT = 200
 _GIL_PREVIEW_OFF = 0x0020
 _GIL_PARTY_OFF = 0x0B7C
+_SLOT_DATA_SIZE = 4340  # save-slot data after the 512-byte PSX header
 
 
 def _u16(data: bytes, offset: int) -> int:
@@ -194,6 +195,37 @@ def find_slot_base(data: bytes) -> int:
         ):
             return base
     raise ValueError("no self-consistent FF7 save slot in file")
+
+
+def slot_checksum(slot_data: bytes) -> int:
+    """CRC-16/CCITT (poly 0x1021, init/xorout 0xFFFF) over slot_data[4:].
+
+    The first 4 bytes of the slot data hold the checksum itself (u16 LE
+    at +0, zero at +2); the game rejects the save as corrupted when it
+    does not match. Algorithm per PyFF7 Save Format wiki (dziugo).
+    """
+    r = 0xFFFF
+    for t in slot_data[4:_SLOT_DATA_SIZE]:
+        r ^= t << 8
+        for _ in range(8):
+            r = ((r << 1) ^ 0x1021) if r & 0x8000 else r << 1
+            r &= 0xFFFF
+    return (r ^ 0xFFFF) & 0xFFFF
+
+
+def fix_checksum(data: bytes, base: int | None = None) -> bytes:
+    """Return `data` with the slot at `base` carrying a valid checksum.
+
+    Args:
+        data: Raw memory-card bytes (located by find_slot_base if `base`
+            is not given).
+    """
+    if base is None:
+        base = find_slot_base(data)
+    out = bytearray(data)
+    struct.pack_into("<H", out, base, slot_checksum(bytes(out[base:])))
+    out[base + 2 : base + 4] = b"\x00\x00"
+    return bytes(out)
 
 
 def parse_save(data: bytes) -> Save:

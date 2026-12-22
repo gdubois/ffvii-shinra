@@ -18,7 +18,9 @@ controllable fast path is a parked GUI plus a state.
 from __future__ import annotations
 
 import argparse
+import atexit
 import configparser
+import json
 import logging
 import subprocess
 import time
@@ -32,7 +34,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # the official build, whose auto-updater overwrites it in place (2026-12-19);
 # never boot that one for QA.
 DS_EXE = REPO_ROOT / "tools" / "duckstation-mcp" / "duckstation-qt-x64-ReleaseLTCG.exe"
-SETTINGS_INI = Path.home() / "Documents" / "DuckStation" / "settings.ini"
+# Portable mode (portable.txt next to the exe): DuckStation reads settings.ini
+# from its own directory, never ~/Documents/DuckStation/. The harness must
+# validate the live file - editing the Documents copy had no effect
+# (2026-12-22: with_card swapped a card DS never read).
+SETTINGS_INI = DS_EXE.parent / "settings.ini"
 DEFAULT_GDB_PORT = 2345
 POLL_SECONDS = 0.25
 
@@ -137,16 +143,55 @@ def build_argv(opts: LaunchOptions) -> list[str]:
     return argv
 
 
+# PIDs of DuckStation instances this harness launched, recorded so
+# kill_stale() can reap only its own zombies. KILLING BY IMAGE NAME is
+# forbidden: it also kills the user's own playtest instance (2026-12-21).
+_PID_FILE = REPO_ROOT / "work" / "qa" / "ds_pids.json"
+
+
+def _record_pid(pid: int) -> None:
+    """Append a QA-launched DuckStation PID to the reap list."""
+    try:
+        pids = json.loads(_PID_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pids = []
+    if pid not in pids:
+        pids.append(pid)
+    _PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _PID_FILE.write_text(json.dumps(pids), encoding="utf-8")
+
+
+def _pid_is_ds(pid: int) -> bool:
+    """True if pid is currently a DuckStation process (guards PID reuse)."""
+    out = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+        capture_output=True, text=True, check=False,
+    ).stdout
+    return DS_EXE.name.lower() in out.lower()
+
+
 def kill_stale() -> None:
-    """Kill leftover fork-DS instances before spawning a new one.
+    """Kill leftover fork-DS instances QA launched before spawning a new one.
 
     Two fork-DS processes make pad focus, screenshots and MCP reads target
     different instances: measured 2026-12-20, zombies accumulated across
     runs and every tap/read/shots landed on a different instance than the
-    one under test, producing phantom "stalls".
+    one under test, producing phantom "stalls". Only PIDs recorded by
+    _record_pid() are killed; an unrecorded instance (the user's own) is
+    left alone and launch() refuses via the GDB-port owner check instead.
     """
-    subprocess.run(["taskkill", "/IM", DS_EXE.name, "/F"],
-                   capture_output=True, check=False)
+    try:
+        pids = json.loads(_PID_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pids = []
+    for pid in pids:
+        if _pid_is_ds(pid):
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                           capture_output=True, check=False)
+    try:
+        _PID_FILE.unlink()
+    except OSError:
+        pass
 
 
 def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
@@ -170,7 +215,20 @@ def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
     if problems:
         raise ValueError("settings.ini gates fail:\n  " + "\n  ".join(problems))
     kill_stale()
+    # Refuse before spawning if a foreign instance (the user's own
+    # playtest, same settings.ini/GDB port) already holds the port:
+    # never disturb it, never spawn a second instance behind it.
+    owner = port_owner(opts.gdb_port)
+    if owner is not None:
+        raise TimeoutError(
+            f"port {opts.gdb_port} is held by pid {owner}: a DuckStation "
+            "instance is already running - close it before launching QA"
+        )
     proc = subprocess.Popen(build_argv(opts))
+    _record_pid(proc.pid)
+    # Probes used to orphan DS on exit (zombies holding the port). Reap
+    # our own instance at process exit; foreign instances are untouched.
+    atexit.register(proc.terminate)
     deadline = time.monotonic() + opts.timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -179,6 +237,7 @@ def launch(opts: LaunchOptions) -> subprocess.Popen[bytes]:
             )
         owner = port_owner(opts.gdb_port)
         if owner == proc.pid:
+            park_window()
             return proc
         if owner is not None:
             proc.terminate()

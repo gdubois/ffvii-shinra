@@ -49,6 +49,12 @@ SLOT_BOTTOM = (0.30, 0.60, 0.70, 0.90)
 # portrait and the File/Empty panels) fills the mid-frame with flat panel
 # blue; the field never does. Measured on work/wd_test/r.png (2026-12-20).
 SLOT_FILL = (0.05, 0.45, 0.95, 0.95)
+# SAVE POINT field dialog ("Access the menu and select Save."): the blue
+# panel sits upper-left, frame-relative x .145-.49 y .05-.31 on the
+# Temple spawn shots (qa_shiva_ctrl6/ow_08.png). scene() calls these
+# frames 'dark' - the panel is outside SLOT_PANEL and the field below
+# is dark in SLOT_FILL - so the dialog needs its own detector.
+DIALOG_PANEL = (0.10, 0.03, 0.55, 0.33)
 # Battle command menu, gauge full (a LIMIT row present): the hand sprite left of
 # each row. Bands measured on the 2026-12-18 shots ...-03-17-19/-57: hand
 # clusters at .752-.788 (Limit) and .808-.844 (Magic), row pitch .056. Only
@@ -210,6 +216,47 @@ def battle_hand(path, box=None):
     return best if scores[best] > 30 else None
 
 
+def glove_y(path, box=None):
+    """Frame-relative y-centroid of the battle hand in the command column.
+
+    Band-based battle_hand is calibrated for one menu shape; the glove's
+    y-centroid separates the rows in both shapes: Limit/Attack/Magic sit
+    below 0.85, Sum at ~0.88-0.90, Item at ~0.97. None if no glove.
+    """
+    box = box or frame_box(path)
+    if box is None:
+        return None
+    crop = _crop_rgb(path, box, (0.17, 0.72, 0.215, 1.0))
+    w, h = crop.size
+    ys = [i // w for i, (r, g, b) in enumerate(crop.getdata())
+          if r > 150 and g > 150 and b > 150]
+    if len(ys) < 30:
+        return None
+    return 0.72 + (sum(ys) / len(ys)) / h * 0.28
+
+
+# Sum label in the 3-row command column, frame-relative. Calibrated on
+# work/qa_actors2/actor_cloud_down.png (2026-12-21): greyed Sum scores
+# 144 bright pixels, enabled Item/Limit rows 771-931 in the same rect
+# geometry. Threshold 400 separates them.
+SUM_LABEL = (0.214, 0.850, 0.286, 0.870)
+
+
+def sum_enabled(path, box=None) -> bool:
+    """True when the Sum row is enabled (white text) for this actor.
+
+    A greyed Sum (no summon materia in the actor's scanned slots)
+    rejects circle confirms silently, so the cast driver checks this
+    before firing and passes the turn with an Attack instead.
+    """
+    box = box or frame_box(path)
+    if box is None:
+        return False
+    rgb = _crop_rgb(path, box, SUM_LABEL)
+    return sum(1 for (r, g, b) in rgb.getdata()
+               if r > 200 and g > 200 and b > 200) > 400
+
+
 def scene(path, box=None):
     """Coarse scene class: 'slot' (blue panels), 'dark' (fade/black), 'other'."""
     box = box or frame_box(path)
@@ -241,6 +288,26 @@ def scene(path, box=None):
     if dark * 4 > total:
         return "dark"
     return "other"
+
+
+def is_savepoint_dialog(path, box=None):
+    """True when the SAVE POINT field dialog is up (blue panel, white
+    text, upper-left). Field-only use: slot screens have blue panels
+    too, but dismiss() never runs there. Gated on white text so a
+    blue-sky field interior (spawn, 0.88 blue in SLOT_FILL) reads
+    False."""
+    box = box or frame_box(path)
+    if box is None:
+        return False
+    rgb = _crop_rgb(path, box, DIALOG_PANEL)
+    total = rgb.size[0] * rgb.size[1]
+    blue = white = 0
+    for r, g, b in rgb.getdata():
+        if r > 200 and g > 200 and b > 200:
+            white += 1
+        elif b > 60 and b - r > 40 and b - g > 40:
+            blue += 1
+    return blue * 3 > total and white > 20
 
 
 def slot_kind(path, box=None):

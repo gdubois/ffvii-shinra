@@ -687,3 +687,10 @@ a days-old fork process. Readiness now = the spawned pid owning the port's LISTE
   artifact above: with the release held back for the duration, 6-frame taps move the field
   walker (pixel diff 7496 vs 1716 idle drift) and the menu takes them. Measure tap lengths with
   release-after-duration, never release-immediately.
+- NEVER `taskkill /IM duckstation-qt-x64-ReleaseLTCG.exe` (or any image-name kill) during QA:
+  it kills the user's own playtest instance too (same exe, same settings.ini/GDB port), and
+  the user has flagged this repeatedly (2026-12-21). `dslaunch.kill_stale()` reaps only PIDs
+  recorded by `_record_pid()` (verified via tasklist image match), and `launch()` refuses
+  before spawning if the GDB port is held by an unrecorded PID. Probes must not shell out
+  to taskkill themselves; use `dslaunch.launch()` and let its atexit handler reap its own
+  instance. If a probe leaves a zombie, kill it by the PID in `work/qa/ds_pids.json` only.

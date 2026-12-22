@@ -104,6 +104,9 @@ def _stub_env(monkeypatch, tmp_path) -> list:
     exe = tmp_path / "duckstation.exe"
     exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(dslaunch, "DS_EXE", exe)
+    # Isolate the recorded-PID file: a real harness run leaves PIDs here,
+    # and kill_stale() must never reap them from a unit test.
+    monkeypatch.setattr(dslaunch, "_PID_FILE", tmp_path / "ds_pids.json")
     monkeypatch.setattr(dslaunch, "check_settings", lambda *a, **k: [])
     # Readiness now parks the GUI window via dsinput (real tasklist +
     # EnumWindows); these tests assert argv/kill order, not parking.
@@ -119,29 +122,45 @@ def _stub_env(monkeypatch, tmp_path) -> list:
 
 def test_launch_kills_stale_instances_before_spawn(monkeypatch, tmp_path) -> None:
     # Zombies make pad focus, shots and MCP reads land on different instances
-    # (2026-12-20): the kill must precede the spawn, every launch.
+    # (2026-12-20): the kill must precede the spawn, every launch. Only PIDs
+    # the harness recorded are reaped (killing by image name kills the
+    # user's own instance, forbidden 2026-12-21).
     calls = _stub_env(monkeypatch, tmp_path)
+    dslaunch._PID_FILE.write_text("[4242]", encoding="utf-8")
+    monkeypatch.setattr(dslaunch, "_pid_is_ds", lambda pid: True)
+
+    spawned = False
+
     def fake_popen(argv):
+        nonlocal spawned
+        spawned = True
         calls.append(("popen", argv))
         return _FakePopen(argv)
 
     monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242)
+    # Port is free before spawn (pre-spawn refusal) and owned by our
+    # instance once spawned (readiness loop).
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242 if spawned else None)
     dslaunch.launch(dslaunch.LaunchOptions(statefile=Path("slot.sav")))
     assert [kind for kind, _ in calls] == ["run", "popen"]
-    assert calls[0][1] == ["taskkill", "/IM", dslaunch.DS_EXE.name, "/F"]
+    assert calls[0][1] == ["taskkill", "/PID", "4242", "/F"]
+    # Reap list was consumed, then _record_pid re-created it for the spawn.
+    assert dslaunch._PID_FILE.read_text(encoding="utf-8") == "[4242]"
 
 
 def test_launch_returns_proc_when_gdb_ready(monkeypatch, tmp_path) -> None:
     _stub_env(monkeypatch, tmp_path)
     captured: dict = {}
+    spawned = False
 
     def fake_popen(argv: list[str]) -> _FakePopen:
+        nonlocal spawned
+        spawned = True
         captured["argv"] = argv
         return _FakePopen(argv)
 
     monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 4242 if spawned else None)
     proc = dslaunch.launch(dslaunch.LaunchOptions(statefile=Path("slot.sav")))
     assert proc.pid == 4242
     assert captured["argv"] == [str(dslaunch.DS_EXE), "-statefile", "slot.sav"]
@@ -149,16 +168,21 @@ def test_launch_returns_proc_when_gdb_ready(monkeypatch, tmp_path) -> None:
 
 def test_launch_raises_when_port_held_by_stale_instance(monkeypatch, tmp_path) -> None:
     # A days-old instance holding the port used to satisfy the readiness probe
-    # and the smoke then drove the wrong emulator (2026-12-19).
+    # and the smoke then drove the wrong emulator (2026-12-19). The pre-spawn
+    # refusal covers a port held before spawn; this covers a port taken over
+    # by a foreign instance while our process starts.
     _stub_env(monkeypatch, tmp_path)
     made: dict = {}
+    spawned = False
 
     def fake_popen(argv: list[str]) -> _FakePopen:
+        nonlocal spawned
+        spawned = True
         made["proc"] = _FakePopen(argv)
         return made["proc"]
 
     monkeypatch.setattr(dslaunch.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 999)
+    monkeypatch.setattr(dslaunch, "port_owner", lambda port: 999 if spawned else None)
     with pytest.raises(TimeoutError, match="999"):
         dslaunch.launch(dslaunch.LaunchOptions(disc=Path("game.cue")))
     assert made["proc"].terminated is True

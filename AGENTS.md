@@ -32,6 +32,14 @@ Boot QA (skill tools; `python3 tools/skill.py` prints the skill folder):
 python3 "$(python3 tools/skill.py)/scripts/emu.py" "$(realpath archeology_ctb_chicago_color_r07/*"[Disc 1].cue")" --emu "$(realpath tools/pcsx/pcsx-redux.main)" --out work/qa_d1 --route tools/routes/disc1-opening-battle.txt --smoke
 ```
 
+**DuckStation must never show on the user's desktop (user ruling 2026-12-19,
+re-asserted 2026-12-21):** every launch parks the window offscreen at
+(-32000, -32000) via `dslaunch.park_window()` inside `launch()` itself.
+Never minimize — a minimized window drops pad keys (verified 2026-12-17);
+never launch DS by hand or from a path that skips `launch()`; if a window
+appears, park it with `dsinput.offscreen(find_hwnd(), activate=False)`
+before continuing. MCP/GDB paths never need it on-screen.
+
 ## Pointers
 
 - `docs/status.md` - state and open items. `docs/history.md` - the phase log, append-only; its

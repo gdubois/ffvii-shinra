@@ -110,3 +110,46 @@ def test_scene_slot_needs_blue_bar_and_white_text(tmp_path):
             fpx[x, y] = (16, 16, 166)
     fim.save(full_path)
     assert dsscreen.scene(full_path) == "slot"
+
+
+def test_savepoint_dialog_needs_blue_panel_and_white_text(tmp_path):
+    # the SAVE POINT field dialog: upper-left blue panel + white text.
+    # scene() calls these frames 'dark', so dismiss() needs this
+    # detector; a blue panel without white text (blue sky) must not fire.
+    path = _png(tmp_path / "dialog.png", size=(1280, 960), fill=(30, 30, 30))
+    im = Image.open(path)
+    px = im.load()
+    x0, y0, x1, y1 = dsscreen.frame_box(path)
+    rx0, ry0, rx1, ry1 = dsscreen.DIALOG_PANEL
+    for y in range(int(y0 + ry0 * (y1 - y0)), int(y0 + ry1 * (y1 - y0))):
+        for x in range(int(x0 + rx0 * (x1 - x0)), int(x0 + rx1 * (x1 - x0))):
+            px[x, y] = (10, 10, 180)
+    for x in range(int(x0 + rx0 * (x1 - x0)) + 10,
+                   int(x0 + rx0 * (x1 - x0)) + 80):
+        px[x, int(y0 + ry0 * (y1 - y0)) + 10] = (255, 255, 255)
+    im.save(path)
+    assert dsscreen.is_savepoint_dialog(path) is True
+
+    plain = _png(tmp_path / "plain.png", size=(1280, 960), fill=(30, 30, 30))
+    assert dsscreen.is_savepoint_dialog(plain) is False
+
+
+def _sum_shot(tmp_path, name, fill):
+    """1280x960 shot with the SUM_LABEL rect painted *fill*."""
+    path = _png(tmp_path / name, size=(1280, 960), fill=(0, 0, 60))
+    box = dsscreen.frame_box(path)
+    x0, y0, x1, y1 = box
+    a, b, c, d = dsscreen.SUM_LABEL
+    im = Image.open(path)
+    im.paste(fill, (x0 + int(a * (x1 - x0)), y0 + int(b * (y1 - y0)),
+                    x0 + int(c * (x1 - x0)), y0 + int(d * (y1 - y0))))
+    im.save(path)
+    return path
+
+
+def test_sum_enabled_white_vs_greyed(tmp_path):
+    # calibrated on a real shot: enabled rows score >=771 bright pixels,
+    # a greyed Sum 144; the 400 threshold separates them
+    assert dsscreen.sum_enabled(_sum_shot(tmp_path, "white.png", (255, 255, 255))) is True
+    assert dsscreen.sum_enabled(_sum_shot(tmp_path, "grey.png", (128, 128, 128))) is False
+    assert dsscreen.sum_enabled(_sum_shot(tmp_path, "dark.png", (0, 0, 60))) is False
