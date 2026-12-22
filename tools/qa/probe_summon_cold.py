@@ -23,6 +23,11 @@ import dsmcp
 import dssummon
 
 EP_WORD = 0x8009C560
+# Hook internals (tools/ffwd_amp.py): SPAN_WORD = CAVE + 160, the
+# menu-closed countdown (SPAN_SEED 0x7FFF; armed below 0x7FE2);
+# PAD_WORD is the decoded pad halfword, L2 = bit 0.
+SPAN_WORD = 0x8004A700 + 160
+PAD_WORD = 0x80062D78
 
 
 def sample(mcp: dsmcp.MCP, log, out: Path, seconds: float = 40.0) -> None:
@@ -37,7 +42,9 @@ def sample(mcp: dsmcp.MCP, log, out: Path, seconds: float = 40.0) -> None:
             f"cast clk={clk:#010x} delta={clk - prev_clk} "
             f"menu={mcp.read_mem16(ep.MENU):#06x} "
             f"mode={mcp.read_mem16(ep.MODE):#06x} "
-            f"ep={mcp.read_mem16(EP_WORD):#06x} t={time.monotonic():.1f}\n"
+            f"ep={mcp.read_mem16(EP_WORD):#06x} "
+            f"span={mcp.read_mem16(SPAN_WORD):#06x} "
+            f"pad={mcp.read_mem16(PAD_WORD):#06x} t={time.monotonic():.1f}\n"
         )
         prev_clk = clk
         if shots < 20 and int(time.monotonic() * 4) % 8 == 0:
